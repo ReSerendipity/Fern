@@ -1,0 +1,174 @@
+package com.reserendipity.fern.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.reserendipity.fern.BuildConfig
+import com.reserendipity.fern.FernApp
+import com.reserendipity.fern.core.device.DeviceCapabilityDetector
+import com.reserendipity.fern.engine.llama.LlamaNative
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun DeviceScreen() {
+    val context = LocalContext.current
+    val container = remember { (context.applicationContext as FernApp).container }
+    var cap by remember { mutableStateOf(container.deviceCapability) }
+    var llamaVersion by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        llamaVersion = withContext(Dispatchers.IO) {
+            runCatching { LlamaNative.backendVersion() }.getOrDefault("不可用")
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+    ) {
+        ScreenHeader(
+            title = "设备",
+            subtitle = "本机硬件能力与端侧推理建议 · 数据来自 Build、ActivityManager、StatFs 与 /proc/cpuinfo",
+        )
+
+        Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
+            OutlinedButton(onClick = {
+                cap = DeviceCapabilityDetector.detect(context)
+            }) { Text("🔄 重新检测") }
+        }
+
+        // ---------------- 设备信息 ----------------
+        DeviceCard(title = "📱 设备信息") {
+            InfoRow("厂商 / 型号", "${cap.manufacturer} ${cap.model}")
+            InfoRow("SoC", cap.soc)
+            InfoRow("硬件代号", cap.hardware)
+            InfoRow("Android", "${cap.androidRelease}（API ${cap.apiLevel}）")
+            InfoRow("支持 ABI", cap.abis.joinToString(", "))
+            InfoRow("CPU", "${cap.cpuCores} 核" + (cap.cpuMaxFreqGhz?.let { String.format(Locale.US, " · 最高 %.2f GHz", it) } ?: ""))
+        }
+
+        // ---------------- 内存与存储 ----------------
+        DeviceCard(title = "🧠 内存与存储") {
+            val total = cap.totalRamBytes.coerceAtLeast(1L)
+            val availFrac = (cap.availRamBytes.toFloat() / total).coerceIn(0f, 1f)
+            InfoRow("运行内存", "${DeviceCapabilityDetector.formatGb(cap.totalRamBytes)}（可用 ${DeviceCapabilityDetector.formatGb(cap.availRamBytes)}）")
+            LinearProgressIndicator(
+                progress = { availFrac },
+                modifier = Modifier.fillMaxWidth().height(6.dp).padding(top = 2.dp),
+                strokeCap = StrokeCap.Round,
+            )
+            Spacer(Modifier.height(8.dp))
+            InfoRow("应用堆上限", DeviceCapabilityDetector.formatGb(cap.appHeapLimitBytes))
+            val dataTotal = cap.dataTotalBytes.coerceAtLeast(1L)
+            val freeFrac = (cap.dataFreeBytes.toFloat() / dataTotal).coerceIn(0f, 1f)
+            InfoRow("数据分区", "可用 ${DeviceCapabilityDetector.formatGb(cap.dataFreeBytes)} / 共 ${DeviceCapabilityDetector.formatGb(cap.dataTotalBytes)}")
+            LinearProgressIndicator(
+                progress = { freeFrac },
+                modifier = Modifier.fillMaxWidth().height(6.dp).padding(top = 2.dp),
+                strokeCap = StrokeCap.Round,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+
+        // ---------------- CPU 特性 ----------------
+        DeviceCard(title = "⚙️ CPU 指令集特性") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FeaturePill("dotprod", cap.supportsDotprod)
+                FeaturePill("i8mm", cap.supportsI8mm)
+                FeaturePill("bf16", cap.supportsBf16)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (cap.cpuFeatures.isEmpty()) {
+                Text(
+                    text = "未从 /proc/cpuinfo 读到 Features 行（部分设备内核屏蔽该信息）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = "共 ${cap.cpuFeatures.size} 项：" + cap.cpuFeatures.joinToString(" "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // ---------------- 推理建议 ----------------
+        DeviceCard(title = "💡 推理建议") {
+            InfoRow("对话线程数", "${cap.recommendedThreads}（默认取 CPU 核数的一半，限制在 2~4）")
+            InfoRow("模型权重预算", "≤ ${DeviceCapabilityDetector.formatGb(cap.recommendedModelBudgetBytes)}（约为总内存的 35%，不含 KV 缓存）")
+            Spacer(Modifier.height(6.dp))
+            cap.suggestions.forEach { s ->
+                Row(Modifier.padding(vertical = 2.dp)) {
+                    Text("•", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(s, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+
+        // ---------------- 引擎信息 ----------------
+        DeviceCard(title = "🔧 推理引擎") {
+            InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
+            InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
+            InfoRow("应用版本", "Fern ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
+            InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun DeviceCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun FeaturePill(name: String, supported: Boolean) {
+    val (bg, fg) = if (supported) {
+        Color(0xFFCDE9D6) to Color(0xFF0F3D25)
+    } else {
+        Color(0xFFE7E7E2) to Color(0xFF44463F)
+    }
+    Pill(text = "$name ${if (supported) "✓" else "—"}", container = bg, content = fg)
+}

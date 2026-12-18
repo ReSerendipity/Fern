@@ -1,0 +1,97 @@
+package com.reserendipity.fern.core.model
+
+/**
+ * 安卓可用的 8 种端侧模型容器格式（对应调研报告 v4.1 第 15 节）。
+ *
+ * runnableInApp：本版 Fern 是否已接入真正能加载推理的引擎。
+ *  - GGUF → llama.cpp（自编译 JNI）
+ *  - ONNX → sherpa-onnx（自编译 JNI）
+ *  - 其余 6 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ */
+enum class ModelFormat(
+    val id: String,
+    val displayName: String,
+    val extensions: List<String>,
+    val engineName: String,
+    val runnableInApp: Boolean,
+    val note: String,
+) {
+    GGUF(
+        id = "gguf",
+        displayName = "GGUF",
+        extensions = listOf("gguf"),
+        engineName = "llama.cpp（JNI）",
+        runnableInApp = true,
+        note = "端侧 LLM / VLM 通用自包含格式",
+    ),
+    ONNX(
+        id = "onnx",
+        displayName = "ONNX",
+        extensions = listOf("onnx"),
+        engineName = "sherpa-onnx（JNI）",
+        runnableInApp = true,
+        note = "跨框架交换格式；本版用于 ASR / TTS 语音模型",
+    ),
+    LITERT_LM(
+        id = "litertlm",
+        displayName = "LiteRT-LM",
+        extensions = listOf("litertlm"),
+        engineName = "LiteRT-LM（预留）",
+        runnableInApp = false,
+        note = "Google 端侧 LLM 格式，首版已识别并预留 EngineAdapter",
+    ),
+    TFLITE(
+        id = "tflite",
+        displayName = "TFLite / LiteRT",
+        extensions = listOf("tflite", "task"),
+        engineName = "LiteRT（预留）",
+        runnableInApp = false,
+        note = "端侧小模型格式，首版已识别并预留 EngineAdapter",
+    ),
+    MNN(
+        id = "mnn",
+        displayName = "MNN",
+        extensions = listOf("mnn"),
+        engineName = "MNN（预留）",
+        runnableInApp = false,
+        note = "阿里 MNN 格式，首版已识别并预留 EngineAdapter",
+    ),
+    NCNN(
+        id = "ncnn",
+        displayName = "ncnn",
+        extensions = listOf("param", "bin"),
+        engineName = "ncnn（预留）",
+        runnableInApp = false,
+        note = "腾讯 ncnn 双文件格式（.param + .bin），首版已识别并预留 EngineAdapter",
+    ),
+    EXECUTORCH(
+        id = "pte",
+        displayName = "ExecuTorch",
+        extensions = listOf("pte"),
+        engineName = "ExecuTorch（预留）",
+        runnableInApp = false,
+        note = "PyTorch 端侧格式，首版已识别并预留 EngineAdapter",
+    ),
+    SAFETENSORS(
+        id = "safetensors",
+        displayName = "safetensors",
+        extensions = listOf("safetensors"),
+        engineName = "需转换",
+        runnableInApp = false,
+        note = "训练/分发的原始权重，不是端侧运行时格式；需转换为 GGUF / ONNX 等",
+    ),
+    UNKNOWN(
+        id = "unknown",
+        displayName = "未知格式",
+        extensions = emptyList(),
+        engineName = "-",
+        runnableInApp = false,
+        note = "未识别为 8 种端侧格式之一",
+    );
+
+    companion object {
+        val allEight: List<ModelFormat> = listOf(
+            GGUF, LITERT_LM, TFLITE, ONNX, MNN, NCNN, EXECUTORCH, SAFETENSORS,
+        )
+    }
+}

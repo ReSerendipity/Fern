@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+.idea/
+.kotlin/
+build/
+app/.cxx/
+local.properties
+*.apk
+*.aab
+*.tmp0
+.DS_Store
+
+# 第三方源码（按需重新克隆，版本见 README）
+third_party/llama.cpp/
+third_party/sherpa-onnx/
+third_party/sherpa-onnx-build/

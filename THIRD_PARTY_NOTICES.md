@@ -1,0 +1,105 @@
+# 第三方组件与许可声明 / Third-Party Notices
+
+Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
+本项目再分发或使用了下列第三方组件，它们分别适用各自的许可证。本文件汇总署名信息与许可文本；未随本文件附全文的许可证可在对应项目仓库中查阅。
+
+## 1. 随 APK 分发的组件
+
+| 组件 | 版本 / 来源 | 许可证 | 版权 / 署名 |
+| --- | --- | --- | --- |
+| llama.cpp（编译为 `libfern_llama.so`，JNI 封装见 `app/src/main/cpp/llama_jni.cpp`） | commit `0e66cad`（2026-12-17）· https://github.com/ggml-org/llama.cpp | MIT | Copyright (c) 2023-2026 The ggml authors |
+| sherpa-onnx（编译为 `libsherpa-onnx-jni.so`）及 Kotlin API（`app/src/main/java/com/k2fsa/sherpa/onnx/`，30 个文件） | commit `f33ae9e`（2026-12-18）· https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 | Copyright 2022-2024 Xiaomi Corporation 及贡献者 |
+| ONNX Runtime（静态链接进 `libsherpa-onnx-jni.so`） | 1.28.2 · https://github.com/microsoft/onnxruntime | MIT | Copyright (c) Microsoft Corporation. All rights reserved. |
+
+> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp` 等自有文件。
+
+### 静态链接进 `libsherpa-onnx-jni.so` 的依赖
+
+| 组件 | 许可证 | 版权 / 署名 |
+| --- | --- | --- |
+| kaldi_decoder、kaldi_hmm_gmm、kaldi_native_fbank、kaldi_native_io（k2-fsa） | Apache-2.0 | Copyright 2009-2011 Microsoft Corporation 等 Kaldi 作者及 k2-fsa 贡献者 |
+| kaldifst | Apache-2.0 | Copyright 2021-2024 k2-fsa 贡献者 |
+| OpenFst | Apache-2.0 | Copyright 2005-2020 Google LLC 等 OpenFst 作者 |
+| simple-sentencepiece | Apache-2.0 | Copyright 2018-2024 k2-fsa 贡献者 |
+| Eigen | MPL-2.0（文件级；个别文件另为 BSD） | https://eigen.tuxfamily.org |
+| kissfft | BSD-3-Clause | Copyright (c) 2003-2010 Mark Borgerding |
+| utf8proc | MIT | Copyright (c) 2014-2021 by Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, and other contributors |
+| nlohmann/json | MIT | Copyright (c) 2013-2025 Niels Lohmann |
+
+> 构建未启用 espeak-ng（GPL-3.0）。后续若启用多语言 TTS 的 espeak-ng 支持，需重新评估整个 `libsherpa-onnx-jni.so` 的许可证合规性。
+
+## 2. 与 APK 一同打包的运行时库（Maven 构件）
+
+| 组件 | 许可证 | 版权 / 署名 |
+| --- | --- | --- |
+| Kotlin Standard Library、kotlinx.coroutines | Apache-2.0 | Copyright JetBrains s.r.o. 及贡献者 |
+| AndroidX Core KTX、Lifecycle、Activity Compose、Navigation Compose、Compose（UI / Graphics / Foundation / Runtime / Material3） | Apache-2.0 | Copyright The Android Open Source Project |
+| OkHttp | Apache-2.0 | Copyright Square, Inc. |
+| libc++_shared.so（Android NDK） | Apache-2.0 with LLVM Exception | Copyright LLVM Project 及贡献者 |
+
+仅用于单元测试、不随 APK 分发：JUnit 4（EPL-1.0）、org.json（JSON License）、kotlinx-coroutines-test（Apache-2.0）。
+
+## 3. 模型权重（运行期由用户从 hf-mirror / ModelScope 下载，不随 APK 分发）
+
+| 模型 | 许可证 | 说明 |
+| --- | --- | --- |
+| Qwen3-0.6B Q4_K_M、Qwen3-1.7B Q4_K_M（`unsloth/Qwen3-*-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
+| Qwen2.5-1.5B-Instruct Q4_K_M（`Qwen/Qwen2.5-1.5B-Instruct-GGUF`） | Apache-2.0 | 可商用 |
+| SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |
+| VITS-zh-ll 中文 TTS（`csukuangfj/sherpa-onnx-vits-zh-ll`） | **上游未声明许可证** | 仅适合个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型 |
+
+## 4. 许可证全文
+
+Apache License 2.0 全文见根目录 `LICENSE`。MPL-2.0 全文：https://www.mozilla.org/en-US/MPL/2.0/ 。
+
+### MIT License（适用于 llama.cpp、ONNX Runtime、utf8proc、nlohmann/json）
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### BSD 3-Clause License（适用于 kissfft）
+
+```
+Copyright (c) 2003-2010 Mark Borgerding. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the author nor the names of its contributors may be
+   used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```

@@ -1,0 +1,161 @@
+package com.reserendipity.fern.core.model
+
+import java.net.URLEncoder
+
+enum class ModelTask(val label: String, val badge: String) {
+    CHAT("对话 LLM", "LLM"),
+    ASR("语音识别", "ASR"),
+    TTS("语音合成", "TTS"),
+    GENERIC("通用模型", "MODEL"),
+}
+
+enum class DownloadSource(val label: String) {
+    MODELSCOPE("ModelScope"),
+    HF_MIRROR("HF 镜像"),
+}
+
+data class RemoteFile(val path: String, val sizeBytes: Long)
+
+data class CatalogModel(
+    val id: String,
+    val name: String,
+    val task: ModelTask,
+    val format: ModelFormat,
+    val paramsLabel: String,
+    val description: String,
+    val files: List<RemoteFile>,
+    /** 各下载源对应的仓库 id，例如 "unsloth/Qwen3-0.6B-GGUF" */
+    val sources: Map<DownloadSource, String>,
+    /** 任务入口文件（相对模型目录），例如 Qwen3-0.6B-Q4_K_M.gguf 或 model.int8.onnx */
+    val entryFile: String,
+    val recommendedRam: String,
+    val tags: List<String>,
+    val license: String,
+) {
+    val totalBytes: Long get() = files.sumOf { it.sizeBytes }
+    val sizeLabel: String get() = ModelProbe.formatBytes(totalBytes)
+
+    /** 默认下载源：优先国内直连的 ModelScope，没有时才用 HF 镜像 */
+    val defaultSource: DownloadSource
+        get() = if (sources.containsKey(DownloadSource.MODELSCOPE)) DownloadSource.MODELSCOPE else DownloadSource.HF_MIRROR
+
+    fun buildUrl(source: DownloadSource, file: RemoteFile): String? {
+        val repo = sources[source] ?: return null
+        val encodedPath = file.path.split('/').joinToString("/") {
+            URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        return when (source) {
+            DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$repo/resolve/main/$encodedPath"
+            DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$repo/resolve/master/$encodedPath"
+        }
+    }
+}
+
+/**
+ * 内置模型目录：所有下载地址均为 hf-mirror.com 或 modelscope.cn 上的真实仓库
+ * （2026-12-18 实测文件大小与可访问性）。
+ * ONNX 语音模型目前只在 HF 镜像上有完整的 sherpa-onnx 配套文件。
+ */
+object ModelCatalog {
+
+    private const val REPO_QWEN3_06 = "unsloth/Qwen3-0.6B-GGUF"
+    private const val REPO_QWEN3_17 = "unsloth/Qwen3-1.7B-GGUF"
+    private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+    private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+    private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
+
+    val models: List<CatalogModel> = listOf(
+        CatalogModel(
+            id = "qwen3-0.6b-q4km",
+            name = "Qwen3-0.6B",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "0.6B · Q4_K_M",
+            description = "最轻的一档中文对话模型，约 378 MB，4GB 内存手机也能跑；建议先用它验证整条对话链路。",
+            files = listOf(RemoteFile("Qwen3-0.6B-Q4_K_M.gguf", 396_705_472L)),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_QWEN3_06,
+                DownloadSource.HF_MIRROR to REPO_QWEN3_06,
+            ),
+            entryFile = "Qwen3-0.6B-Q4_K_M.gguf",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("推荐首选", "Qwen3", "混合思考（默认关闭）"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen3-1.7b-q4km",
+            name = "Qwen3-1.7B",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1.7B · Q4_K_M",
+            description = "能力与速度平衡的中文对话模型，约 1.03 GB，适合 8GB 级手机。",
+            files = listOf(RemoteFile("Qwen3-1.7B-Q4_K_M.gguf", 1_107_409_472L)),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_QWEN3_17,
+                DownloadSource.HF_MIRROR to REPO_QWEN3_17,
+            ),
+            entryFile = "Qwen3-1.7B-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Qwen3", "均衡"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen2.5-1.5b-instruct-q4km",
+            name = "Qwen2.5-1.5B-Instruct",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1.5B · Q4_K_M",
+            description = "非思考模式的经典中文对话模型，回答直接、不产生思考片段，约 1.04 GB。",
+            files = listOf(RemoteFile("qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_117_320_736L)),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_QWEN25_15,
+                DownloadSource.HF_MIRROR to REPO_QWEN25_15,
+            ),
+            entryFile = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Qwen2.5", "非思考"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "sensevoice-small-int8",
+            name = "SenseVoice-Small",
+            task = ModelTask.ASR,
+            format = ModelFormat.ONNX,
+            paramsLabel = "int8 · 228 MB",
+            description = "中英日韩粤五语种离线语音识别，带逆文本正则化（ITN），3~5 秒音频识别耗时 <1 秒。",
+            files = listOf(
+                RemoteFile("model.int8.onnx", 239_233_841L),
+                RemoteFile("tokens.txt", 315_894L),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_SENSEVOICE),
+            entryFile = "model.int8.onnx",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("ASR", "多语种", "int8"),
+            license = "Apache-2.0（模型条款见仓库）",
+        ),
+        CatalogModel(
+            id = "vits-zh-ll",
+            name = "VITS-zh-ll 中文 TTS",
+            task = ModelTask.TTS,
+            format = ModelFormat.ONNX,
+            paramsLabel = "VITS · 116 MB",
+            description = "中文多说话人语音合成（sherpa-onnx vits-zh-ll），带数字/日期文本正则规则，离线合成 WAV。",
+            files = listOf(
+                RemoteFile("model.onnx", 121_100_803L),
+                RemoteFile("tokens.txt", 331L),
+                RemoteFile("lexicon.txt", 376_868L),
+                RemoteFile("phone.fst", 88_630L),
+                RemoteFile("date.fst", 59_154L),
+                RemoteFile("number.fst", 64_482L),
+                RemoteFile("new_heteronym.fst", 21_974L),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_VITS_ZH),
+            entryFile = "model.onnx",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("TTS", "中文", "多说话人"),
+            license = "Apache-2.0（模型条款见仓库）",
+        ),
+    )
+
+    fun byId(id: String): CatalogModel? = models.firstOrNull { it.id == id }
+}
