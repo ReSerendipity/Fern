@@ -152,7 +152,10 @@ object ModelProbe {
                 ModelFormat.MNN, "C · 扩展名推断", ".mnn 扩展名", size,
                 listOf("容器" to "MNN 模型文件"),
                 "MNN 模型（.mnn）",
-                listOf("MNN 无公开 4 字节 magic，此结果按扩展名给出", "首版已识别该格式，推理引擎将在后续版本接入"),
+                listOf(
+                    "MNN 无公开 4 字节 magic，此结果按扩展名给出",
+                    "运行时已接入 MNN 3.6.2 libllm；对话模型为目录形式（config.json + llm.mnn + 权重 + tokenizer），单文件 .mnn 仅识别保存",
+                ),
             )
         }
         if (ext == "pte") {

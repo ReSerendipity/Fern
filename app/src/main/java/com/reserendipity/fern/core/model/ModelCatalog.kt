@@ -62,6 +62,7 @@ object ModelCatalog {
     private const val REPO_QWEN3_17 = "unsloth/Qwen3-1.7B-GGUF"
     private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
+    private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -129,6 +130,26 @@ object ModelCatalog {
             entryFile = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
             recommendedRam = "≥ 4 GB",
             tags = listOf("LiteRT-LM", "Qwen3", "动态 int4"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen3-0.6b-mnn",
+            name = "Qwen3-0.6B · MNN",
+            task = ModelTask.CHAT,
+            format = ModelFormat.MNN,
+            paramsLabel = "0.6B · HQQ 4-bit",
+            description = "阿里 MNN 官方导出的 Qwen3-0.6B 目录模型（HQQ 4-bit 量化，约 419 MB），由 MNN 3.6.2 libllm JNI 直接加载，用于验证第 4 种可运行格式。",
+            files = listOf(
+                RemoteFile("config.json", 457L),
+                RemoteFile("llm_config.json", 4_865L),
+                RemoteFile("llm.mnn", 1_285_272L),
+                RemoteFile("llm.mnn.weight", 413_503_970L),
+                RemoteFile("tokenizer.mtok", 4_111_426L),
+            ),
+            sources = mapOf(DownloadSource.MODELSCOPE to REPO_QWEN3_06_MNN),
+            entryFile = "config.json",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("MNN", "Qwen3", "HQQ 4-bit"),
             license = "Apache-2.0",
         ),
         CatalogModel(

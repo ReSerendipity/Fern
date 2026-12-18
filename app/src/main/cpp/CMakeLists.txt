@@ -36,3 +36,22 @@ add_subdirectory(
 add_library(fern_llama SHARED llama_jni.cpp)
 target_link_libraries(fern_llama PRIVATE llama ggml android log)
 target_compile_options(fern_llama PRIVATE -O2 -fexceptions -frtti)
+
+# ---------------------------------------------------------------------------
+# Fern 的 MNN JNI 桥接层（链接 MNN 3.6.2 官方 Android prebuilt libllm.so）
+# 头文件：third_party/mnn/include；预编译 .so：app/src/main/jniLibs/arm64-v8a
+# ---------------------------------------------------------------------------
+set(FERN_MNN_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/mnn/include)
+set(FERN_JNI_LIBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI})
+
+add_library(fern_mnn_jni SHARED mnn_jni.cpp)
+target_include_directories(fern_mnn_jni PRIVATE ${FERN_MNN_INCLUDE})
+target_compile_options(fern_mnn_jni PRIVATE -O2 -fexceptions -frtti)
+target_link_libraries(fern_mnn_jni PRIVATE
+    ${FERN_JNI_LIBS_DIR}/libllm.so
+    ${FERN_JNI_LIBS_DIR}/libMNN.so
+    ${FERN_JNI_LIBS_DIR}/libMNN_Express.so
+    android
+    log
+)
+target_link_options(fern_mnn_jni PRIVATE "-Wl,-rpath-link,${FERN_JNI_LIBS_DIR}")

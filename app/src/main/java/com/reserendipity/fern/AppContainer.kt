@@ -8,6 +8,7 @@ import com.reserendipity.fern.core.device.DeviceCapability
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
 import com.reserendipity.fern.core.engine.litertlm.LitertLmEngine
 import com.reserendipity.fern.core.engine.llama.LlamaEngine
+import com.reserendipity.fern.core.engine.mnn.MnnEngine
 import com.reserendipity.fern.core.engine.speech.SpeechEngine
 import java.io.File
 
@@ -19,6 +20,7 @@ class AppContainer(context: Context) {
     val downloadManager = DownloadManager(File(appContext.filesDir, "models"))
     val llamaEngine = LlamaEngine()
     val litertLmEngine by lazy { LitertLmEngine(File(appContext.cacheDir, "litertlm")) }
+    val mnnEngine = MnnEngine()
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
     val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }

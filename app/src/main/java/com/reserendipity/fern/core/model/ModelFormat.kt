@@ -7,7 +7,8 @@ package com.reserendipity.fern.core.model
  *  - GGUF → llama.cpp（自编译 JNI）
  *  - ONNX → sherpa-onnx（自编译 JNI）
  *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
- *  - 其余 5 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
+ *  - 其余 4 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
  */
 enum class ModelFormat(
     val id: String,
@@ -53,9 +54,9 @@ enum class ModelFormat(
         id = "mnn",
         displayName = "MNN",
         extensions = listOf("mnn"),
-        engineName = "MNN（预留）",
-        runnableInApp = false,
-        note = "阿里 MNN 格式，首版已识别并预留 EngineAdapter",
+        engineName = "MNN（libllm JNI）",
+        runnableInApp = true,
+        note = "阿里 MNN 端侧格式；已接入 MNN 3.6.2 libllm（官方 prebuilt + 自写 JNI），支持目录模型 CPU 对话推理",
     ),
     NCNN(
         id = "ncnn",

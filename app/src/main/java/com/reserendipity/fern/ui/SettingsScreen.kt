@@ -37,6 +37,7 @@ import com.reserendipity.fern.FernApp
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
 import com.reserendipity.fern.engine.llama.LlamaNative
+import com.reserendipity.fern.engine.mnn.MnnNative
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,10 +48,14 @@ fun SettingsScreen() {
     val container = remember { (context.applicationContext as FernApp).container }
     var cap by remember { mutableStateOf(container.deviceCapability) }
     var llamaVersion by remember { mutableStateOf<String?>(null) }
+    var mnnVersion by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         llamaVersion = withContext(Dispatchers.IO) {
             runCatching { LlamaNative.backendVersion() }.getOrDefault("不可用")
+        }
+        mnnVersion = withContext(Dispatchers.IO) {
+            runCatching { MnnNative.backendVersion() }.getOrDefault("不可用")
         }
     }
 
@@ -146,6 +151,8 @@ fun SettingsScreen() {
         DeviceCard(title = "推理引擎", icon = R.drawable.ic_build) {
             InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
+            InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · CPU 后端")
+            InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · CPU 后端")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
         }
 

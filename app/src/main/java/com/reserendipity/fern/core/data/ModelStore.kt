@@ -104,6 +104,7 @@ class ModelStore(context: Context) {
         val summary = when (probe.format) {
             ModelFormat.GGUF -> "GGUF 对话模型"
             ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
+            ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
             ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
             else -> "${probe.format.displayName} 模型"
         }

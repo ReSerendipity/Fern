@@ -11,8 +11,9 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | sherpa-onnx（编译为 `libsherpa-onnx-jni.so`）及 Kotlin API（`app/src/main/java/com/k2fsa/sherpa/onnx/`，30 个文件） | commit `f33ae9e`（2026-12-18）· https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 | Copyright 2022-2024 Xiaomi Corporation 及贡献者 |
 | ONNX Runtime（静态链接进 `libsherpa-onnx-jni.so`） | 1.28.2 · https://github.com/microsoft/onnxruntime | MIT | Copyright (c) Microsoft Corporation. All rights reserved. |
 | LiteRT-LM Android SDK（`litertlm-android` 0.19.1，含 `liblitertlm_jni.so` 及内置的 LiteRT-LM 原生运行时） | 0.19.1 · https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-android/ | Apache-2.0 | Copyright Google LLC |
+| MNN 3.6.2 官方 Android prebuilt：`libllm.so`、`libMNN.so`、`libMNN_Express.so`、`libMNN_CL.so`、`libMNN_Vulkan.so`、`libMNNAudio.so`、`libMNNOpenCV.so`（`app/src/main/jniLibs/arm64-v8a/`）；公共头文件（`third_party/mnn/include/`）；JNI 封装 `app/src/main/cpp/mnn_jni.cpp` | tag `3.6.2`（2026-10-29）· https://github.com/alibaba/MNN/releases/tag/3.6.2 | Apache-2.0 | Copyright 2018-2026 Alibaba Group Holding Limited 及 MNN 贡献者 |
 
-> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp` 等自有文件。
+> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp`、`mnn_jni.cpp` 等自有文件。MNN 的 `.so` 为官方 release 产物原样打包，未修改；`libc++_shared.so` 使用 Android NDK 版本。
 
 ### 静态链接进 `libsherpa-onnx-jni.so` 的依赖
 
@@ -48,6 +49,7 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | Qwen3-0.6B Q4_K_M、Qwen3-1.7B Q4_K_M（`unsloth/Qwen3-*-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
 | Qwen2.5-1.5B-Instruct Q4_K_M（`Qwen/Qwen2.5-1.5B-Instruct-GGUF`） | Apache-2.0 | 可商用 |
 | Qwen3-0.6B · LiteRT-LM 动态 int4（`litert-community/Qwen3-0.6B`，`Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`） | Apache-2.0 | Google LiteRT 社区转换的官方容器版本，沿用 Qwen3 许可 |
+| Qwen3-0.6B · MNN HQQ 4-bit（ModelScope `MNN/Qwen3-0.6B-MNN`：`config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight`、`tokenizer.mtok`） | Apache-2.0 | 阿里 MNN 官方导出的量化版本，仓库 LICENSE 为 Apache License 2.0，沿用 Qwen3 许可 |
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |
 | VITS-zh-ll 中文 TTS（`csukuangfj/sherpa-onnx-vits-zh-ll`） | **上游未声明许可证** | 仅适合个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型 |
 

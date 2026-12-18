@@ -273,7 +273,9 @@ class ModelProbeTest {
         val rm = ModelProbe.probe(mnn)
         assertEquals(ModelFormat.MNN, rm.format)
         assertTrue(rm.confidence.startsWith("C"))
-        assertTrue(!rm.canRunNow)
+        // MNN 已接入 libllm 运行时（目录模型），单文件仍按扩展名识别
+        assertTrue(rm.canRunNow)
+        assertTrue(rm.warnings.any { it.contains("目录形式") })
 
         val pte = tmp.newFile("llama.pte").apply { writeBytes(ByteArray(128)) }
         val rp = ModelProbe.probe(pte)
@@ -298,6 +300,7 @@ class ModelProbeTest {
         assertTrue(ModelFormat.GGUF.runnableInApp)
         assertTrue(ModelFormat.ONNX.runnableInApp)
         assertTrue(ModelFormat.LITERT_LM.runnableInApp)
-        assertEquals(5, ModelFormat.allEight.count { !it.runnableInApp })
+        assertTrue(ModelFormat.MNN.runnableInApp)
+        assertEquals(4, ModelFormat.allEight.count { !it.runnableInApp })
     }
 }
