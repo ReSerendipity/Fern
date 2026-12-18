@@ -16,6 +16,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        // 仪器化测试只在真机验证检测引擎/模型契约时使用（模型文件由 adb 预置，缺失时测试自动跳过）
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -98,6 +101,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

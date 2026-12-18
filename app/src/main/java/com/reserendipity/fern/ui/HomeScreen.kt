@@ -42,6 +42,7 @@ fun HomeScreen(
     onGoSpeech: () -> Unit,
     onGoUpscale: () -> Unit,
     onGoClassify: (String?) -> Unit,
+    onGoDetect: (String?) -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
@@ -49,6 +50,7 @@ fun HomeScreen(
     val ttsModels = installed.filter { it.task == ModelTask.TTS }
     val upscaleModels = installed.filter { it.task == ModelTask.UPSCALE }
     val classifyModels = installed.filter { it.task == ModelTask.CLASSIFY }
+    val detectModels = installed.filter { it.task == ModelTask.DETECT }
 
     Column(
         modifier = Modifier
@@ -75,7 +77,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 图像分类 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 分类 · EfficientDet 目标检测 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -89,6 +91,10 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("超分 ${upscaleModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("分类 ${classifyModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("检测 ${detectModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("格式识别 8", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
@@ -134,6 +140,13 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
             ) { onGoClassify(null) }
         }
+        Spacer(Modifier.height(12.dp))
+        QuickActionRow(
+            icon = R.drawable.ic_tab_detect,
+            title = "目标检测",
+            subtitle = if (detectModels.isEmpty()) "下载 EfficientDet-Lite0（约 4.3 MB），选图自动画框" else "${detectModels.first().name} 已就绪",
+            modifier = Modifier.padding(horizontal = 20.dp),
+        ) { onGoDetect(null) }
 
         Spacer(Modifier.height(8.dp))
         SectionTitle("已安装模型")
@@ -171,6 +184,7 @@ fun HomeScreen(
                             ModelTask.ASR, ModelTask.TTS -> onGoSpeech()
                             ModelTask.UPSCALE -> onGoUpscale()
                             ModelTask.CLASSIFY -> onGoClassify(model.id)
+                            ModelTask.DETECT -> onGoDetect(model.id)
                             else -> {}
                         }
                     },
@@ -217,6 +231,42 @@ private fun QuickActionCard(
 }
 
 @Composable
+private fun QuickActionRow(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FernIcon(icon, size = 26.dp, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FernIcon(R.drawable.ic_chevron_right, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).clickable { onClick() },
@@ -256,6 +306,7 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
                         ModelTask.ASR, ModelTask.TTS -> "语音"
                         ModelTask.UPSCALE -> "超分"
                         ModelTask.CLASSIFY -> "分类"
+                        ModelTask.DETECT -> "检测"
                         else -> ""
                     },
                     style = MaterialTheme.typography.labelLarge,

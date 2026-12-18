@@ -1,0 +1,326 @@
+package com.reserendipity.fern.core.engine.tflite
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import com.reserendipity.fern.core.engine.detect.DetectedObject
+import com.reserendipity.fern.core.engine.detect.DetectionLoadInfo
+import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
+import com.reserendipity.fern.core.engine.detect.DetectionResult
+import com.reserendipity.fern.core.engine.detect.ImageDetectionEngine
+import org.tensorflow.lite.DataType
+import org.tensorflow.lite.Interpreter
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * LiteRT（TensorFlow Lite）目标检测封装：加载内置 Detection_PostProcess 的 .tflite，
+ * 一步输出 boxes / classes / scores / count 四个张量（内置 EfficientDet-Lite0 int8）。
+ *
+ * 模型契约：
+ *  - 输入张量 0：FLOAT32 / UINT8 / INT8，shape [1, H, W, 3]（NHWC），H/W 从模型读取（EfficientDet-Lite0 为 320×320）
+ *    · 浮点输入直接写入 [-1, 1] 归一化值；量化输入按 (scale, zeroPoint) 反算量化值（EfficientDet 的 scale=1/128、zp=127 换算后≈原始像素）
+ *  - 输出张量（顺序固定）：[1,N,4] 归一化框（ymin,xmin,ymax,xmax）、[1,N] 类别、[1,N] 置信度、[1] 有效数量
+ *  - 后处理：按置信度阈值过滤并按分数排序；标签默认 COCO 90 类（输出下标 = labelmap id - 1）
+ *  - 同目录 / 上一级目录存在 coco_labels.txt / labels.txt / classes.txt 时用作类别名
+ */
+class TfliteDetectionEngine : ImageDetectionEngine {
+
+    private val lock = Any()
+
+    @Volatile
+    override var isLoaded: Boolean = false
+        private set
+
+    @Volatile
+    override var loadedModelPath: String? = null
+        private set
+
+    override val engineName: String = "LiteRT 1.4.2（TFLite 检测）"
+
+    private var interpreter: Interpreter? = null
+    private var inputWidth = 0
+    private var inputHeight = 0
+    private var inputDtype: DataType = DataType.FLOAT32
+    private var inputScale = 0f
+    private var inputZeroPoint = 0
+    private var candidateCount = 0
+    private var labels: List<String> = DetectionPostprocess.COCO_LABELS
+    private var labelsFile: String? = null
+    private var threads = 2
+
+    private var inputBuffer: ByteBuffer? = null
+    private var boxesBuffer: ByteBuffer? = null
+    private var classesBuffer: ByteBuffer? = null
+    private var scoresBuffer: ByteBuffer? = null
+    private var countBuffer: ByteBuffer? = null
+
+    override fun load(modelPath: String, threads: Int): Result<DetectionLoadInfo> = runCatching {
+        synchronized(lock) {
+            unloadLocked()
+            val file = File(modelPath)
+            if (!file.exists() || file.length() == 0L) {
+                error("模型文件不存在或为空：$modelPath")
+            }
+            val boundedThreads = threads.coerceIn(1, 8)
+            val startNs = System.nanoTime()
+            val options = Interpreter.Options()
+                .setNumThreads(boundedThreads)
+                .setUseXNNPACK(true)
+            val interp = Interpreter(file, options)
+            try {
+                val inTensor = interp.getInputTensor(0)
+                val inShape = inTensor.shape()
+                require(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3) {
+                    "目标检测需要 NHWC 输入 [1,H,W,3]（当前输入形状 ${inShape.contentToString()}）"
+                }
+                val h = inShape[1]
+                val w = inShape[2]
+                require(h > 0 && w > 0) { "模型输入高宽无效：${inShape.contentToString()}" }
+
+                val dtype = inTensor.dataType()
+                require(dtype == DataType.FLOAT32 || dtype == DataType.UINT8 || dtype == DataType.INT8) {
+                    "仅支持 float32 / uint8 / int8 输入的检测模型（当前输入类型 $dtype）"
+                }
+                var scale = 0f
+                var zeroPoint = 0
+                if (dtype != DataType.FLOAT32) {
+                    val qp = inTensor.quantizationParams()
+                    scale = qp.scale
+                    zeroPoint = qp.zeroPoint
+                    require(scale > 0f) { "量化输入模型的 scale 无效（$scale），无法量化像素" }
+                }
+
+                interp.allocateTensors()
+
+                val outCount = interp.outputTensorCount
+                require(outCount == 4) {
+                    "这不是带 Detection_PostProcess 的检测模型：需要 4 个输出（boxes/classes/scores/count），当前 $outCount 个"
+                }
+                val boxShape = interp.getOutputTensor(0).shape()
+                require(boxShape.size == 3 && boxShape[0] == 1 && boxShape[2] == 4) {
+                    "检测模型输出 0 应为 [1,N,4] 的归一化框（当前 ${boxShape.contentToString()}）"
+                }
+                val n = boxShape[1]
+                require(n > 0) { "检测模型候选框数量无效：${boxShape.contentToString()}" }
+                val classShape = interp.getOutputTensor(1).shape()
+                val scoreShape = interp.getOutputTensor(2).shape()
+                require(classShape.fold(1) { acc, v -> acc * v } == n) {
+                    "检测模型输出 1 应为 [1,N] 类别下标（当前 ${classShape.contentToString()}）"
+                }
+                require(scoreShape.fold(1) { acc, v -> acc * v } == n) {
+                    "检测模型输出 2 应为 [1,N] 置信度（当前 ${scoreShape.contentToString()}）"
+                }
+                val countShape = interp.getOutputTensor(3).shape()
+                require(countShape.fold(1) { acc, v -> acc * v } == 1) {
+                    "检测模型输出 3 应为 [1] 数量（当前 ${countShape.contentToString()}）"
+                }
+
+                val labelInfo = loadLabels(file.parentFile)
+                val elapsedMs = max(0L, (System.nanoTime() - startNs) / 1_000_000)
+
+                interpreter = interp
+                inputWidth = w
+                inputHeight = h
+                inputDtype = dtype
+                inputScale = scale
+                inputZeroPoint = zeroPoint
+                candidateCount = n
+                labels = labelInfo.second
+                labelsFile = labelInfo.first
+                this.threads = boundedThreads
+                inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * bytesPerElement(dtype))
+                    .order(ByteOrder.nativeOrder())
+                boxesBuffer = allocateOutput(interp, 0)
+                classesBuffer = allocateOutput(interp, 1)
+                scoresBuffer = allocateOutput(interp, 2)
+                countBuffer = allocateOutput(interp, 3)
+                loadedModelPath = file.absolutePath
+                isLoaded = true
+
+                DetectionLoadInfo(
+                    modelPath = file.absolutePath,
+                    inputShape = inShape.joinToString("×"),
+                    inputDtype = dtypeLabel(dtype),
+                    inputWidth = w,
+                    inputHeight = h,
+                    candidateCount = n,
+                    threads = boundedThreads,
+                    loadMs = elapsedMs,
+                    labelsFile = labelInfo.first,
+                    labelsCount = labelInfo.second.size,
+                    runtime = RUNTIME_LABEL,
+                )
+            } catch (t: Throwable) {
+                runCatching { interp.close() }
+                throw t
+            }
+        }
+    }
+
+    override fun detect(bitmap: Bitmap): DetectionResult = synchronized(lock) {
+        val interp = interpreter ?: error("LiteRT 检测模型尚未加载")
+        val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
+
+        val preStart = System.nanoTime()
+        val scaled = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(inputWidth * inputHeight)
+        try {
+            val canvas = Canvas(scaled)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+            canvas.drawBitmap(bitmap, null, Rect(0, 0, inputWidth, inputHeight), paint)
+            scaled.getPixels(pixels, 0, inputWidth, 0, 0, inputWidth, inputHeight)
+        } finally {
+            runCatching { scaled.recycle() }
+        }
+        buffer.rewind()
+        when (inputDtype) {
+            DataType.FLOAT32 -> {
+                val floats = buffer.asFloatBuffer()
+                for (p in pixels) {
+                    floats.put(channel(p shr 16))
+                    floats.put(channel(p shr 8))
+                    floats.put(channel(p))
+                }
+                floats.rewind()
+            }
+            DataType.UINT8 -> {
+                for (p in pixels) {
+                    buffer.put(quantize(channel(p shr 16), 0, 255).toByte())
+                    buffer.put(quantize(channel(p shr 8), 0, 255).toByte())
+                    buffer.put(quantize(channel(p), 0, 255).toByte())
+                }
+            }
+            else -> {
+                for (p in pixels) {
+                    buffer.put(quantize(channel(p shr 16), -128, 127).toByte())
+                    buffer.put(quantize(channel(p shr 8), -128, 127).toByte())
+                    buffer.put(quantize(channel(p), -128, 127).toByte())
+                }
+            }
+        }
+        buffer.rewind()
+        val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
+
+        val boxesBuf = boxesBuffer ?: error("检测输出缓冲区未初始化")
+        val classesBuf = classesBuffer ?: error("检测输出缓冲区未初始化")
+        val scoresBuf = scoresBuffer ?: error("检测输出缓冲区未初始化")
+        val countBuf = countBuffer ?: error("检测输出缓冲区未初始化")
+        listOf(boxesBuf, classesBuf, scoresBuf, countBuf).forEach { it.rewind() }
+        val outputs = linkedMapOf<Int, Any>(
+            0 to boxesBuf,
+            1 to classesBuf,
+            2 to scoresBuf,
+            3 to countBuf,
+        )
+        val inferStart = System.nanoTime()
+        interp.runForMultipleInputsOutputs(arrayOf(buffer), outputs)
+        val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
+
+        val boxes = readFloats(boxesBuf)
+        val classes = readFloats(classesBuf)
+        val scores = readFloats(scoresBuf)
+        val count = readFloats(countBuf).firstOrNull()?.toInt() ?: 0
+        val objects: List<DetectedObject> = DetectionPostprocess.pick(
+            boxes = boxes,
+            classes = classes,
+            scores = scores,
+            count = if (count in 1..candidateCount) count else candidateCount,
+            labels = labels,
+            threshold = 0f,
+            maxResults = candidateCount,
+        )
+        DetectionResult(
+            objects = objects,
+            preprocessMs = preprocessMs,
+            inferenceMs = inferenceMs,
+            inputWidth = inputWidth,
+            inputHeight = inputHeight,
+            inputLayout = "NHWC",
+            inputDtype = dtypeLabel(inputDtype),
+            candidateCount = candidateCount,
+            labelsSource = labelsFile,
+            runtime = RUNTIME_LABEL,
+        )
+    }
+
+    override fun unload() {
+        synchronized(lock) { unloadLocked() }
+    }
+
+    private fun unloadLocked() {
+        runCatching { interpreter?.close() }
+        interpreter = null
+        inputBuffer = null
+        boxesBuffer = null
+        classesBuffer = null
+        scoresBuffer = null
+        countBuffer = null
+        labels = DetectionPostprocess.COCO_LABELS
+        labelsFile = null
+        inputWidth = 0
+        inputHeight = 0
+        candidateCount = 0
+        loadedModelPath = null
+        isLoaded = false
+    }
+
+    /** 单个通道的像素值 → 模型期望的 [-1, 1] 实数。 */
+    private fun channel(pixel: Int): Float = ((pixel and 0xFF) / 255f) * 2f - 1f
+
+    private fun quantize(value: Float, min: Int, max: Int): Int =
+        ((value / inputScale).roundToInt() + inputZeroPoint).coerceIn(min, max)
+
+    private fun readFloats(buffer: ByteBuffer): FloatArray {
+        buffer.rewind()
+        val floats = buffer.asFloatBuffer()
+        val out = FloatArray(floats.remaining())
+        floats.get(out)
+        return out
+    }
+
+    private fun allocateOutput(interp: Interpreter, index: Int): ByteBuffer {
+        val tensor = interp.getOutputTensor(index)
+        require(tensor.dataType() == DataType.FLOAT32) {
+            "检测模型输出 $index 应为 float32（当前 ${tensor.dataType()}）"
+        }
+        return ByteBuffer.allocateDirect(tensor.numBytes()).order(ByteOrder.nativeOrder())
+    }
+
+    private fun bytesPerElement(dtype: DataType): Int = when (dtype) {
+        DataType.FLOAT32 -> 4
+        else -> 1
+    }
+
+    private fun dtypeLabel(dtype: DataType): String = when (dtype) {
+        DataType.FLOAT32 -> "float32"
+        DataType.UINT8 -> "uint8"
+        DataType.INT8 -> "int8"
+        else -> dtype.toString()
+    }
+
+    private fun loadLabels(dir: File?): Pair<String?, List<String>> {
+        if (dir == null) return null to DetectionPostprocess.COCO_LABELS
+        for (base in listOfNotNull(dir, dir.parentFile)) {
+            for (name in LABEL_CANDIDATES) {
+                val f = File(base, name)
+                if (!f.exists() || f.length() == 0L || f.length() > 4 * 1024 * 1024) continue
+                val list = runCatching {
+                    DetectionPostprocess.parseLabels(f.readText(Charsets.UTF_8))
+                }.getOrNull()?.takeIf { it.isNotEmpty() } ?: continue
+                return name to list
+            }
+        }
+        return null to DetectionPostprocess.COCO_LABELS
+    }
+
+    companion object {
+        const val RUNTIME_LABEL = "LiteRT 1.4.2 · CPU/XNNPACK"
+
+        private val LABEL_CANDIDATES = listOf("coco_labels.txt", "labels.txt", "classes.txt")
+    }
+}

@@ -54,6 +54,8 @@ data class ImportOutcome(
     val canOpenClassify: Boolean
         get() = installed?.task == ModelTask.CLASSIFY &&
             (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH)
+    val canOpenDetect: Boolean
+        get() = installed != null && probe?.format == ModelFormat.TFLITE
 }
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {

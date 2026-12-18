@@ -51,7 +51,7 @@ enum class ModelFormat(
         extensions = listOf("tflite", "task"),
         engineName = "LiteRT 1.4.2（TFLite 解释器）",
         runnableInApp = true,
-        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 1.4.2 解释器，支持 float32 NHWC .tflite 图像分类（CPU/XNNPACK）",
+        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 1.4.2 解释器，支持图像分类（float32 NHWC）与目标检测（EfficientDet 量化输入，CPU/XNNPACK）",
     ),
     MNN(
         id = "mnn",
