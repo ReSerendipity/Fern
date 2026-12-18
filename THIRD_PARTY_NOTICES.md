@@ -66,6 +66,7 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | Real-ESRGAN x4plus anime 6B · ncnn（`HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN`：`RealESRGAN_x4plus_anime_6B.param`、`RealESRGAN_x4plus_anime_6B.bin`） | BSD-3-Clause（Real-ESRGAN 原项目为 BSD-3-Clause，HF 镜像仓库 README 声明为 BSD-3-Clause） | Tencent ARC Lab / Real-ESRGAN 作者 Xintao Wang 等；Fern 仅从 hf-mirror 下载该权重，不随 APK 分发 |
 | MobileNetV4 Conv Small · LiteRT（`byoussef/MobileNetV4_Conv_Small_TFLite_224`：`mobilenetv4_conv_small.e2400_r224_in1k_float32.tflite`、`imagenet_classes.txt`） | Apache-2.0（HF 模型卡声明；原权重为 timm `mobilenetv4_conv_small.e2400_r224_in1k`，Apache-2.0） | MobileNetV4 作者 Danfeng Qin 等（Google）；timm 权重 Ross Wightman；TFLite 转换 Youssef Boulaouane；Fern 仅从 hf-mirror 下载该权重与标签，不随 APK 分发 |
 | EfficientNetV2-S · ExecuTorch（`software-mansion/EfficientNetV2-S-ExecuTorch`：`xnnpack/efficientnet_v2_s_xnnpack_int8.pte`；共享标签 `byoussef/MobileNetV4_Conv_Small_TFLite_224`：`imagenet_classes.txt`） | 模型卡声明 Apache-2.0（底层网络与权重来自 PyTorch torchvision EfficientNetV2-S，BSD-3-Clause） | EfficientNetV2 作者 Mingxing Tan、Quoc V. Le（Google）及 torchvision 贡献者；ExecuTorch 导出与 int8 XNNPACK 量化由 Software Mansion 完成；Fern 仅从 hf-mirror 下载，不随 APK 分发 |
+| EfficientDet-Lite0 · LiteRT（`litert-community/efficientdet`：`efficientdet_lite0_detection.tflite`） | Apache-2.0（HF 模型卡声明；与 TensorFlow Model Garden `efficientdet/lite0/int8/1` 为同一 TFLite 权重） | EfficientDet 作者 Mingxing Tan、Ruoming Pang、Quoc V. Le（Google Research）；TFLite int8 导出 TensorFlow Model Garden；类别名使用 COCO 2017 80 类（内置映射，不随权重分发）；Fern 仅从 hf-mirror 下载该权重，不随 APK 分发 |
 
 ## 4. 界面图标
 

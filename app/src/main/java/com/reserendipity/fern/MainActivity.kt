@@ -30,6 +30,8 @@ import androidx.navigation.navArgument
 import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.ui.ChatScreen
 import com.reserendipity.fern.ui.ChatViewModel
+import com.reserendipity.fern.ui.DetectionScreen
+import com.reserendipity.fern.ui.DetectionViewModel
 import com.reserendipity.fern.ui.FernViewModelFactory
 import com.reserendipity.fern.ui.HomeScreen
 import com.reserendipity.fern.ui.ImageClassifyScreen
@@ -53,13 +55,14 @@ class MainActivity : ComponentActivity() {
     private val speechVm: SpeechViewModel by viewModels { vmFactory }
     private val upscaleVm: UpscaleViewModel by viewModels { vmFactory }
     private val classifyVm: ImageClassifyViewModel by viewModels { vmFactory }
+    private val detectionVm: DetectionViewModel by viewModels { vmFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             FernTheme {
-                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm)
+                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm, detectionVm)
             }
         }
     }
@@ -67,7 +70,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * 底部只保留 3 个一级入口（首页 / 模型库 / 设置）；
- * 对话、语音、图像超分与图像分类是二级页面，从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
+ * 对话、语音、图像超分、图像分类与目标检测是二级页面，从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
  * 这样后续增加模型类型时不会挤压底部导航空间。
  */
 object FernRoutes {
@@ -79,10 +82,14 @@ object FernRoutes {
     const val CLASSIFY = "classify"
     const val CLASSIFY_ARG = "modelId"
     const val CLASSIFY_ROUTE = "classify?$CLASSIFY_ARG={$CLASSIFY_ARG}"
+    const val DETECT = "detect"
+    const val DETECT_ARG = "modelId"
+    const val DETECT_ROUTE = "detect?$DETECT_ARG={$DETECT_ARG}"
     const val CHAT_ARG = "modelId"
     const val CHAT = "chat/{$CHAT_ARG}"
     fun chat(modelId: String) = "chat/${Uri.encode(modelId)}"
     fun classify(modelId: String?) = if (modelId.isNullOrBlank()) CLASSIFY else "classify?$CLASSIFY_ARG=${Uri.encode(modelId)}"
+    fun detect(modelId: String?) = if (modelId.isNullOrBlank()) DETECT else "detect?$DETECT_ARG=${Uri.encode(modelId)}"
 }
 
 private data class BottomTab(val route: String, @DrawableRes val icon: Int, val label: String)
@@ -94,6 +101,7 @@ fun FernNavHost(
     speechVm: SpeechViewModel,
     upscaleVm: UpscaleViewModel,
     classifyVm: ImageClassifyViewModel,
+    detectionVm: DetectionViewModel,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -121,6 +129,7 @@ fun FernNavHost(
     val openSpeech: () -> Unit = { nav.navigate(FernRoutes.SPEECH) }
     val openUpscale: () -> Unit = { nav.navigate(FernRoutes.UPSCALE) }
     val openClassify: (String?) -> Unit = { id -> nav.navigate(FernRoutes.classify(id)) }
+    val openDetect: (String?) -> Unit = { id -> nav.navigate(FernRoutes.detect(id)) }
     val goLibraryFromSecondary: () -> Unit = {
         nav.navigate(FernRoutes.LIBRARY) {
             popUpTo(FernRoutes.HOME) { saveState = true }
@@ -162,6 +171,7 @@ fun FernNavHost(
                     onGoSpeech = openSpeech,
                     onGoUpscale = openUpscale,
                     onGoClassify = openClassify,
+                    onGoDetect = openDetect,
                 )
             }
             composable(FernRoutes.LIBRARY) {
@@ -170,6 +180,7 @@ fun FernNavHost(
                     onOpenChat = openChat,
                     onOpenUpscale = openUpscale,
                     onOpenClassify = openClassify,
+                    onOpenDetect = openDetect,
                 )
             }
             composable(FernRoutes.SETTINGS) {
@@ -200,6 +211,22 @@ fun FernNavHost(
                 val initialModelId = entry.arguments?.getString(FernRoutes.CLASSIFY_ARG)
                 ImageClassifyScreen(
                     vm = classifyVm,
+                    initialModelId = initialModelId,
+                    onBack = { nav.popBackStack() },
+                    onGoLibrary = goLibraryFromSecondary,
+                )
+            }
+            composable(
+                route = FernRoutes.DETECT_ROUTE,
+                arguments = listOf(navArgument(FernRoutes.DETECT_ARG) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+            ) { entry ->
+                val initialModelId = entry.arguments?.getString(FernRoutes.DETECT_ARG)
+                DetectionScreen(
+                    vm = detectionVm,
                     initialModelId = initialModelId,
                     onBack = { nav.popBackStack() },
                     onGoLibrary = goLibraryFromSecondary,

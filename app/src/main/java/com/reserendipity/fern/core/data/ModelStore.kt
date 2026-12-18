@@ -134,7 +134,7 @@ class ModelStore(context: Context) {
             summary = when (probe.format) {
                 ModelFormat.GGUF -> "GGUF 对话模型"
                 ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
-                ModelFormat.TFLITE -> "TFLite / LiteRT 图像分类模型（float32 输入；无配套标签文件时显示类别序号）"
+                ModelFormat.TFLITE -> "TFLite / LiteRT 模型（float32 输入走图像分类，含 Detection_PostProcess 的 4 输出模型走目标检测；无配套标签文件时使用内置 COCO / 显示类别序号）"
                 ModelFormat.EXECUTORCH -> "ExecuTorch 图像分类模型（EfficientNetV2-S 1×3×384×384 输入契约；无配套标签文件时显示类别序号）"
                 ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
                 ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"

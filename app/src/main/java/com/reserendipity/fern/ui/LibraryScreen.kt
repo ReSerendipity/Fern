@@ -62,6 +62,7 @@ fun LibraryScreen(
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
+    onOpenDetect: (String?) -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -104,6 +105,7 @@ fun LibraryScreen(
                         onOpenChat = onOpenChat,
                         onOpenUpscale = onOpenUpscale,
                         onOpenClassify = onOpenClassify,
+                        onOpenDetect = onOpenDetect,
                         onDismiss = { vm.clearImportResult() },
                     )
                 }
@@ -119,6 +121,7 @@ fun LibraryScreen(
                         onOpenChat = onOpenChat,
                         onOpenUpscale = onOpenUpscale,
                         onOpenClassify = onOpenClassify,
+                        onOpenDetect = onOpenDetect,
                         onDelete = { vm.deleteModel(m) },
                     )
                 }
@@ -138,6 +141,7 @@ fun LibraryScreen(
                     onOpenChat = onOpenChat,
                     onOpenUpscale = onOpenUpscale,
                     onOpenClassify = onOpenClassify,
+                    onOpenDetect = onOpenDetect,
                 )
             }
         }
@@ -186,6 +190,7 @@ private fun ImportResultCard(
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
+    onOpenDetect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val probe = outcome.probe
@@ -327,6 +332,13 @@ private fun ImportResultCard(
                         Text("开始分类")
                     }
                 }
+                if (outcome.canOpenDetect && outcome.installed != null) {
+                    OutlinedButton(onClick = { onOpenDetect(outcome.installed.id) }) {
+                        FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始检测")
+                    }
+                }
                 OutlinedButton(onClick = onDismiss) { Text("知道了") }
             }
         }
@@ -355,6 +367,7 @@ private fun InstalledCard(
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
+    onOpenDetect: (String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -401,6 +414,20 @@ private fun InstalledCard(
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("分类")
+                    }
+                } else if (model.task == ModelTask.DETECT) {
+                    Button(onClick = { onOpenDetect(model.id) }) {
+                        FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("检测")
+                    }
+                }
+                // .tflite 既可分类也可检测：分类模型额外给一个检测入口（结构不符时页面会明确报错）
+                if (model.formatId == ModelFormat.TFLITE.id && model.task == ModelTask.CLASSIFY) {
+                    OutlinedButton(onClick = { onOpenDetect(model.id) }) {
+                        FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("检测")
                     }
                 }
                 TextButton(onClick = { confirm = true }) {
@@ -467,6 +494,7 @@ private fun CatalogCard(
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
+    onOpenDetect: (String?) -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -629,6 +657,15 @@ private fun CatalogCard(
                                 FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text("分类")
+                            }
+                        } else if (model.task == ModelTask.DETECT) {
+                            Button(
+                                onClick = { onOpenDetect(installedId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) {
+                                FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("检测")
                             }
                         }
                     }

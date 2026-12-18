@@ -10,7 +10,7 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
- *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类）
+ *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类 + 目标检测）
  *  - ExecuTorch → executorch-android 1.5.1（libexecutorch.so，XNNPACK，图像分类）
  * 仅 safetensors 以 available=false 的占位适配器存在，只做识别并提示转换。
  */
@@ -60,7 +60,7 @@ object EngineRegistry {
         override val displayName = "LiteRT（TFLite 解释器 1.4.2）"
         override val supportedFormats = setOf(ModelFormat.TFLITE)
         override val available = true
-        override val note = "图像分类：加载 float32 NHWC .tflite（如 MobileNetV4 224×224）→ Top-5 结果（CPU/XNNPACK）"
+        override val note = "图像分类 / 目标检测：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）或带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）→ Top-5 或画框结果（CPU/XNNPACK）"
     }
     val mnn = object : EngineAdapter {
         override val displayName = "MNN（libllm 3.6.2 JNI）"

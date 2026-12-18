@@ -136,6 +136,7 @@ fun TaskBadge(task: ModelTask, modifier: Modifier = Modifier) {
         ModelTask.TTS -> Color(0xFFF6E3C9) to Color(0xFF6B4A17)
         ModelTask.UPSCALE -> Color(0xFFE6DDF5) to Color(0xFF3F2A69)
         ModelTask.CLASSIFY -> Color(0xFFD8EEE8) to Color(0xFF0D4438)
+        ModelTask.DETECT -> Color(0xFFFFE9C7) to Color(0xFF6A4A00)
         ModelTask.GENERIC -> Color(0xFFE7E7E2) to Color(0xFF44463F)
     }
     Pill(text = task.badge, container = bg, content = fg, modifier = modifier)

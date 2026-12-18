@@ -8,6 +8,7 @@ enum class ModelTask(val label: String, val badge: String) {
     TTS("语音合成", "TTS"),
     UPSCALE("图像超分", "超分"),
     CLASSIFY("图像分类", "分类"),
+    DETECT("目标检测", "检测"),
     GENERIC("通用模型", "MODEL"),
 }
 
@@ -74,6 +75,7 @@ object ModelCatalog {
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
+    private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -213,6 +215,20 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("ExecuTorch", "EfficientNetV2-S", "ImageNet-1k"),
             license = "Apache-2.0（EfficientNetV2-S / torchvision）",
+        ),
+        CatalogModel(
+            id = "efficientdet-lite0-tflite",
+            name = "EfficientDet-Lite0 · LiteRT",
+            task = ModelTask.DETECT,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "EfficientDet-Lite0 · 90 类",
+            description = "COCO 目标检测模型（EfficientDet-Lite0，int8 量化，320×320 uint8 输入，约 4.3 MB），模型内置 TFLite Detection_PostProcess，直接输出框 / 类别 / 分数；由 LiteRT 1.4.2 解释器在 CPU/XNNPACK 上加载，选图后自动在图上画框。",
+            files = listOf(RemoteFile("efficientdet_lite0_detection.tflite", 4_561_184L)),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_EFFICIENTDET_TFLITE),
+            entryFile = "efficientdet_lite0_detection.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "EfficientDet-Lite0", "COCO 90 类"),
+            license = "Apache-2.0（EfficientDet-Lite0 / TensorFlow Model Garden）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",
