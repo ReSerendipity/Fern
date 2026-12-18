@@ -45,14 +45,19 @@ import androidx.compose.ui.unit.dp
 import com.reserendipity.fern.R
 
 @Composable
-fun ImageClassifyScreen(vm: ImageClassifyViewModel, onBack: () -> Unit, onGoLibrary: () -> Unit) {
+fun ImageClassifyScreen(
+    vm: ImageClassifyViewModel,
+    onBack: () -> Unit,
+    onGoLibrary: () -> Unit,
+    initialModelId: String? = null,
+) {
     val state by vm.state.collectAsState()
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         vm.onImagePicked(uri)
     }
 
-    DisposableEffect(Unit) {
-        vm.onScreenVisible()
+    DisposableEffect(initialModelId) {
+        vm.onScreenVisible(initialModelId)
         onDispose { vm.onScreenHidden() }
     }
 
@@ -66,7 +71,7 @@ fun ImageClassifyScreen(vm: ImageClassifyViewModel, onBack: () -> Unit, onGoLibr
     ) {
         ScreenHeader(
             title = "图像分类",
-            subtitle = "MobileNetV4 · LiteRT 1.4.2 离线分类 · CPU/XNNPACK，全流程本机推理不上传图片",
+            subtitle = "TFLite / LiteRT 与 ExecuTorch 双引擎离线分类 · 全流程本机推理不上传图片",
             onBack = onBack,
         )
 
@@ -107,7 +112,7 @@ fun ImageClassifyScreen(vm: ImageClassifyViewModel, onBack: () -> Unit, onGoLibr
 
                 if (state.models.isEmpty()) {
                     Text(
-                        text = "还没有安装 TFLite 图像分类模型。推荐 MobileNetV4 Conv Small · LiteRT（约 14.4 MB，ImageNet-1k 1000 类）。",
+                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）或 EfficientNetV2-S · ExecuTorch（约 32 MB），均为 ImageNet-1k 1000 类。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -145,7 +150,7 @@ fun ImageClassifyScreen(vm: ImageClassifyViewModel, onBack: () -> Unit, onGoLibr
                     state.engineInfo?.let { info ->
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "LiteRT 1.4.2 · CPU/XNNPACK · ${info.threads} 线程 · 输入 ${info.inputShape} · 输出 ${info.outputShape} · 加载 ${info.loadMs} ms",
+                            text = info.summaryLine,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -337,7 +342,7 @@ fun ImageClassifyScreen(vm: ImageClassifyViewModel, onBack: () -> Unit, onGoLibr
 
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} float32 · ${res.threads} 线程 · softmax over ${res.outputCount} 类" +
+                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} float32 ${res.inputLayout} · softmax over ${res.outputCount} 类" +
                             (res.labelsSource?.let { " · 标签 $it" } ?: " · 无标签文件"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

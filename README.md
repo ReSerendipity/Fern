@@ -12,21 +12,22 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
   - **MNN → MNN 3.6.2 libllm**：官方 Android prebuilt `libllm.so` / `libMNN*.so`（Apache-2.0，置于 `app/src/main/jniLibs/arm64-v8a/`）+ 自写 JNI `libfern_mnn_jni.so`（`app/src/main/cpp/mnn_jni.cpp`，头文件在 `third_party/mnn/include/`）
   - **ncnn → 图像超分**：静态链接 ncnn 20261020 官方 Android Vulkan prebuilt（`third_party/ncnn/` 内的 `libncnn.a` + `libglslang*.a`，BSD-3-Clause）+ 自写 JNI `libfern_ncnn_jni.so`（`app/src/main/cpp/ncnn_jni.cpp`）；Vulkan GPU 优先、失败自动回退 CPU，面向 Real-ESRGAN 类 ×4 超分网络
   - **TFLite / LiteRT → 图像分类**：Google 官方 `com.google.ai.edge.litert:litert:1.4.2`（Apache-2.0，随 Maven 构件打包 `libtensorflowlite_jni.so` + `litert-api`）；`TfliteEngine` 使用 `org.tensorflow.lite.Interpreter`（CPU/XNNPACK，4 线程），面向 float32 NHWC 输入的单输入单输出分类网络（内置 MobileNetV4 Conv Small）
+  - **ExecuTorch → 图像分类**：PyTorch 官方 `org.pytorch:executorch-android:1.5.1`（Apache-2.0，随 AAR 打包 `libexecutorch.so`（已内置 XNNPACK 后端），传递依赖 fbjni 0.7.0 提供 `libfbjni.so`、nativeloader 0.10.5）；`ExecuTorchEngine` 使用 `org.pytorch.executorch.Module` 加载 `.pte`，面向 EfficientNetV2-S 分类契约（float32 NCHW 输入 1×3×384×384、1000 类输出，XNNPACK CPU 推理）
 
 ## 当前能力
 
 | 模块 | 说明 |
 | --- | --- |
 | 8 种格式识别 | `ModelProbe` 对任意文件判定 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch / safetensors，并给出置信度、判定依据、元数据与处理建议 |
-| 内置模型下载 | 9 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
+| 内置模型下载 | 10 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度；配套文件（如共享 ImageNet 标签）支持 `RemoteFile.overrideRepo` 从另一个 hf-mirror 仓库取，仍只走 hf-mirror / ModelScope |
 | 本地导入 | 系统文件选择器（SAF）任意文件 → 拷贝到 `models/imports/` → 探测格式 → 登记到已安装索引；ncnn 导入同名 `.param` + `.bin` 会自动配对为一个图像超分模型（单个 ncnn 文件只保存并提示缺配对文件） |
 | 对话 | GGUF 模型加载进 llama.cpp，LiteRT-LM 模型加载进 litertlm-android，MNN 目录模型加载进 MNN 3.6.2 libllm（三者都可在对话页标题处切换，同一模型不重复加载）；流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s。GGUF 路径中 Qwen3 自动在系统提示词追加 `/no_think`，并把 `<think>…</think>` 思考段从正文剥离（思考中显示“思考中…”与尾部预览）；LiteRT-LM 路径关闭 thinking、系统提示词与多轮历史由 SDK 的 `Conversation` 维护；MNN 路径每轮把 system + 最近 ≤12 条历史交给模型自带 Jinja chat template 渲染（模板上下文 `enable_thinking=false` 关闭思考段），固定 `reuse_kv=false` 做无状态全量预填充 |
 | 图像超分 | Real-ESRGAN x4plus anime 6B（ncnn，×4）：Photo Picker 选图（最长边 > 1024 px 自动等比缩小）→ ncnn JNI 分块推理（256 px tile + 16 px 重叠防接缝）→ 预览 ×4 结果、显示耗时/块数/后端 → 保存到相册 `Pictures/Fern/fern_upscale_<ts>.png`；支持 GPU（Vulkan）/ CPU 开关、处理中「停止」（当前块结束后中止）、进度显示；离开页面自动卸载模型 |
-| 图像分类 | MobileNetV4 Conv Small · LiteRT（ImageNet-1k 1000 类）：Photo Picker 选图（最长边 > 1024 px 自动等比缩小）→ `TfliteEngine` 拉伸缩放到模型输入 H×W（224×224）并做 ImageNet mean/std 归一化 → LiteRT 1.4.2 解释器 CPU/XNNPACK 推理 → 对 logits 做 softmax 后显示 Top-5 标签、概率条与耗时；类别标签读取模型同目录 `imagenet_classes.txt` / `labels.txt` / `classes.txt`，缺失时显示类别序号；可在多个已安装的 .tflite 分类模型间切换；离开页面自动卸载模型 |
+| 图像分类 | 双引擎：MobileNetV4 Conv Small · LiteRT（.tflite，224×224 NHWC）与 EfficientNetV2-S · ExecuTorch（.pte，384×384 NCHW，int8 XNNPACK）。Photo Picker 选图（最长边 > 1024 px 自动等比缩小）→ 按模型格式分发到 `TfliteEngine`（拉伸缩放到模型输入 H×W，LiteRT 1.4.2 XNNPACK）或 `ExecuTorchEngine`（短边双线性缩放到 384 → 中心裁剪 384×384，XNNPACK）→ ImageNet mean/std 归一化 → 推理 → 对 logits 做 softmax 显示 Top-5 标签、概率条及预处理/推理耗时。标签读取模型同目录（ExecuTorch 还会查上一级模型目录）`imagenet_classes.txt` / `labels.txt` / `classes.txt`，缺失时显示「类别 #n」；可在多个已安装的 `.tflite` / `.pte` 分类模型间用胶囊切换，从模型卡片「分类」或「开始分类」进入时自动选中对应模型；离开页面自动卸载模型 |
 | 语音识别（ASR） | SenseVoice-Small int8：`AudioRecord` 16 kHz 单声道录音（最长 60 秒）→ 离线转写 → 语种/情绪/事件/耗时 |
 | 语音合成（TTS） | VITS-zh-ll：文本 → 多说话人 / 语速可调 → 生成 WAV → 应用内播放 |
-| 设备信息（设置页） | SoC、Android、ABI、CPU 核心/最高频、dotprod/i8mm/bf16 指令集、内存、存储、推荐线程数与模型预算；推理引擎卡片列出 llama.cpp / sherpa-onnx / LiteRT-LM / LiteRT（TFLite） / MNN / ncnn（`ncnn 1.0.20261020`）版本 |
-| 预留适配器 | `EngineRegistry` 为 ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
+| 设备信息（设置页） | SoC、Android、ABI、CPU 核心/最高频、dotprod/i8mm/bf16 指令集、内存、存储、推荐线程数与模型预算；推理引擎卡片列出 llama.cpp / sherpa-onnx / LiteRT-LM / LiteRT（TFLite） / ExecuTorch / MNN / ncnn（`ncnn 1.0.20261020`）版本 |
+| 预留适配器 | 8 种格式中仅 safetensors 无运行时适配器（`ModelFormat.SAFETENSORS` 仅识别并提示转换为 GGUF / ONNX）；其余 7 种均已接入真实引擎 |
 
 ### 8 种端侧格式
 
@@ -38,7 +39,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | TFLite / LiteRT | 偏移 4 字节处 FlatBuffer 标识 `TFL3` | ✅ 可图像分类（LiteRT 1.4.2，CPU/XNNPACK） |
 | ncnn | `.param` 首行文本魔数 `7767517`；`.bin` 先找同名 `.param` 校验（找不到时按 `.bin` 扩展名给出 C 级候选，由导入逻辑在同目录配对） | ✅ 可图像超分（ncnn 1.0.20261020，Vulkan/CPU JNI） |
 | MNN | `.mnn` 扩展名（无公开 magic，置信度标注 C 级）；对话模型为目录形式（config.json + llm.mnn + llm.mnn.weight + tokenizer.mtok） | ✅ 可对话（MNN 3.6.2 libllm，目录模型） |
-| ExecuTorch | `.pte` 扩展名（置信度 C 级） | 已识别 · 适配器预留 |
+| ExecuTorch | 偏移 4 字节处 FlatBuffer 文件标识 `ET12`（B 级）；无该标识时退回 `.pte` 扩展名（C 级并警告） | ✅ 可图像分类（executorch-android 1.5.1 + XNNPACK，EfficientNetV2-S） |
 | safetensors | 前 8 字节小端 u64 header 长度 + JSON header 校验（`dtype` / `data_offsets`） | 仅识别 · 提示转换为 GGUF/ONNX |
 
 ### 内置模型目录（`core/model/ModelCatalog.kt`）
@@ -54,6 +55,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | VITS-zh-ll 中文 TTS | TTS | ONNX | 116.1 MB（`model.onnx`、`tokens.txt`、`lexicon.txt`、4 个 `.fst`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-vits-zh-ll` |
 | Real-ESRGAN x4plus anime · ncnn（6B） | 图像超分（×4） | ncnn | 17.1 MB（`RealESRGAN_x4plus_anime_6B.param` 43,719 B + `RealESRGAN_x4plus_anime_6B.bin` 17,871,500 B） | 仅 HF 镜像 | `HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN` |
 | MobileNetV4 Conv Small · LiteRT | 图像分类（1000 类） | TFLite | 14.4 MB（`mobilenetv4_conv_small.e2400_r224_in1k_float32.tflite` 15,079,718 B + `imagenet_classes.txt` 10,472 B） | 仅 HF 镜像 | `byoussef/MobileNetV4_Conv_Small_TFLite_224` |
+| EfficientNetV2-S · ExecuTorch（XNNPACK int8） | 图像分类（1000 类） | ExecuTorch | 32.0 MB（`xnnpack/efficientnet_v2_s_xnnpack_int8.pte` 33,572,128 B + 共享 `imagenet_classes.txt` 10,472 B） | 仅 HF 镜像 | `software-mansion/EfficientNetV2-S-ExecuTorch`（标签经 `overrideRepo` 取自 `byoussef/MobileNetV4_Conv_Small_TFLite_224`） |
 
 下载 URL 规则：
 
@@ -65,13 +67,14 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 > 语音模型与 LiteRT-LM 官方容器在 ModelScope 上没有同名仓库，因此只能走 HF 镜像；MNN 官方目录模型（`MNN/Qwen3-0.6B-MNN`）目前登记的是 ModelScope 源（2026-12-18 实测 5 个文件均可下载、字节数一致）。
 > ncnn 超分模型只登记 HF 镜像源 `HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN`（2026-12-18 实测 `.param` 43,719 B 与 `.bin` 17,871,500 B 均可从 hf-mirror 下载，落盘字节数与远端一致）。
 > TFLite 分类模型只登记 HF 镜像源 `byoussef/MobileNetV4_Conv_Small_TFLite_224`（2026-12-18 实测 `.tflite` 15,079,718 B 与 `imagenet_classes.txt` 10,472 B / 1000 行均可从 hf-mirror 下载，落盘字节数一致；该仓库仅提供 HF 镜像）。
+> ExecuTorch 分类模型只登记 HF 镜像源 `software-mansion/EfficientNetV2-S-ExecuTorch`（2026-12-18 实测 `xnnpack/efficientnet_v2_s_xnnpack_int8.pte` 33,572,128 B 与经 `overrideRepo` 指向同一 hf-mirror 的共享标签 `imagenet_classes.txt` 10,472 B 均可下载，落盘字节数一致；模型卡标注对应 ExecuTorch runtime v1.4.1，实测 1.5.1 运行时可直接加载并推理）。
 
 ## 工程结构
 
 ```
 Fern/
 ├── app/
-│   ├── build.gradle.kts            # AGP 8.10.1 · Kotlin 2.2.21 · Compose BOM 2025.04.01 · externalNativeBuild(CMake 3.22.1) · litert 1.4.2
+│   ├── build.gradle.kts            # AGP 8.10.1 · Kotlin 2.2.21 · Compose BOM 2025.04.01 · externalNativeBuild(CMake 3.22.1) · litert 1.4.2 · executorch-android 1.5.1
 │   └── src/
 │       ├── main/
 │       │   ├── AndroidManifest.xml # INTERNET + RECORD_AUDIO；FernApp / MainActivity
@@ -83,14 +86,14 @@ Fern/
 │       │   │       ├── FernApp.kt / AppContainer.kt / MainActivity.kt
 │       │   │       ├── core/model/     # ModelFormat · GgufParser · ModelProbe · ModelCatalog
 │       │   │       ├── core/data/      # InstalledModel · ModelStore · DownloadManager
-│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · litertlm/LitertLmEngine · mnn/MnnEngine · ncnn/NcnnEngine · tflite/TfliteEngine(+TflitePostprocess) · speech/SpeechEngine
+│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · litertlm/LitertLmEngine · mnn/MnnEngine · ncnn/NcnnEngine · tflite/TfliteEngine · executorch/ExecuTorchEngine · classify/ClassifyContract+ClassifyPostprocess · speech/SpeechEngine
 │       │   │       ├── core/device/    # AudioRecorder · DeviceCapability(Detector)
 │       │   │       ├── engine/llama/   # LlamaNative（JNI 声明）
 │       │   │       ├── engine/mnn/     # MnnNative（JNI 声明）
 │       │   │       ├── engine/ncnn/    # NcnnNative（JNI 声明 + 进度回调接口）
 │       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Upscale/ImageClassify/Settings 屏、ViewModel 与 FernIcon 矢量图标入口
 │       │   └── res/                # 图标（自适应启动图标 + drawable/ic_*.xml 矢量图标，含 ic_tab_upscale.xml、ic_tab_classify.xml）、主题、字符串
-│       └── test/                   # ModelProbeTest（16 项）· ModelCatalogTest（5 项）· TflitePostprocessTest（3 项）
+│       └── test/                   # ModelProbeTest（17 项）· ModelCatalogTest（5 项）· ClassifyPostprocessTest（3 项）
 ├── scripts/build-sherpa-android.ps1  # 可复现构建 libsherpa-onnx-jni.so
 └── third_party/                    # llama.cpp · sherpa-onnx（不入库，按需克隆）；mnn/include（MNN 3.6.2 公共头文件，已入库）；ncnn/（ncnn 20261020 头文件 + arm64-v8a 静态库，已入库）
 ```
@@ -104,8 +107,8 @@ Fern/
    - MNN：`MnnEngine.load(configJsonPath, threads, maxTokens=1024)` 校验同目录必需文件后用 `MnnNative.create(config.json, overrideJson)` 加载（覆盖项：`thread_num`、`backend_type=cpu`、`max_new_tokens`、`reuse_kv=false`、`prompt_cache=false`、`jinja.context.enable_thinking=false`）；`generate(history, maxTokens, onToken)` 把 system + 历史作为 `ChatMessages` 传给 `Llm::response(messages, ostream, end_with, max_new_tokens)`，自定义 `std::streambuf` 剥离结束标记并按完整 UTF-8 字符回调 `TokenSink`；`cancel()` 从其他线程把 `LlmContext::status` 置为 `USER_CANCEL`，MNN 解码循环在当前 token 后退出，原生侧随后 `reset()` 并把状态恢复为 `RUNNING`，所以取消后可直接继续追问；`reset()` 供「清空」使用。
 3. **语音**：从首页「语音工具」卡片进入 → `SpeechEngine.loadAsr / loadTts`（离开页面自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
 4. **图像超分**：从首页「图像超分」卡片（或模型库已安装卡片 / 导入结果里的「超分」按钮）进入 → `UpscaleViewModel.onScreenVisible` 筛选已安装的 NCNN + UPSCALE 模型并 `NcnnEngine.load(param, bin, threads, preferGpu)`（Vulkan 优先，`create_gpu_instance` 探测到 `Adreno (TM) 830` 等设备；加载失败自动回退 CPU；同一模型不重复加载）→ Photo Picker（`PickVisualMedia`）选图，`ImageDecoder` 按最长边 ≤ 1024 px 等比降采样（超限时页面提示原图尺寸）→「开始超分」：`NcnnEngine.upscale(bitmap, scale=4, tileSize=256)` 在 `Dispatchers.IO` 执行，JNI 逐 tile 新建 `Extractor` 推理、回调 `(done, total)` 刷新进度，块间检查取消标志 → 返回 RGBA 位图与 `UpscaleStats`（耗时、tiles、backend）→「保存到相册」经 MediaStore 写入 `Pictures/Fern/`（API 28 走应用外部图片目录 + MediaScanner）。`onScreenHidden` 时取消观察并在处理中先 `cancel()`、完成或直接 `unload()`。
-5. **图像分类**：从首页「图像分类」卡片（或模型库已安装卡片 / 导入结果里的「分类」按钮）进入 → `ImageClassifyViewModel.onScreenVisible` 筛选已安装的 TFLITE + CLASSIFY 模型并 `TfliteEngine.load(tflitePath, threads)`（`Interpreter.Options().setNumThreads(2..4).setUseXNNPACK(true)`；从输入张量读取 [1,H,W,3] float32 尺寸，从输出张量读取类别数，扫描同目录 `imagenet_classes.txt` / `labels.txt` / `classes.txt` 作为类别名；同一模型不重复加载）→ Photo Picker（`PickVisualMedia`）选图，`ImageDecoder` 按最长边 ≤ 1024 px 等比降采样预览 →「开始分类」：`TfliteEngine.classify(bitmap)` 在 `Dispatchers.IO` 执行：按模型输入 H×W 拉伸缩放 → 按 ImageNet mean `[0.485,0.456,0.406]` / std `[0.229,0.224,0.225]` 归一化写入直接 `FloatBuffer` → `Interpreter.run` → `TflitePostprocess.softmax` + `topK(5)`（标签缺失时回退「类别 #n」）→ 界面展示 Top-1 高亮、Top-5 概率条、预处理/推理耗时与线程数。`onScreenHidden` 时取消观察，推理中则完成后自动 `unload()`，否则立即卸载。
-6. **设置**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算，并展示推理引擎（含 llama.cpp、sherpa-onnx、LiteRT-LM、LiteRT（TFLite）、MNN、ncnn 版本）与开源许可信息。
+5. **图像分类**：从首页「图像分类」卡片（或模型库已安装卡片 / 导入结果里的「分类」「开始分类」按钮）进入 → `ImageClassifyViewModel.onScreenVisible(preferredId)` 记录本次要定位的模型 id，筛选已安装的 `TFLITE`/`EXECUTORCH` + `CLASSIFY` 模型，优先选中 `preferredId`（无指定时沿用上次选择或第一个）并只保留一个引擎加载：`.tflite` 走 `TfliteEngine.load(path, threads)`（`Interpreter.Options().setNumThreads(2..4).setUseXNNPACK(true)`；从输入张量读取 [1,H,W,3] float32 尺寸、输出张量读取类别数）；`.pte` 走 `ExecuTorchEngine.load(path, threads)`（`Module.load(path, LOAD_MODE_FILE)` + 校验 `forward` 方法，固定契约输入 1×3×384×384 NCHW float32、输出 1000 类）。两类引擎都在模型目录（ExecuTorch 兼容 `.pte` 位于 `xnnpack/` 子目录的情况，依次查模型文件目录与上一级模型目录）扫描 `imagenet_classes.txt` / `labels.txt` / `classes.txt` 作为类别名；切换模型时先卸载另一引擎，同一模型不重复加载 → Photo Picker（`PickVisualMedia`）选图，`ImageDecoder` 按最长边 ≤ 1024 px 等比降采样预览 →「开始分类」：在 `Dispatchers.IO` 调用对应引擎 `classify(bitmap)`：TFLite 拉伸缩放到 H×W；ExecuTorch 短边双线性缩放到 384 → 中心裁剪 384×384；均按 ImageNet mean `[0.485,0.456,0.406]` / std `[0.229,0.224,0.225]` 归一化（TFLite 写入 `FloatBuffer`，ExecuTorch 写入 NCHW `FloatArray`）→ 解释器/`Module.execute("forward", EValue.from(Tensor.fromBlob(...)))` 推理 → `ClassifyPostprocess.softmax` + `topK(5)`（标签缺失时回退「类别 #n」）→ 界面展示 Top-1 高亮、Top-5 概率条、预处理/推理耗时与输入布局。`onScreenHidden` 时取消观察，推理中则完成后自动 `unload()`，否则立即取消加载并卸载全部分类引擎；加载/推理返回后若页面已离开或已切换模型，会主动卸载过期模型避免占内存。
+6. **设置**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算，并展示推理引擎（含 llama.cpp、sherpa-onnx、LiteRT-LM、LiteRT（TFLite）、ExecuTorch、MNN、ncnn 版本）与开源许可信息。
 
 ## 构建
 
@@ -122,8 +125,8 @@ $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 133,532,662 B / 127.35 MB，15 个 `.so`：`libsherpa-onnx-jni.so` 25.2 MB、`liblitertlm_jni.so` 21.6 MB、MNN 3.6.2 prebuilt 7 个 `.so` 合计约 8.2 MB、`libfern_ncnn_jni.so` 10.2 MB（10,727,968 B，APK 内已 strip）、`libfern_llama.so` 6.0 MB、`libtensorflowlite_jni.so` 4.3 MB（4,475,248 B，LiteRT 1.4.2 arm64-v8a）、`libc++_shared.so` 1.2 MB、`libfern_mnn_jni.so` 0.05 MB、`libandroidx.graphics.path.so` 0.01 MB）。
-`litertlm-android` 选用 0.19.1 而非更新的 0.20/0.21：后者的 class 文件是 Java 25（major 69），AGP 8.10.1 的 D8 无法脱糖；0.19.1 为 Java 21，可直接打包。其元数据由 Kotlin 2.4 编译，故 `app/build.gradle.kts` 加了 `-Xskip-metadata-version-check` 并把传递依赖 `kotlin-reflect` 对齐到项目版本 2.2.21。LiteRT 选用 `com.google.ai.edge.litert:litert:1.4.2` 而非 2.5.0：1.4.2 的 `litert-api` POM 无额外传递依赖且 class 为 Java 8（minSdk 21），2.5.0 会引入 lifecycle 2.10.0 / guava / kotlinx-coroutines-guava 等依赖；两者原生库均只打包 `arm64-v8a`。
+产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 137,824,151 B / 131.44 MB，17 个 arm64-v8a `.so`：`libsherpa-onnx-jni.so` 25.2 MB、`liblitertlm_jni.so` 21.6 MB、`libfern_ncnn_jni.so` 10.2 MB（10,727,968 B，APK 内已 strip）、`libexecutorch.so` 8.6 MB（9,057,072 B，ExecuTorch 1.5.1，内置 XNNPACK）、MNN 3.6.2 prebuilt 7 个 `.so`（`libllm.so` + 6 个 `libMNN*.so`）合计约 8.2 MB、`libfern_llama.so` 6.0 MB、`libtensorflowlite_jni.so` 4.3 MB（4,475,248 B，LiteRT 1.4.2）、`libc++_shared.so` 1.2 MB（1,292,896 B）、`libfbjni.so` 0.17 MB（177,000 B）、`libfern_mnn_jni.so` 0.05 MB、`libandroidx.graphics.path.so` 0.01 MB）。
+`litertlm-android` 选用 0.19.1 而非更新的 0.20/0.21：后者的 class 文件是 Java 25（major 69），AGP 8.10.1 的 D8 无法脱糖；0.19.1 为 Java 21，可直接打包。其元数据由 Kotlin 2.4 编译，故 `app/build.gradle.kts` 加了 `-Xskip-metadata-version-check` 并把传递依赖 `kotlin-reflect` 对齐到项目版本 2.2.21。LiteRT 选用 `com.google.ai.edge.litert:litert:1.4.2` 而非 2.5.0：1.4.2 的 `litert-api` POM 无额外传递依赖且 class 为 Java 8（minSdk 21），2.5.0 会引入 lifecycle 2.10.0 / guava / kotlinx-coroutines-guava 等依赖；两者原生库均只打包 `arm64-v8a`。ExecuTorch 选用 `org.pytorch:executorch-android:1.5.1`（Maven Central 当前最新）：AAR 7.6 MB，class 为 Java 11、minSdk 23，JNI 只含 `arm64-v8a`（9,057,072 B）与 `x86_64`，`libexecutorch.so` 已静态内置 XNNPACK 后端（无需额外 delegate 库）；传递依赖 `fbjni:0.7.0`（带 `libfbjni.so` 与 `libc++_shared.so`）与 `nativeloader:0.10.5`。fbjni AAR 自带的 `libc++_shared.so` 未进入最终 APK——实测 APK 内 `libc++_shared.so`（1,292,896 B）SHA-256 与 NDK 27 自带库 strip 后一致，不影响既有 llama.cpp / sherpa-onnx / ncnn 原生库。
 
 ### 第三方源码与 MNN 预编译库
 
@@ -172,7 +175,8 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 4. **LiteRT-LM → 对话**：模型库选「Qwen3-0.6B · LiteRT-LM」（HF 镜像，327.6 MB）→ 下载 → 已安装卡片点「对话」→ 标题下显示 `LiteRT-LM · 4 线程 · max tokens 2048` → 提问 → 流式回复，多轮追问、清空、停止生成、在标题处与 GGUF 模型互切均可用。
 4b. **MNN → 对话**：模型库选「Qwen3-0.6B · MNN」（ModelScope，399.5 MB 目录模型）→ 下载（5 个文件）→ 已安装卡片点「对话」→ 标题下显示 `MNN · 4 线程 · max tokens 1024` → 提问 → 流式回复（约 90 tok/s），多轮追问、清空、停止生成后再追问、卸载/重新加载、与 GGUF / LiteRT-LM 互切均可用。
 4c. **ncnn → 图像超分**：模型库选「Real-ESRGAN x4plus anime · ncnn」（HF 镜像，17.1 MB，`.param` + `.bin` 两个文件）→ 下载 → 已安装卡片点「超分」→ 模型与引擎卡片显示 `已加载` 与 `ncnn 1.0.20261020 · Vulkan · Adreno (TM) 830 · 加载 N ms` → 「选择图片」从 Photo Picker 选图（> 1024 px 会提示已等比缩小）→「开始超分」→ 结果卡片显示输出尺寸、`N ms · K 块（NxM，每块 256px） · Vulkan GPU` →「保存到相册」提示 `Pictures/Fern/fern_upscale_*.png`；关闭「GPU 加速（Vulkan）」开关后重新加载变为 `CPU · 6 线程`；处理中可点「停止」；从模型库导入同名 `.param` + `.bin` 会自动配对为 `xxx（ncnn 超分）` 并带「超分 / 开始超分」入口；离开页面再进入会重新加载模型。
-4d. **TFLite / LiteRT → 图像分类**：模型库选「MobileNetV4 Conv Small · LiteRT」（HF 镜像，14.4 MB，`.tflite` + `imagenet_classes.txt` 两个文件）→ 下载 → 已安装卡片点「分类」→ 模型与引擎卡片显示 `已加载`、`LiteRT 1.4.2 · CPU/XNNPACK · 4 线程 · 输入 1×224×224×3 · 输出 1×1000 · 加载 N ms` 与 `类别标签：imagenet_classes.txt（1000 类）` →「选择图片」从 Photo Picker 选一张狗的照片 →「开始分类」→ 结果卡片显示 Top-1 标签与置信度、Top-5 概率条及 `推理 N ms（预处理 N ms）`（2026-12-18 真机选金毛照片得到 `golden retriever 66.4%`）；从模型库导入任意单个 `.tflite` 会识别为 TFLITE 并带「开始分类」入口，无标签文件时结果回退为「类别 #n」；离开页面再进入会重新加载模型。
+4d. **TFLite / LiteRT → 图像分类**：模型库选「MobileNetV4 Conv Small · LiteRT」（HF 镜像，14.4 MB，`.tflite` + `imagenet_classes.txt` 两个文件）→ 下载 → 已安装卡片点「分类」→ 模型与引擎卡片显示 `已加载`、`LiteRT 1.4.2 · CPU/XNNPACK · 4 线程 · 输入 1×224×224×3（NHWC）· 输出 1×1000 · 加载 N ms` 与 `类别标签：imagenet_classes.txt（1000 类）` →「选择图片」从 Photo Picker 选一张狗的照片 →「开始分类」→ 结果卡片显示 Top-1 标签与置信度、Top-5 概率条及 `推理 N ms（预处理 N ms）· 输入 224×224 float32 NHWC`（2026-12-18 真机选金毛照片得到 `golden retriever 66.4%`）；从模型库导入任意单个 `.tflite` 会识别为 TFLITE 并带「开始分类」入口，无标签文件时结果回退为「类别 #n」；离开页面再进入会重新加载模型。
+4e. **ExecuTorch → 图像分类**：模型库选「EfficientNetV2-S · ExecuTorch」（HF 镜像，32.0 MB，`xnnpack/efficientnet_v2_s_xnnpack_int8.pte` + 共享标签 `imagenet_classes.txt`）→ 下载 → 已安装卡片点「分类」→ 模型与引擎卡片显示 `已加载`、`ExecuTorch 1.5.1 · XNNPACK（CPU） · 输入 1×3×384×384（NCHW）· 输出 1×1000 · 加载 N ms` 与 `类别标签：imagenet_classes.txt（1000 类）` → 选同一张金毛照片 →「开始分类」→ 结果卡片 Top-1 `golden retriever`（实测 78.3%）、Top-5 及 `推理 77 ms（预处理 34 ms）· 输入 384×384 float32 NCHW`；分类页模型胶囊可在 MobileNetV4 与 EfficientNetV2-S 间互切（切换时另一引擎自动卸载）；从模型库导入任意带 `ET12` 标识的 `.pte` 会识别为 B 级 `FlatBuffer 标识 ET12 @ offset 4` 并带「开始分类」入口（无标签显示「类别 #n」）；从某个模型卡片点「分类」进入时页面自动选中该模型。
 5. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 首页点「语音工具」等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
 6. **设置**：查看 SoC / 指令集 / 内存 / 推荐线程数 / 开源许可。
 
@@ -206,25 +210,31 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 | 图像分类（TFLite / LiteRT 1.4.2） | 加载成功（38 ms；离开重进 8–18 ms），UI 显示 `CPU/XNNPACK · 4 线程 · 输入 1×224×224×3 · 输出 1×1000` 与 `imagenet_classes.txt（1000 类）`；选金毛寻回犬照片（533×800）→ 推理 5–9 ms、预处理 10–25 ms → Top-1 `golden retriever 66.4%`，Top-5 依次 `Labrador retriever 2.8%`、`chow 2.2%`、`ice bear 2.1%`、`teddy 1.3%` |
 | TFLite 本地导入 | 通过系统文件选择器导入单个 `fern_tflite_test.tflite`（15,079,718 B）：识别为 `TFLite / LiteRT`（B 级，`FlatBuffer 标识 TFL3 @ offset 4`），登记为 `CLASSIFY` 并出现「开始分类」按钮；分类页模型胶囊可切换「fern_tflite_test.tflite / MobileNetV4」，无标签文件时提示并显示 `类别 #208`（对应 ImageNet 索引 207 golden retriever，显示为索引 +1）/ Top-1 66.4%，推理 9 ms；UI「删除」后模型文件与索引记录同步移除 |
 | 页面生命周期 / 设置页（TFLite） | 首页快捷入口变为 2×2 卡片（开始对话 / 语音工具 / 图像超分 / 图像分类），Hero 显示「已安装 7 个模型 · 可对话 3 · 语音 2 · 超分 1 · 分类 1 · 格式识别 8」；设置页「推理引擎」新增 `LiteRT（TFLite） · litert 1.4.2 · libtensorflowlite_jni.so · CPU/XNNPACK 图像分类` |
+| 内置下载 · ExecuTorch（HF 镜像） | 「EfficientNetV2-S · ExecuTorch」（32.0 MB，2 个文件）从 hf-mirror 下载成功（约 2 秒完成），落盘 `xnnpack/efficientnet_v2_s_xnnpack_int8.pte` 33,572,128 B + `imagenet_classes.txt` 10,472 B；卡片变「已安装到本机」并带 `PTE` 标签与「分类」按钮 |
+| 图像分类（ExecuTorch 1.5.1 / XNNPACK） | 加载成功（首次约 22 ms，重进 35 ms），UI 显示 `ExecuTorch 1.5.1 · XNNPACK（CPU） · 输入 1×3×384×384（NCHW）· 输出 1×1000 · 加载 35 ms` 与 `类别标签：imagenet_classes.txt（1000 类）`；选金毛寻回犬照片（533×800）→ 预处理 34 ms、推理 77 ms（另一次预处理 4 ms / 推理 38 ms）→ Top-1 `golden retriever 78.3%`，Top-5 依次 `Labrador retriever 1.3%`、`tennis ball 0.5%`、`kuvasz 0.3%`、`chow 0.2%` |
+| 双引擎切换 / 回归（TFLite） | 在分类页点胶囊切回 MobileNetV4：`LiteRT 1.4.2 · CPU/XNNPACK · 4 线程 · 输入 1×224×224×3（NHWC）· 输出 1×1000 · 加载 24 ms`，同一张金毛照片结果仍为 `golden retriever 66.4%`（4 ms / 预热 23 ms），说明 ExecuTorch 依赖引入与 `libc++_shared.so` 覆盖未破坏 LiteRT 路径 |
+| ExecuTorch 本地导入 | 通过系统文件选择器导入单个 `fern_executorch_test.pte`（33,572,128 B）：识别为 `ExecuTorch / B · 文件头特征 / FlatBuffer 标识 ET12 @ offset 4`，目标引擎 `ExecuTorch 1.5.1（XNNPACK）`，容器 `FlatBuffer (ET12)`，登记为 `CLASSIFY` 并出现「开始分类」按钮；分类页胶囊切换 `fern_executorch_test.pte / EfficientNetV2-S · ExecuTorch`，从模型库该模型「分类」进入时自动选中导入模型，无标签文件时显示 `类别 #208`（ImageNet 索引 207 = golden retriever）/ 78.3%，推理 78 ms；UI「删除」后模型文件与索引记录同步移除（`imports/` 为空，records 回到 8 条） |
+| 页面生命周期 / 设置页（ExecuTorch） | 首页 Hero 显示「已安装 8 个模型 · 可对话 3 · 语音 2 · 超分 1 · 分类 2 · 格式识别 8」，分类快捷卡片显示 `EfficientNetV2-S · ExecuTorch 已就绪`；设置页「推理引擎」新增 `ExecuTorch · executorch-android 1.5.1 · libexecutorch.so（含 XNNPACK）+ libfbjni.so · CPU 图像分类`；APK 共 17 个 arm64-v8a 原生库，`libc++_shared.so` 仍为 NDK 27 版本 |
 
 ## 已知限制与后续
 
 - 语音转写文本中的 sherpa 特殊标记（`<|zh|>`、`<|EMO_UNKNOWN|>` 等）已剥离；纯标点或空结果显示「（未识别到语音内容）」。
 - 仅支持 `arm64-v8a` 真机（x86_64 模拟器会因 ABI 不匹配无法安装）；最低 Android 9（API 28）。
-- 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见上节），24 项单元测试通过（ModelProbeTest 16 项 + ModelCatalogTest 5 项 + TflitePostprocessTest 3 项）。
+- 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见上节），25 项单元测试通过（ModelProbeTest 17 项 + ModelCatalogTest 5 项 + ClassifyPostprocessTest 3 项）。
 - `app/src/main/cpp/CMakeLists.txt` 为 Debug 构建强制追加 `-O3 -DNDEBUG`：CMake 默认 Debug 下 ggml 无优化（实测仅 1.4 tok/s），加后在真机达到 45 tok/s。若要进一步提速可开 `GGML_CPU_ALL_VARIANTS`（dotprod/i8mm 多版本动态 CPU 后端），当前 45 tok/s 已够用。
 - ONNX 引擎目前只接语音（SenseVoice / VITS）；其它 ONNX 模型会识别并保存，不会加载。
-- LiteRT（TFLite）目前只接 float32 NHWC 输入（`[1,H,W,3]`，H/W 从模型读取，内置 MobileNetV4 为 224×224）、float32 输出（秩 1~3）的单输出图像分类网络，仅 CPU/XNNPACK（未启用 NNAPI/GPU delegate），不加载量化（uint8/int8）模型，也不支持多输入/多输出或检测、分割等其他任务结构；输入预处理为拉伸缩放到 H×W（Canvas 双线性过滤，近似模型卡的 PIL BICUBIC），归一化固定 ImageNet mean/std；分类结果对输出做 softmax 后取 Top-5；标签读取模型同目录 `imagenet_classes.txt` / `labels.txt` / `classes.txt`（≤4 MB，每行一个类别），缺失时显示「类别 #n」；内置标签为英文 ImageNet-1k 类名；本地导入单个 `.tflite` 模型直接可用（无标签文件），`.task`（MediaPipe 任务包，ZIP 容器）目前不会被 `TFL3` 文件头识别；ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。MNN 单文件导入仍只识别保存，只有内置下载的目录模型（`config.json` + `llm.mnn` + `llm.mnn.weight` + `tokenizer.mtok` + `llm_config.json`）可在对话页运行。
+- LiteRT（TFLite）目前只接 float32 NHWC 输入（`[1,H,W,3]`，H/W 从模型读取，内置 MobileNetV4 为 224×224）、float32 输出（秩 1~3）的单输出图像分类网络，仅 CPU/XNNPACK（未启用 NNAPI/GPU delegate），不加载量化（uint8/int8）模型，也不支持多输入/多输出或检测、分割等其他任务结构；输入预处理为拉伸缩放到 H×W（Canvas 双线性过滤，近似模型卡的 PIL BICUBIC），归一化固定 ImageNet mean/std；分类结果对输出做 softmax 后取 Top-5；标签读取模型同目录 `imagenet_classes.txt` / `labels.txt` / `classes.txt`（≤4 MB，每行一个类别），缺失时显示「类别 #n」；内置标签为英文 ImageNet-1k 类名；本地导入单个 `.tflite` 模型直接可用（无标签文件），`.task`（MediaPipe 任务包，ZIP 容器）目前不会被 `TFL3` 文件头识别；safetensors 仅提示转换。MNN 单文件导入仍只识别保存，只有内置下载的目录模型（`config.json` + `llm.mnn` + `llm.mnn.weight` + `tokenizer.mtok` + `llm_config.json`）可在对话页运行。
+- ExecuTorch 目前只接 EfficientNetV2-S 图像分类契约：要求 `Module.getMethods()` 含 `forward`，输入固定 float32 NCHW `[1,3,384,384]`、输出固定 1000 个 float32 logits（ExecuTorch Java API 不暴露输入/输出张量形状元数据，引擎无法像 TFLite 那样从模型读取尺寸，不符合该契约的 `.pte` 会加载失败或报错）；仅 XNNPACK CPU 后端（使用其默认线程池，未启用 GPU/NPU 或量化委托，未支持动态形状、多方法、LLM 等其它模型结构）；`Module.load` 以 `LOAD_MODE_FILE` 整文件读入内存，32 MB 级分类模型可用，更大的 LLM `.pte` 不在当前范围；预处理为短边双线性缩放到 384 → 中心裁剪 384×384 → ImageNet mean/std 归一化（近似 torchvision `Resize(384)+CenterCrop(384)` 的 antialias 双线性）；输入预处理与推理均在调用线程同步执行；标签查找 `.pte` 所在目录及上一级目录的 `imagenet_classes.txt` / `labels.txt` / `classes.txt`（≤4 MB），缺失时显示「类别 #n」；`.pte` 以偏移 4 字节 `ET12` 识别为 B 级，无该标识时退回扩展名 C 级并警告；实测运行时 1.5.1 可加载 v1.4.1 导出的模型，但 ExecuTorch 官方不保证跨版本前向/后向兼容，升级运行时前需重新验证。
 - ncnn 目前只接图像超分（Real-ESRGAN 类单输入单输出 ×4 网络）：输入最长边 ≤ 1024 px 且总像素 ≤ 1,048,576（超限在解码阶段等比缩小），输出最长边 ≤ 6144 px；仅支持 `scale=4`；输入 blob 名固定 `data`、输出固定 `output`，其它结构（多输入/多输出、检测/分割等 ncnn 网络）加载会失败；输入位图透明通道被忽略，输出为不透明 PNG；分块固定 `tile=256`、`pad=16`，取消在块间生效（当前块结束后中止）；CPU 线程数 `min(availableProcessors, 6)`；Vulkan GPU 实例 `create_gpu_instance()` 进程内只探测一次且常驻、不随模型卸载销毁；Vulkan 加载/推理失败会自动回退 CPU；仅打包 `arm64-v8a` 预编译库；超分页可在多个已安装的 ncnn 超分模型间切换（下拉选择），但放大倍数固定 ×4、tile 大小固定 256（界面不可调）；可通过本地导入同名 `.param` + `.bin` 使用结构兼容的模型。
 - MNN 目前只接 CPU 后端（`backend_type=cpu`，线程数取设备推荐值）；固定 `reuse_kv=false` + `prompt_cache=false`，每轮都用最近 ≤12 条历史做全量重预填充（取消 / 清空绝对干净，代价是长对话预填充变慢：480 tokens 约 1.5 s）；为兼容 Qwen3 混合思考模型，模板上下文固定 `enable_thinking=false`（不展示思考段）；停止生成在 prefill 阶段无法打断，只在 decode 的 token 粒度生效。统计（输入 / 生成 tokens、预填充 / 解码耗时）取自 `LlmContext`（`prompt_len`、`output_tokens.size()`、`prefill_us`、`decode_us`）。
 - LiteRT-LM 目前只接了 CPU 后端（`Backend.CPU`，线程数取设备推荐值）；SDK 0.19.1 虽带 GPU 后端但未启用。其生成的统计为近似值：首字延迟记为「预填充」，生成 token 数取流式增量文本块数，输入 token 数 = 会话 `tokenCount` 增量 − 生成块数。多轮历史由 SDK 内部保存，取消/清空重建会话时只回填最近 ≤12 条已完成消息。0.6B 动态 int4 模型质量有限（如会原样复述用户句子），属模型本身能力。
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）。
-- 内置目录中对话模型有 GGUF / LiteRT-LM / MNN，语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
+- 内置目录中对话模型有 GGUF / LiteRT-LM / MNN，语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite 与 ExecuTorch；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
 
 ## 许可证
 
 - 本项目源代码以 **Apache License 2.0** 发布，见 `LICENSE`。
-- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、litertlm-android / LiteRT-LM、LiteRT 1.4.2 / TFLite、MNN 3.6.2 prebuilt、ncnn 20261020 + glslang、AndroidX / Compose、OkHttp、Gson 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
+- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、litertlm-android / LiteRT-LM、LiteRT 1.4.2 / TFLite、executorch-android 1.5.1 / ExecuTorch、fbjni 0.7.0、nativeloader 0.10.5、MNN 3.6.2 prebuilt、ncnn 20261020 + glslang、AndroidX / Compose、OkHttp、Gson 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
 - 界面图标的路径形状参考 Google Material Icons（Apache-2.0），以 VectorDrawable 形式内嵌于 `app/src/main/res/drawable/ic_*.xml`。
-- 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 / Qwen3-0.6B-MNN（`MNN/Qwen3-0.6B-MNN` 仓库 LICENSE）为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），Real-ESRGAN x4plus anime 6B ncnn 版按上游 Real-ESRGAN / HF 仓库 `HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN` 声明为 BSD-3-Clause，MobileNetV4 Conv Small TFLite（`byoussef/MobileNetV4_Conv_Small_TFLite_224`，原权重为 timm `mobilenetv4_conv_small.e2400_r224_in1k`，模型卡声明 Apache-2.0）为 Apache-2.0，**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。
+- 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 / Qwen3-0.6B-MNN（`MNN/Qwen3-0.6B-MNN` 仓库 LICENSE）为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），Real-ESRGAN x4plus anime 6B ncnn 版按上游 Real-ESRGAN / HF 仓库 `HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN` 声明为 BSD-3-Clause，MobileNetV4 Conv Small TFLite（`byoussef/MobileNetV4_Conv_Small_TFLite_224`，原权重为 timm `mobilenetv4_conv_small.e2400_r224_in1k`，模型卡声明 Apache-2.0）为 Apache-2.0，EfficientNetV2-S ExecuTorch（`software-mansion/EfficientNetV2-S-ExecuTorch`，模型卡声明 Apache-2.0；底层网络与权重来自 PyTorch torchvision EfficientNetV2-S，BSD-3-Clause）为 Apache-2.0，**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。

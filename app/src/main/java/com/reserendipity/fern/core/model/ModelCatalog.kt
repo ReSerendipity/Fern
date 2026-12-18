@@ -16,7 +16,12 @@ enum class DownloadSource(val label: String) {
     HF_MIRROR("HF 镜像"),
 }
 
-data class RemoteFile(val path: String, val sizeBytes: Long)
+/** 内置模型的文件条目；[overrideRepo] 用于从另一个（同样只在 hf-mirror / ModelScope 上的）仓库取配套文件，如共享的类别标签。 */
+data class RemoteFile(
+    val path: String,
+    val sizeBytes: Long,
+    val overrideRepo: String? = null,
+)
 
 data class CatalogModel(
     val id: String,
@@ -43,12 +48,13 @@ data class CatalogModel(
 
     fun buildUrl(source: DownloadSource, file: RemoteFile): String? {
         val repo = sources[source] ?: return null
+        val targetRepo = file.overrideRepo ?: repo
         val encodedPath = file.path.split('/').joinToString("/") {
             URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
         return when (source) {
-            DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$repo/resolve/main/$encodedPath"
-            DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$repo/resolve/master/$encodedPath"
+            DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$targetRepo/resolve/main/$encodedPath"
+            DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$targetRepo/resolve/master/$encodedPath"
         }
     }
 }
@@ -67,6 +73,7 @@ object ModelCatalog {
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
+    private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -189,6 +196,23 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("LiteRT", "MobileNetV4", "ImageNet-1k"),
             license = "Apache-2.0（MobileNetV4 / timm）",
+        ),
+        CatalogModel(
+            id = "efficientnetv2s-executorch",
+            name = "EfficientNetV2-S · ExecuTorch",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.EXECUTORCH,
+            paramsLabel = "EfficientNetV2-S · 1000 类",
+            description = "ImageNet-1k 图像分类模型（torchvision EfficientNetV2-S，XNNPACK 后端 int8 量化，约 32 MB），由 ExecuTorch 1.5.1 运行时在 CPU 上加载；输入 1×3×384×384，选择任意图片识别 Top-5 类别，用于验证第 7 种可运行格式。",
+            files = listOf(
+                RemoteFile("xnnpack/efficientnet_v2_s_xnnpack_int8.pte", 33_572_128L),
+                RemoteFile("imagenet_classes.txt", 10_472L, overrideRepo = REPO_MOBILENETV4_TFLITE),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_EFFICIENTNETV2S_EXECUTORCH),
+            entryFile = "xnnpack/efficientnet_v2_s_xnnpack_int8.pte",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("ExecuTorch", "EfficientNetV2-S", "ImageNet-1k"),
+            license = "Apache-2.0（EfficientNetV2-S / torchvision）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",

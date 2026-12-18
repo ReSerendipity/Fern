@@ -77,9 +77,12 @@ object FernRoutes {
     const val SPEECH = "speech"
     const val UPSCALE = "upscale"
     const val CLASSIFY = "classify"
+    const val CLASSIFY_ARG = "modelId"
+    const val CLASSIFY_ROUTE = "classify?$CLASSIFY_ARG={$CLASSIFY_ARG}"
     const val CHAT_ARG = "modelId"
     const val CHAT = "chat/{$CHAT_ARG}"
     fun chat(modelId: String) = "chat/${Uri.encode(modelId)}"
+    fun classify(modelId: String?) = if (modelId.isNullOrBlank()) CLASSIFY else "classify?$CLASSIFY_ARG=${Uri.encode(modelId)}"
 }
 
 private data class BottomTab(val route: String, @DrawableRes val icon: Int, val label: String)
@@ -117,7 +120,7 @@ fun FernNavHost(
     val openChat: (String) -> Unit = { id -> nav.navigate(FernRoutes.chat(id)) }
     val openSpeech: () -> Unit = { nav.navigate(FernRoutes.SPEECH) }
     val openUpscale: () -> Unit = { nav.navigate(FernRoutes.UPSCALE) }
-    val openClassify: () -> Unit = { nav.navigate(FernRoutes.CLASSIFY) }
+    val openClassify: (String?) -> Unit = { id -> nav.navigate(FernRoutes.classify(id)) }
     val goLibraryFromSecondary: () -> Unit = {
         nav.navigate(FernRoutes.LIBRARY) {
             popUpTo(FernRoutes.HOME) { saveState = true }
@@ -186,9 +189,18 @@ fun FernNavHost(
                     onGoLibrary = goLibraryFromSecondary,
                 )
             }
-            composable(FernRoutes.CLASSIFY) {
+            composable(
+                route = FernRoutes.CLASSIFY_ROUTE,
+                arguments = listOf(navArgument(FernRoutes.CLASSIFY_ARG) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+            ) { entry ->
+                val initialModelId = entry.arguments?.getString(FernRoutes.CLASSIFY_ARG)
                 ImageClassifyScreen(
                     vm = classifyVm,
+                    initialModelId = initialModelId,
                     onBack = { nav.popBackStack() },
                     onGoLibrary = goLibraryFromSecondary,
                 )

@@ -10,7 +10,8 @@ package com.reserendipity.fern.core.model
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
  *  - TFLite / LiteRT → LiteRT 1.4.2 解释器（Google Maven 官方 AAR，图像分类）
- *  - 其余 2 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ *  - ExecuTorch → executorch-android 1.5.1（PyTorch 官方 AAR，XNNPACK，图像分类）
+ *  - 其余 1 种：safetensors 本版只做文件识别并提示转换，UI 会明确提示"需转换"
  */
 enum class ModelFormat(
     val id: String,
@@ -72,9 +73,9 @@ enum class ModelFormat(
         id = "pte",
         displayName = "ExecuTorch",
         extensions = listOf("pte"),
-        engineName = "ExecuTorch（预留）",
-        runnableInApp = false,
-        note = "PyTorch 端侧格式，首版已识别并预留 EngineAdapter",
+        engineName = "ExecuTorch 1.5.1（XNNPACK）",
+        runnableInApp = true,
+        note = "PyTorch 端侧格式；已接入 executorch-android 1.5.1（XNNPACK CPU），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
     ),
     SAFETENSORS(
         id = "safetensors",

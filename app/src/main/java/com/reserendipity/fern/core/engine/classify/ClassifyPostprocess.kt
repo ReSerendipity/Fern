@@ -1,17 +1,10 @@
-package com.reserendipity.fern.core.engine.tflite
-
-/** 一条 Top-K 分类结果：类别下标、展示用标签与 softmax 概率。 */
-data class ClassPrediction(
-    val index: Int,
-    val label: String,
-    val probability: Float,
-)
+package com.reserendipity.fern.core.engine.classify
 
 /**
- * 纯 Kotlin 后处理：标签解析、数值稳定 softmax 与 Top-K。
- * 不依赖 Android / TFLite，可被纯 JVM 单元测试直接覆盖。
+ * 纯 Kotlin 分类后处理：标签解析、数值稳定 softmax 与 Top-K。
+ * 不依赖 Android / 任何推理引擎，可被纯 JVM 单元测试直接覆盖。
  */
-object TflitePostprocess {
+object ClassifyPostprocess {
 
     /** 每行一个类别名；忽略空行，下划线转为空格便于阅读。 */
     fun parseLabels(text: String): List<String> =

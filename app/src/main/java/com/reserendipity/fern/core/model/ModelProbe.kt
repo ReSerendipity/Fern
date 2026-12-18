@@ -76,6 +76,19 @@ object ModelProbe {
             )
         }
 
+        // 4b) ExecuTorch：FlatBuffer 偏移 4 字节处为文件标识 "ET12"
+        if (header.size >= 8 &&
+            header[4] == 'E'.code.toByte() && header[5] == 'T'.code.toByte() &&
+            header[6] == '1'.code.toByte() && header[7] == '2'.code.toByte()
+        ) {
+            return ProbeResult(
+                ModelFormat.EXECUTORCH, "B · 文件头特征", "FlatBuffer 标识 ET12 @ offset 4", size,
+                listOf("容器" to "FlatBuffer (ET12)"),
+                "ExecuTorch 程序（.pte）",
+                listOf("ExecuTorch 运行时已接入（executorch-android 1.5.1 + XNNPACK）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
+            )
+        }
+
         // 5) LiteRT-LM：zip 容器，内含 litertlm_manifest.json
         probeLitertLm(file, size, header, ext)?.let { return it }
 
@@ -175,7 +188,10 @@ object ModelProbe {
                 ModelFormat.EXECUTORCH, "C · 扩展名推断", ".pte 扩展名", size,
                 listOf("容器" to "ExecuTorch 程序（.pte）"),
                 "ExecuTorch 模型（.pte）",
-                listOf("此结果按扩展名给出", "首版已识别该格式，推理引擎将在后续版本接入"),
+                listOf(
+                    "未检测到 FlatBuffer 标识 ET12，文件可能不是有效的 ExecuTorch 程序或版本标识不同；此结果按扩展名给出",
+                    "ExecuTorch 运行时已接入（1.5.1 + XNNPACK）：输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约可在「图像分类」页尝试加载",
+                ),
             )
         }
         if (ext == "onnx") {

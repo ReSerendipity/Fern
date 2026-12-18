@@ -10,8 +10,8 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(9, ModelCatalog.models.size)
-        assertEquals(9, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(10, ModelCatalog.models.size)
+        assertEquals(10, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
@@ -19,6 +19,7 @@ class ModelCatalogTest {
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.EXECUTORCH })
     }
 
     @Test
@@ -62,6 +63,16 @@ class ModelCatalogTest {
             assertTrue(it.files.any { f -> f.path == "imagenet_classes.txt" })
             assertEquals(ModelTask.CLASSIFY, it.task)
         }
+        // ExecuTorch 图像分类模型只在 HF 镜像有：入口为 .pte（xnnpack/ 子目录），标签复用同一 hf-mirror 上的 ImageNet 类别文件
+        ModelCatalog.models.filter { it.format == ModelFormat.EXECUTORCH }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+            assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
+            assertTrue(it.entryFile.endsWith(".pte"))
+            assertEquals(ModelTask.CLASSIFY, it.task)
+            val labels = it.files.firstOrNull { f -> f.path == "imagenet_classes.txt" }
+            assertNotNull(labels)
+            assertTrue(labels!!.overrideRepo!!.startsWith("byoussef/"))
+        }
     }
 
     @Test
@@ -71,9 +82,10 @@ class ModelCatalogTest {
                 m.files.forEach { rf ->
                     val url = m.buildUrl(source, rf)
                     assertNotNull("url missing for ${m.id}/${rf.path}", url)
+                    val targetRepo = rf.overrideRepo ?: repo
                     val expectedPrefix = when (source) {
-                        DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$repo/resolve/main/"
-                        DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$repo/resolve/master/"
+                        DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$targetRepo/resolve/main/"
+                        DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$targetRepo/resolve/master/"
                     }
                     assertTrue("unexpected url: $url", url!!.startsWith(expectedPrefix))
                     assertTrue(url.endsWith(rf.path))
