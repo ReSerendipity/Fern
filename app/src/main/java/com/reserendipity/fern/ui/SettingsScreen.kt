@@ -159,6 +159,7 @@ fun SettingsScreen() {
             InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · CPU 后端")
             InfoRow("LiteRT（TFLite）", "litert 1.4.2 · libtensorflowlite_jni.so · 图像分类 + 目标检测 + 图像分割（CPU/XNNPACK）")
             InfoRow("ExecuTorch", "executorch-android 1.5.1 · libexecutorch.so（含 XNNPACK）+ libfbjni.so · CPU 图像分类")
+            InfoRow("ONNX Runtime", "onnxruntime-android 1.20.0 · libonnxruntime.so + libonnxruntime4j_jni.so · CPU 图像分类")
             InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · CPU 后端")
             InfoRow("ncnn", "libfern_ncnn_jni.so · 静态链接 ${ncnnVersion ?: "检测中…"} + glslang · Vulkan/CPU 图像超分")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")

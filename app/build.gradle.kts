@@ -98,6 +98,10 @@ dependencies {
     // 传递依赖 fbjni 0.7.0（libfbjni.so）、nativeloader 0.10.5（纯 jar）；1.5.1 的 class 为 Java 11
     implementation("org.pytorch:executorch-android:1.5.1")
 
+    // ONNX Runtime：微软官方 ONNX 推理运行时（Java API：org.onnxruntime + libonnxruntime.so / libonnxruntime4j_jni.so）
+    // 选 1.20.0：class 为 Java 8（major 52）、POM 无传递依赖、arm64-v8a 原生库 16 KB 页对齐（LOAD align 0x4000）
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

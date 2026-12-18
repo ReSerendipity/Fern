@@ -53,7 +53,8 @@ data class ImportOutcome(
         get() = installed?.task == ModelTask.UPSCALE && probe?.format == ModelFormat.NCNN
     val canOpenClassify: Boolean
         get() = installed?.task == ModelTask.CLASSIFY &&
-            (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH)
+            (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH ||
+                probe?.format == ModelFormat.ONNX)
     val canOpenDetect: Boolean
         get() = installed != null && probe?.format == ModelFormat.TFLITE
     val canOpenSegment: Boolean

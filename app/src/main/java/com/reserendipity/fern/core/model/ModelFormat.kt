@@ -5,7 +5,7 @@ package com.reserendipity.fern.core.model
  *
  * runnableInApp：本版 Fern 是否已接入真正能加载推理的引擎。
  *  - GGUF → llama.cpp（自编译 JNI）
- *  - ONNX → sherpa-onnx（自编译 JNI）
+ *  - ONNX → ONNX Runtime 1.20.0（图像分类，官方 Java API）+ sherpa-onnx（ASR / TTS，自编译 JNI）
  *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
@@ -33,9 +33,9 @@ enum class ModelFormat(
         id = "onnx",
         displayName = "ONNX",
         extensions = listOf("onnx"),
-        engineName = "sherpa-onnx（JNI）",
+        engineName = "ONNX Runtime（Java）/ sherpa-onnx（JNI）",
         runnableInApp = true,
-        note = "跨框架交换格式；本版用于 ASR / TTS 语音模型",
+        note = "跨框架交换格式；本版用于图像分类（ONNX Runtime 1.20.0）与 ASR / TTS 语音模型（sherpa-onnx）",
     ),
     LITERT_LM(
         id = "litertlm",
