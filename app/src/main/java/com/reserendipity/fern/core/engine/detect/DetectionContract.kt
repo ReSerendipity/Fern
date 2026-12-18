@@ -38,6 +38,10 @@ data class DetectionResult(
     val candidateCount: Int,
     val labelsSource: String?,
     val runtime: String,
+    /** 应用层贪心 NMS 的 IoU 阈值（类别无关） */
+    val nmsIou: Float = DetectionPostprocess.DEFAULT_NMS_IOU,
+    /** 被应用层 NMS 合并掉的重复框数量（模型已做 NMS 时为 0） */
+    val nmsDropped: Int = 0,
 )
 
 /** 模型加载完成后的引擎信息，用于检测页「模型与引擎」卡片。 */

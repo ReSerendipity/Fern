@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import com.reserendipity.fern.core.engine.detect.DetectedObject
 import com.reserendipity.fern.core.engine.detect.DetectionLoadInfo
 import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
 import com.reserendipity.fern.core.engine.detect.DetectionResult
@@ -225,7 +224,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
         val classes = readFloats(classesBuf)
         val scores = readFloats(scoresBuf)
         val count = readFloats(countBuf).firstOrNull()?.toInt() ?: 0
-        val objects: List<DetectedObject> = DetectionPostprocess.pick(
+        val picked = DetectionPostprocess.pickDetailed(
             boxes = boxes,
             classes = classes,
             scores = scores,
@@ -233,9 +232,10 @@ class TfliteDetectionEngine : ImageDetectionEngine {
             labels = labels,
             threshold = 0f,
             maxResults = candidateCount,
+            nmsIou = DetectionPostprocess.DEFAULT_NMS_IOU,
         )
         DetectionResult(
-            objects = objects,
+            objects = picked.objects,
             preprocessMs = preprocessMs,
             inferenceMs = inferenceMs,
             inputWidth = inputWidth,
@@ -245,6 +245,8 @@ class TfliteDetectionEngine : ImageDetectionEngine {
             candidateCount = candidateCount,
             labelsSource = labelsFile,
             runtime = RUNTIME_LABEL,
+            nmsIou = DetectionPostprocess.DEFAULT_NMS_IOU,
+            nmsDropped = picked.nmsDropped,
         )
     }
 
@@ -321,6 +323,11 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     companion object {
         const val RUNTIME_LABEL = "LiteRT 1.4.2 · CPU/XNNPACK"
 
-        private val LABEL_CANDIDATES = listOf("coco_labels.txt", "labels.txt", "classes.txt")
+        // 自定义 labels.txt 优先；其次兼容模型仓库自带的 coco_labels.txt / classes.txt
+        private val LABEL_CANDIDATES = listOf(
+            DetectionPostprocess.CUSTOM_LABELS_NAME,
+            "coco_labels.txt",
+            "classes.txt",
+        )
     }
 }
