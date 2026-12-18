@@ -53,11 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.model.ModelFormat
 import java.util.Locale
 
 /**
  * 对话页（二级页面，从首页快捷卡片或模型库进入，顶部返回箭头回到之前的 Tab）。
- * 可在标题处切换其他已安装的 GGUF 对话模型。
+ * 可在标题处切换其他已安装的对话模型（GGUF / LiteRT-LM）。
  */
 @Composable
 fun ChatScreen(
@@ -135,7 +136,14 @@ fun ChatScreen(
                     val sub = when (state.loadStatus) {
                         LoadStatus.READY -> {
                             val info = state.modelInfo
-                            "GGUF · ${state.nThreads} 线程" + if (info != null) " · ctx ${info.nCtx} · 词表 ${info.nVocab}" else ""
+                            val fmtLabel = if (state.formatId == ModelFormat.LITERT_LM.id) "LiteRT-LM" else "GGUF"
+                            val extra = when {
+                                info == null -> ""
+                                info.nVocab > 0 -> " · ctx ${info.nCtx} · 词表 ${info.nVocab}"
+                                info.nCtx > 0 -> " · max tokens ${info.nCtx}"
+                                else -> ""
+                            }
+                            "$fmtLabel · ${state.nThreads} 线程$extra"
                         }
                         LoadStatus.LOADING -> "正在加载模型…"
                         LoadStatus.FAILED -> "加载失败"

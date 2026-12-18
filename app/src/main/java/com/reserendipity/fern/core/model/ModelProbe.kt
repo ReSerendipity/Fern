@@ -294,7 +294,7 @@ object ModelProbe {
                 if (matched) "B · ZIP 条目 / 清单匹配" else "C · 扩展名推断",
                 if (matched) "ZIP 条目含 litertlm / manifest" else ".litertlm 扩展名",
                 size, meta, "LiteRT-LM 模型包（Google 端侧 LLM 格式）",
-                listOf("首版已识别该格式，推理引擎将在后续版本接入"),
+                emptyList(),
             )
         }
         return null

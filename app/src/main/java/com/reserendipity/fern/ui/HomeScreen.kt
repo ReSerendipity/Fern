@@ -71,7 +71,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF 对话 · ONNX 语音识别与合成 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM 对话 · ONNX 语音识别与合成 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -94,7 +94,7 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_chat,
                 title = "开始对话",
-                subtitle = if (chatModels.isEmpty()) "去模型库下载 GGUF" else "${chatModels.first().name} 已就绪",
+                subtitle = if (chatModels.isEmpty()) "去模型库下载对话模型" else "${chatModels.first().name} 已就绪",
                 modifier = Modifier.weight(1f),
             ) {
                 onStartChat(chatModels.firstOrNull()?.id)
@@ -125,7 +125,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、ONNX 等模型文件。",
+                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、ONNX 等模型文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

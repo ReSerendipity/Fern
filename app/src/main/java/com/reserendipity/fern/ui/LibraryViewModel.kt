@@ -46,7 +46,9 @@ data class ImportOutcome(
     val installed: InstalledModel?,
     val error: String? = null,
 ) {
-    val canOpenChat: Boolean get() = installed?.task == ModelTask.CHAT && probe?.format == ModelFormat.GGUF
+    val canOpenChat: Boolean
+        get() = installed?.task == ModelTask.CHAT &&
+            (probe?.format == ModelFormat.GGUF || probe?.format == ModelFormat.LITERT_LM)
 }
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {

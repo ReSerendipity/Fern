@@ -5,22 +5,23 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 
 - 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，3 个底部 Tab（首页 / 模型库 / 设置），对话与语音是二级页面（从首页快捷卡片或模型库进入，顶部返回箭头回到原 Tab）；界面图标全部为 `res/drawable` 下的 VectorDrawable（SVG 路径），不使用 emoji
 - 包名：`com.reserendipity.fern` · 版本 `0.1.0` · `minSdk 28` · `targetSdk 36` · 仅打包 `arm64-v8a`
-- 推理引擎（自编译 JNI，源码静态编入）：
-  - **GGUF → llama.cpp**：`libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
-  - **ONNX → sherpa-onnx**：`libsherpa-onnx-jni.so`（`scripts/build-sherpa-android.ps1` 构建，静态链接 ONNX Runtime 1.28.2）
+- 推理引擎：
+  - **GGUF → llama.cpp**：自编译 JNI `libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
+  - **ONNX → sherpa-onnx**：自编译 JNI `libsherpa-onnx-jni.so`（`scripts/build-sherpa-android.ps1` 构建，静态链接 ONNX Runtime 1.28.2）
+  - **LiteRT-LM → litertlm-android**：Google 官方 SDK `com.google.ai.edge.litertlm:litertlm-android:0.19.1`（Apache-2.0，随 Maven 构件打包 `liblitertlm_jni.so`）
 
 ## 当前能力
 
 | 模块 | 说明 |
 | --- | --- |
 | 8 种格式识别 | `ModelProbe` 对任意文件判定 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch / safetensors，并给出置信度、判定依据、元数据与处理建议 |
-| 内置模型下载 | 5 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
+| 内置模型下载 | 6 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
 | 本地导入 | 系统文件选择器（SAF）任意文件 → 拷贝到 `models/imports/` → 探测格式 → 登记到已安装索引 |
-| 对话 | GGUF 模型加载进 llama.cpp，流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s；Qwen3 自动在系统提示词追加 `/no_think`，并把 `` 思考段从正文剥离（思考中显示“思考中…”与尾部预览） |
+| 对话 | GGUF 模型加载进 llama.cpp，LiteRT-LM 模型加载进 litertlm-android（两者都可在对话页标题处切换，同一模型不重复加载）；流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s。GGUF 路径中 Qwen3 自动在系统提示词追加 `/no_think`，并把 `<think>…</think>` 思考段从正文剥离（思考中显示“思考中…”与尾部预览）；LiteRT-LM 路径关闭 thinking、系统提示词与多轮历史由 SDK 的 `Conversation` 维护 |
 | 语音识别（ASR） | SenseVoice-Small int8：`AudioRecord` 16 kHz 单声道录音（最长 60 秒）→ 离线转写 → 语种/情绪/事件/耗时 |
 | 语音合成（TTS） | VITS-zh-ll：文本 → 多说话人 / 语速可调 → 生成 WAV → 应用内播放 |
 | 设备信息 | SoC、Android、ABI、CPU 核心/最高频、dotprod/i8mm/bf16 指令集、内存、存储、推荐线程数与模型预算 |
-| 预留适配器 | `EngineRegistry` 为 LiteRT-LM / LiteRT / MNN / ncnn / ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
+| 预留适配器 | `EngineRegistry` 为 LiteRT / MNN / ncnn / ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
 
 ### 8 种端侧格式
 
@@ -28,7 +29,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | --- | --- | --- |
 | GGUF | 文件头 magic `GGUF` + v2/v3 KV 元数据解析（架构、量化档、上下文长度等） | ✅ 可对话（llama.cpp） |
 | ONNX | 无公开 magic：protobuf wire 结构解析（`ir_version`、`graph`、`opset_import`、节点/initializer 计数），失败时退回扩展名并警告 | ✅ 语音可用（sherpa-onnx） |
-| LiteRT-LM | ZIP 容器且条目/内容含 `litertlm_manifest`（或 `.litertlm` 扩展名） | 已识别 · 适配器预留 |
+| LiteRT-LM | ZIP 容器且条目/内容含 `litertlm_manifest`（或 `.litertlm` 扩展名） | ✅ 可对话（litertlm-android 0.19.1） |
 | TFLite / LiteRT | 偏移 4 字节处 FlatBuffer 标识 `TFL3` | 已识别 · 适配器预留 |
 | ncnn | `.param` 首行文本魔数 `7767517`；`.bin` 校验同名 `.param` | 已识别 · 适配器预留 |
 | MNN | `.mnn` 扩展名（无公开 magic，置信度标注 C 级） | 已识别 · 适配器预留 |
@@ -42,6 +43,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | Qwen3-0.6B Q4_K_M | 对话 | GGUF | 378.3 MB | ModelScope、HF 镜像 | `unsloth/Qwen3-0.6B-GGUF` |
 | Qwen3-1.7B Q4_K_M | 对话 | GGUF | 1.03 GB | ModelScope、HF 镜像 | `unsloth/Qwen3-1.7B-GGUF` |
 | Qwen2.5-1.5B-Instruct Q4_K_M | 对话 | GGUF | 1.04 GB | ModelScope、HF 镜像 | `Qwen/Qwen2.5-1.5B-Instruct-GGUF` |
+| Qwen3-0.6B · LiteRT-LM（动态 int4） | 对话 | LiteRT-LM | 327.6 MB（343,490,560 B） | 仅 HF 镜像 | `litert-community/Qwen3-0.6B` |
 | SenseVoice-Small int8 | ASR | ONNX | 228.3 MB（`model.int8.onnx` + `tokens.txt`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
 | VITS-zh-ll 中文 TTS | TTS | ONNX | 116.1 MB（`model.onnx`、`tokens.txt`、`lexicon.txt`、4 个 `.fst`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-vits-zh-ll` |
 
@@ -52,7 +54,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 
 > 2026-12-18 实测：两条通道均支持 `Range`（返回 206 与 `Content-Range` 总长度，与目录中登记的文件大小一致），
 > 可断点续传；ModelScope CDN 要求带 `User-Agent`（不带会 403），下载器已统一附带 `User-Agent: Fern-Android/0.1`。
-> 语音模型在 ModelScope 上没有同名仓库，因此只能走 HF 镜像。
+> 语音模型与 LiteRT-LM 官方容器在 ModelScope 上没有同名仓库，因此只能走 HF 镜像。
 
 ## 工程结构
 
@@ -71,7 +73,7 @@ Fern/
 │       │   │       ├── FernApp.kt / AppContainer.kt / MainActivity.kt
 │       │   │       ├── core/model/     # ModelFormat · GgufParser · ModelProbe · ModelCatalog
 │       │   │       ├── core/data/      # InstalledModel · ModelStore · DownloadManager
-│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · speech/SpeechEngine
+│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · litertlm/LitertLmEngine · speech/SpeechEngine
 │       │   │       ├── core/device/    # AudioRecorder · DeviceCapability(Detector)
 │       │   │       ├── engine/llama/   # LlamaNative（JNI 声明）
 │       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Device 屏、ViewModel 与 FernIcon 矢量图标入口
@@ -84,7 +86,9 @@ Fern/
 ### 数据流
 
 1. **导入/下载 → 识别**：`ModelProbe.probe(file)` → `ProbeResult(format, confidence, detector, metadata, summary, warnings)` → `ModelStore` 写入 `filesDir/models/installed.json`（目录模型在 `filesDir/models/<id>/`，导入模型在 `filesDir/models/imports/`）。
-2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` → `LlamaEngine.load(path, threads, nCtx=4096, nBatch=512)` → `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。
+2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` 按格式分流——
+   - GGUF：`LlamaEngine.load(path, threads, nCtx=4096, nBatch=512)` → `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。
+   - LiteRT-LM：`LitertLmEngine.load(path, threads, systemPrompt, maxNumTokens=2048)`（`Backend.CPU` + `EngineConfig` + `ConversationConfig`）→ `generate(prompt, maxTokens, onToken)` 调 `Conversation.sendMessageAsync`，回调线程按增量文本块推送；历史与系统提示词由 `Conversation` 内部维护。`cancel()` 调 `cancelProcess()`，SDK 会把该会话置为 cancelled 且不可再发消息，因此取消后（以及「清空」时）由 `resetConversation(turns)` 重建会话，并把已完成轮次 + 半截回复作为 `initialMessages` 补回历史。
 3. **语音**：从首页「语音工具」卡片进入 → `SpeechEngine.loadAsr / loadTts`（离开页面自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
 4. **设置**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算，并展示推理引擎与开源许可信息。
 
@@ -103,7 +107,8 @@ $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 约 68 MB，含 `libfern_llama.so` 14.3 MB、`libsherpa-onnx-jni.so` 25.2 MB、`libc++_shared.so` 1.2 MB）。
+产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 约 115 MB，含 `libsherpa-onnx-jni.so` 25.2 MB、`liblitertlm_jni.so` 21.6 MB、`libfern_llama.so` 6.0 MB、`libc++_shared.so` 1.2 MB）。
+`litertlm-android` 选用 0.19.1 而非更新的 0.20/0.21：后者的 class 文件是 Java 25（major 69），AGP 8.10.1 的 D8 无法脱糖；0.19.1 为 Java 21，可直接打包。其元数据由 Kotlin 2.4 编译，故 `app/build.gradle.kts` 加了 `-Xskip-metadata-version-check` 并把传递依赖 `kotlin-reflect` 对齐到项目版本 2.2.21。
 
 ### 第三方源码（不入库，按需克隆）
 
@@ -139,9 +144,10 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 
 1. `adb install -r app\build\outputs\apk\debug\app-debug.apk`
 2. **导入 → 识别 → 加载 → 对话**：模型库 →「📂 选择文件并识别」→ 选一个 `.gguf` → 识别卡片显示 `GGUF · A 级置信度 · 量化类型 Q4_K_M · ctx …` →「💬 开始对话」→ 等待加载 → 提问 → 流式回复与 tok/s 统计。
-3. **内置下载 → 对话**：模型库选 Qwen3-0.6B（默认 ModelScope，可切 HF 镜像）→ 下载（可暂停/继续）→ 已安装 →「💬 对话」。
-4. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 首页点「语音工具」等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
-5. **设置**：查看 SoC / 指令集 / 内存 / 推荐线程数 / 开源许可。
+3. **内置下载 → 对话**：模型库选 Qwen3-0.6B（默认 ModelScope，可切 HF 镜像）→ 下载（可暂停/继续）→ 已安装 →「对话」。
+4. **LiteRT-LM → 对话**：模型库选「Qwen3-0.6B · LiteRT-LM」（HF 镜像，327.6 MB）→ 下载 → 已安装卡片点「对话」→ 标题下显示 `LiteRT-LM · 4 线程 · max tokens 2048` → 提问 → 流式回复，多轮追问、清空、停止生成、在标题处与 GGUF 模型互切均可用。
+5. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 首页点「语音工具」等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
+6. **设置**：查看 SoC / 指令集 / 内存 / 推荐线程数 / 开源许可。
 
 > realme RMX5010（ColorOS）上 `adb install -r` 会被系统安装向导拦截，改用 `adb push app-debug.apk /data/local/tmp/fern.apk` + `adb shell pm install -r /data/local/tmp/fern.apk` 可直接安装；`pm grant` 授予 `RECORD_AUDIO` 会被 ColorOS 拒绝，需在录音时点系统弹窗「使用时允许」。
 
@@ -156,6 +162,10 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 | 内置下载 · HF 镜像 | VITS-zh-ll 7 个文件（116.1 MB）与 SenseVoice-Small 2 个文件（228.5 MB）均下载成功，落盘字节数与远端一致（`model.int8.onnx` 239,233,841 B、`tokens.txt` 315,894 B） |
 | 语音合成（VITS） | 文本「你好，我是 Fern，一个运行在手机本地的 AI 助手。」→ 3.41 秒音频、16 kHz、合成耗时 1.19 秒，应用内 `MediaPlayer` 播放正常（词典对 `Fern`、`AI` 报 OOV 属正常忽略） |
 | 语音识别（SenseVoice） | 录音 → 解码 → 转写全链路无崩溃，3.8 秒音频识别耗时 0.08 秒；元信息正确显示「语种 未知 · 情绪 未知 · 事件 无事件」。自动化只能录到扬声器回放且被系统回声消除削弱，真实识别效果需真人说话验证 |
+| 内置下载 · LiteRT-LM（HF 镜像） | 「Qwen3-0.6B · LiteRT-LM」（327.6 MB）约 55 秒下完（约 6 MB/s），落盘 343,490,560 B 与远端一致；卡片带 `LITERTLM` 标签与「对话」按钮 |
+| 对话（LiteRT-LM / litertlm-android 0.19.1） | 加载成功，标题下显示 `LiteRT-LM · 4 线程 · max tokens 2048`；`Tell me a fun fact about the ocean.` → 中文回复，生成 39 tokens · **29.1 tok/s** · 预填充 0.89 s（77 tokens）；多轮追问（先告知名字再问「What is my name?」→「您的名字是Doro。」）上下文保持；「清空」后重新开始正常 |
+| 停止生成 / 取消后恢复（LiteRT-LM） | 生成中点「停止」→ 保留已输出半截回复并收尾；SDK 会话被取消后不可复用，应用自动重建会话并把已完成轮次 + 半截回复作为初始历史，随后追问仍能答出「Doro」（输入 162 tokens） |
+| 模型互切（同会话） | 对话页标题下拉：LiteRT-LM → GGUF Qwen3-0.6B 加载成功并正常回复（17 tokens · 46.4 tok/s）；再切回 LiteRT-LM 正常回复「2 + 2 = 4.」（8 tokens · 33.5 tok/s），两引擎先后卸载/加载无冲突 |
 | 删除模型 | 已安装卡片「删除」→ 确认弹窗 → 目录与索引记录同步移除 |
 
 ## 已知限制与后续
@@ -165,14 +175,15 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见下节），20 项单元测试通过。
 - `app/src/main/cpp/CMakeLists.txt` 为 Debug 构建强制追加 `-O3 -DNDEBUG`：CMake 默认 Debug 下 ggml 无优化（实测仅 1.4 tok/s），加后在真机达到 45 tok/s。若要进一步提速可开 `GGML_CPU_ALL_VARIANTS`（dotprod/i8mm 多版本动态 CPU 后端），当前 45 tok/s 已够用。
 - ONNX 引擎目前只接语音（SenseVoice / VITS）；其它 ONNX 模型会识别并保存，不会加载。
-- LiteRT-LM / LiteRT / MNN / ncnn / ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。
-- 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）。
+- LiteRT / MNN / ncnn / ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。
+- LiteRT-LM 目前只接了 CPU 后端（`Backend.CPU`，线程数取设备推荐值）；SDK 0.19.1 虽带 GPU 后端但未启用。其生成的统计为近似值：首字延迟记为「预填充」，生成 token 数取流式增量文本块数，输入 token 数 = 会话 `tokenCount` 增量 − 生成块数。多轮历史由 SDK 内部保存，取消/清空重建会话时只回填最近 ≤12 条已完成消息。0.6B 动态 int4 模型质量有限（如会原样复述用户句子），属模型本身能力。
+- GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）。
-- 内置目录中只有 GGUF 与 ONNX 语音模型；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
+- 内置目录中只有 GGUF / LiteRT-LM 对话模型与 ONNX 语音模型；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
 
 ## 许可证
 
 - 本项目源代码以 **Apache License 2.0** 发布，见 `LICENSE`。
-- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、AndroidX / Compose、OkHttp 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
+- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、litertlm-android / LiteRT、AndroidX / Compose、OkHttp、Gson 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
 - 界面图标的路径形状参考 Google Material Icons（Apache-2.0），以 VectorDrawable 形式内嵌于 `app/src/main/res/drawable/ic_*.xml`。
 - 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。

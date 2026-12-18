@@ -97,12 +97,13 @@ class ModelStore(context: Context) {
         val id = "import-" + safeName
         val size = target.length()
         val task = when {
-            probe.format == ModelFormat.GGUF -> ModelTask.CHAT
+            probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
             probe.format == ModelFormat.ONNX -> ModelTask.GENERIC
             else -> ModelTask.GENERIC
         }
         val summary = when (probe.format) {
             ModelFormat.GGUF -> "GGUF 对话模型"
+            ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
             ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
             else -> "${probe.format.displayName} 模型"
         }

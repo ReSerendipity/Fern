@@ -149,7 +149,9 @@ class ModelProbeTest {
         assertEquals(ModelFormat.LITERT_LM, r.format)
         assertTrue(r.confidence.startsWith("B"))
         assertEquals("litertlm_manifest.json", r.metadata.toMap()["首个条目"])
-        assertTrue(!r.canRunNow)
+        // LiteRT-LM 已接入 litertlm-android 运行时，导入后可进入对话页
+        assertTrue(r.canRunNow)
+        assertTrue(r.warnings.isEmpty())
     }
 
     // ------------------------------------------------------------ ONNX（手工构造 protobuf）
@@ -295,6 +297,7 @@ class ModelProbeTest {
         assertEquals(8, ModelFormat.allEight.map { it.id }.toSet().size)
         assertTrue(ModelFormat.GGUF.runnableInApp)
         assertTrue(ModelFormat.ONNX.runnableInApp)
-        assertEquals(6, ModelFormat.allEight.count { !it.runnableInApp })
+        assertTrue(ModelFormat.LITERT_LM.runnableInApp)
+        assertEquals(5, ModelFormat.allEight.count { !it.runnableInApp })
     }
 }

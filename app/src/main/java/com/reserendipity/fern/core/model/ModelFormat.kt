@@ -6,7 +6,8 @@ package com.reserendipity.fern.core.model
  * runnableInApp：本版 Fern 是否已接入真正能加载推理的引擎。
  *  - GGUF → llama.cpp（自编译 JNI）
  *  - ONNX → sherpa-onnx（自编译 JNI）
- *  - 其余 6 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
+ *  - 其余 5 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
  */
 enum class ModelFormat(
     val id: String,
@@ -36,9 +37,9 @@ enum class ModelFormat(
         id = "litertlm",
         displayName = "LiteRT-LM",
         extensions = listOf("litertlm"),
-        engineName = "LiteRT-LM（预留）",
-        runnableInApp = false,
-        note = "Google 端侧 LLM 格式，首版已识别并预留 EngineAdapter",
+        engineName = "LiteRT-LM（Google SDK）",
+        runnableInApp = true,
+        note = "Google 端侧 LLM 容器（.litertlm），已接入 litertlm-android 0.19.1，支持 CPU 对话推理",
     ),
     TFLITE(
         id = "tflite",

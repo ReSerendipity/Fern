@@ -1,9 +1,11 @@
 package com.reserendipity.fern.ui
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
+import com.reserendipity.fern.core.engine.litertlm.LitertLmEngine
 import com.reserendipity.fern.core.engine.llama.ChatTurn
 import com.reserendipity.fern.core.engine.llama.GenParams
 import com.reserendipity.fern.core.engine.llama.GenStats
@@ -14,6 +16,7 @@ import com.reserendipity.fern.core.model.ModelTask
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +61,7 @@ data class ChatUiState(
     val modelId: String = "",
     val modelName: String = "",
     val modelPath: String = "",
+    val formatId: String = ModelFormat.GGUF.id,
     val loadStatus: LoadStatus = LoadStatus.IDLE,
     val loadError: String? = null,
     val modelInfo: LlamaModelInfo? = null,
@@ -77,12 +81,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
     fun openModel(modelId: String) = ensureModel(modelId)
 
-    /** 进入对话页时调用：确保该模型已加载到 llama.cpp（同一模型不重复加载）。 */
+    /** 进入对话页时调用：按模型格式分流到 llama.cpp（GGUF）或 LiteRT-LM（.litertlm），同一模型不重复加载。 */
     fun ensureModel(modelId: String) {
         val cur = _state.value
-        val eng = container.llamaEngine
         if (cur.modelId == modelId && cur.loadStatus == LoadStatus.LOADING) return
-        if (cur.modelId == modelId && cur.loadStatus == LoadStatus.READY && eng.isLoaded && eng.loadedModelPath != null) return
 
         val inst = container.modelStore.installed.value.firstOrNull { it.id == modelId }
         loadJob?.cancel()
@@ -93,24 +95,53 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             )
             return
         }
-        if (inst.task != ModelTask.CHAT || inst.formatId != ModelFormat.GGUF.id) {
+        val fmt = ModelFormat.entries.firstOrNull { it.id == inst.formatId }
+        val supported = fmt == ModelFormat.GGUF || fmt == ModelFormat.LITERT_LM
+        if (inst.task != ModelTask.CHAT || !supported) {
             _state.value = ChatUiState(
                 modelId = modelId, modelName = inst.name, loadStatus = LoadStatus.FAILED,
-                loadError = "「${inst.name}」不是 GGUF 对话模型（${ModelTask.entries.firstOrNull { it.name == inst.task.name }?.label ?: inst.task.label}），无法在对话页加载",
+                formatId = inst.formatId,
+                loadError = "「${inst.name}」不是可对话模型（当前支持 GGUF 与 LiteRT-LM；${ModelTask.entries.firstOrNull { it.name == inst.task.name }?.label ?: inst.task.label}），无法在对话页加载",
             )
             return
+        }
+        if (cur.modelId == modelId && cur.loadStatus == LoadStatus.READY) {
+            val stillLoaded = if (fmt == ModelFormat.LITERT_LM) {
+                container.litertLmEngine.isLoaded && container.litertLmEngine.loadedModelPath == inst.entryFile
+            } else {
+                container.llamaEngine.isLoaded && container.llamaEngine.loadedModelPath == inst.entryFile
+            }
+            if (stillLoaded) return
         }
 
         val threads = container.deviceCapability.recommendedThreads
         _state.value = ChatUiState(
             modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
-            loadStatus = LoadStatus.LOADING, nThreads = threads,
+            formatId = inst.formatId, loadStatus = LoadStatus.LOADING, nThreads = threads,
         )
         loadJob = viewModelScope.launch {
             stopGenerationAndWait()
-            val result = withContext(Dispatchers.IO) {
+            val result: Result<LlamaModelInfo> = withContext(Dispatchers.IO) {
                 container.llamaEngine.unload()
-                container.llamaEngine.load(inst.entryFile, threads, LlamaEngine.DEFAULT_CONTEXT, 512)
+                container.litertLmEngine.unload()
+                if (fmt == ModelFormat.LITERT_LM) {
+                    container.litertLmEngine.load(
+                        path = inst.entryFile,
+                        nThreads = threads,
+                        systemPrompt = LitertLmEngine.DEFAULT_SYSTEM_PROMPT,
+                        maxNumTokens = LitertLmEngine.DEFAULT_MAX_NUM_TOKENS,
+                    ).map {
+                        LlamaModelInfo(
+                            desc = "LiteRT-LM 运行时 · ${inst.summary}",
+                            nCtx = container.litertLmEngine.maxNumTokens,
+                            nCtxTrain = 0,
+                            nVocab = 0,
+                            hasTemplate = true,
+                        )
+                    }
+                } else {
+                    container.llamaEngine.load(inst.entryFile, threads, LlamaEngine.DEFAULT_CONTEXT, 512)
+                }
             }
             val now = _state.value
             if (now.modelId != modelId || now.loadStatus != LoadStatus.LOADING) return@launch
@@ -127,11 +158,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { st ->
                     if (st.modelId != modelId) st else st.copy(
                         loadStatus = LoadStatus.FAILED,
-                        loadError = t.message ?: "模型加载失败",
+                        loadError = describeLoadError(t),
                     )
                 }
             }
         }
+    }
+
+    private fun describeLoadError(t: Throwable): String {
+        val raw = t.message?.trim().orEmpty().ifBlank { t.javaClass.simpleName }
+        return raw
     }
 
     /** 发送一条用户消息并流式生成回复。 */
@@ -148,6 +184,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val base = s.messages
         _state.update { it.copy(messages = it.messages + userMsg + assistantMsg, isGenerating = true) }
 
+        val isLiteRt = s.formatId == ModelFormat.LITERT_LM.id
         val history = (base + userMsg)
             .filter { it.id > 0 && !it.isStreaming && it.error == null && it.content.isNotBlank() }
             .takeLast(MAX_HISTORY_MESSAGES)
@@ -156,29 +193,54 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         genJob = viewModelScope.launch {
             val acc = StringBuilder()
             var lastEmit = 0L
-            try {
-                val turns = buildList {
-                    val sys = if (container.llamaEngine.isQwen3()) LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK else LlamaEngine.SYSTEM_PROMPT_ZH
-                    add(ChatTurn("system", sys))
-                    addAll(history)
+            val onPiece: (String) -> Unit = { piece ->
+                acc.append(piece)
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastEmit >= 50L) {
+                    lastEmit = now
+                    val snapshot = acc.toString()
+                    _state.update { st ->
+                        st.copy(messages = st.messages.map { m -> if (m.id == assistantId) m.copy(content = snapshot) else m })
+                    }
                 }
+            }
+            try {
                 val stats = withContext(Dispatchers.IO) {
-                    val prompt = container.llamaEngine.buildPrompt(turns)
-                    container.llamaEngine.generate(prompt, GenParams(maxTokens = LlamaEngine.DEFAULT_MAX_TOKENS)) { piece ->
-                        acc.append(piece)
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - lastEmit >= 50L) {
-                            lastEmit = now
-                            val snapshot = acc.toString()
-                            _state.update { st ->
-                                st.copy(messages = st.messages.map { m -> if (m.id == assistantId) m.copy(content = snapshot) else m })
-                            }
+                    if (isLiteRt) {
+                        // SDK 的 Conversation 内部维护多轮历史与系统提示词，这里只传本轮用户原文
+                        container.litertLmEngine.generate(
+                            prompt = trimmed,
+                            maxTokens = LlamaEngine.DEFAULT_MAX_TOKENS,
+                            onToken = onPiece,
+                        )
+                    } else {
+                        val turns = buildList {
+                            val sys = if (container.llamaEngine.isQwen3()) LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK else LlamaEngine.SYSTEM_PROMPT_ZH
+                            add(ChatTurn("system", sys))
+                            addAll(history)
                         }
+                        val prompt = container.llamaEngine.buildPrompt(turns)
+                        container.llamaEngine.generate(prompt, GenParams(maxTokens = LlamaEngine.DEFAULT_MAX_TOKENS), onPiece)
                     }
                 }
                 finalizeMessage(assistantId, acc.toString(), stats, null, stopped = stats.cancelled)
             } catch (e: CancellationException) {
-                finalizeMessage(assistantId, acc.toString(), null, null, stopped = true)
+                // 协程已被 cancel，恢复点会立刻再抛 CancellationException，
+                // 所以「重建会话 + 收尾状态」必须整体放在 NonCancellable 里执行。
+                withContext(NonCancellable) {
+                    if (isLiteRt) {
+                        // LiteRT-LM 的 Conversation 被 cancelProcess 中止后一直处于 cancelled 状态，
+                        // 必须重建会话才能继续对话；把取消前已完成的轮次 + 已输出的半截回复补进新会话。
+                        val partial = acc.toString().trim()
+                        val turns = history.map { it.role to it.content }.toMutableList<Pair<String, String>>()
+                        if (partial.isNotEmpty()) turns += "assistant" to partial
+                        withContext(Dispatchers.IO) {
+                            runCatching { container.litertLmEngine.resetConversation(turns) }
+                                .onFailure { Log.w("ChatViewModel", "litertlm reset after cancel failed", it) }
+                        }
+                    }
+                    finalizeMessage(assistantId, acc.toString(), null, null, stopped = true)
+                }
             } catch (t: Throwable) {
                 finalizeMessage(assistantId, acc.toString(), null, t.message ?: "生成失败", stopped = false)
             } finally {
@@ -191,13 +253,24 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun stopGenerating() {
         if (!_state.value.isGenerating) return
         runCatching { container.llamaEngine.cancel() }
+        runCatching { container.litertLmEngine.cancel() }
         genJob?.cancel()
     }
 
-    /** 清空对话（生成中不可清空）。 */
+    /** 清空对话（生成中不可清空）。LiteRT-LM 需要重建 Conversation 以丢弃内部历史。 */
     fun clearChat() {
         val s = _state.value
         if (s.isGenerating || s.loadStatus != LoadStatus.READY) return
+        if (s.formatId == ModelFormat.LITERT_LM.id) {
+            val info = s.modelInfo
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { runCatching { container.litertLmEngine.resetConversation() } }
+                _state.update { st ->
+                    st.copy(messages = if (info != null) listOf(ChatMessage(0, "assistant", welcomeText(st.modelName, info))) else emptyList())
+                }
+            }
+            return
+        }
         val info = s.modelInfo
         _state.update { st ->
             st.copy(messages = if (info != null) listOf(ChatMessage(0, "assistant", welcomeText(st.modelName, info))) else emptyList())
@@ -210,7 +283,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (s.isGenerating) stopGenerating()
         viewModelScope.launch {
             stopGenerationAndWait()
-            withContext(Dispatchers.IO) { container.llamaEngine.unload() }
+            withContext(Dispatchers.IO) {
+                container.llamaEngine.unload()
+                container.litertLmEngine.unload()
+            }
             _state.update { it.copy(loadStatus = LoadStatus.IDLE, modelInfo = null, messages = emptyList(), loadError = null) }
         }
     }
@@ -227,6 +303,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val job = genJob
         if (job != null && job.isActive) {
             runCatching { container.llamaEngine.cancel() }
+            runCatching { container.litertLmEngine.cancel() }
             job.cancel()
             runCatching { job.join() }
         }
@@ -268,7 +345,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     override fun onCleared() {
         runCatching { container.llamaEngine.cancel() }
+        runCatching { container.litertLmEngine.cancel() }
         runCatching { container.llamaEngine.unload() }
+        runCatching { container.litertLmEngine.unload() }
         super.onCleared()
     }
 

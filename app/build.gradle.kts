@@ -40,6 +40,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // litertlm-android 0.19.1 由 Kotlin 2.4 编译（metadata 2.4.0），本项目 Kotlin 2.2.21；
+        // 仅放开元数据版本检查，其余 ABI 由 D8/编译期签名校验兜底
+        freeCompilerArgs += "-Xskip-metadata-version-check"
     }
 
     buildFeatures {
@@ -76,6 +79,13 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // LiteRT-LM：Google 官方端侧 LLM 运行时（.litertlm 模型）
+    // 选 0.19.1 而非 0.21.0：后者 class 文件为 Java 25（major 69），AGP 8.10 的 D8 无法脱糖
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1") {
+        // SDK 声明 kotlin-reflect 2.4.0，本项目 Kotlin 2.2.21，强制对齐避免元数据版本冲突
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
+    }
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.2.21")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

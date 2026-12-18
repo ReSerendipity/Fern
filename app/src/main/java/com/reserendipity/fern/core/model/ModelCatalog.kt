@@ -61,6 +61,7 @@ object ModelCatalog {
     private const val REPO_QWEN3_06 = "unsloth/Qwen3-0.6B-GGUF"
     private const val REPO_QWEN3_17 = "unsloth/Qwen3-1.7B-GGUF"
     private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+    private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -114,6 +115,20 @@ object ModelCatalog {
             entryFile = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             recommendedRam = "≥ 8 GB",
             tags = listOf("Qwen2.5", "非思考"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen3-0.6b-litertlm",
+            name = "Qwen3-0.6B · LiteRT-LM",
+            task = ModelTask.CHAT,
+            format = ModelFormat.LITERT_LM,
+            paramsLabel = "0.6B · 动态 int4",
+            description = "Google LiteRT-LM 官方容器版本，约 328 MB，由 litertlm-android SDK 直接加载，用于验证第 3 种可运行格式。",
+            files = listOf(RemoteFile("Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm", 343_490_560L)),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_QWEN3_06_LITERTLM),
+            entryFile = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT-LM", "Qwen3", "动态 int4"),
             license = "Apache-2.0",
         ),
         CatalogModel(
