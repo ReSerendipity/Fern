@@ -48,7 +48,11 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |
 | VITS-zh-ll 中文 TTS（`csukuangfj/sherpa-onnx-vits-zh-ll`） | **上游未声明许可证** | 仅适合个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型 |
 
-## 4. 许可证全文
+## 4. 界面图标
+
+`app/src/main/res/drawable/ic_*.xml` 中的矢量图标（VectorDrawable）基于 Google Material Icons 的路径数据（https://github.com/google/material-design-icons ，Apache-2.0）绘制并内嵌。
+
+## 5. 许可证全文
 
 Apache License 2.0 全文见根目录 `LICENSE`。MPL-2.0 全文：https://www.mozilla.org/en-US/MPL/2.0/ 。
 

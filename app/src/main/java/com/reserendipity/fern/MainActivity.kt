@@ -5,23 +5,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
+import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.ui.ChatScreen
 import com.reserendipity.fern.ui.ChatViewModel
 import com.reserendipity.fern.ui.DeviceScreen
@@ -56,11 +59,12 @@ class MainActivity : ComponentActivity() {
 object FernRoutes {
     const val HOME = "home"
     const val LIBRARY = "library"
+    const val CHAT = "chat"
     const val SPEECH = "speech"
     const val DEVICE = "device"
-    const val CHAT_PATTERN = "chat/{modelId}"
-    fun chat(modelId: String) = "chat/$modelId"
 }
+
+private data class BottomTab(val route: String, @DrawableRes val icon: Int, val label: String)
 
 @Composable
 fun FernNavHost(
@@ -71,13 +75,15 @@ fun FernNavHost(
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
-    val showBottomBar = route == null || !route.startsWith("chat")
+    val installed by libraryVm.installed.collectAsState()
+    val chatModels = installed.filter { it.task == ModelTask.CHAT }
 
     val tabs = listOf(
-        Triple(FernRoutes.HOME, "🏠", "首页"),
-        Triple(FernRoutes.LIBRARY, "📦", "模型库"),
-        Triple(FernRoutes.SPEECH, "🎙️", "语音"),
-        Triple(FernRoutes.DEVICE, "📱", "设备"),
+        BottomTab(FernRoutes.HOME, R.drawable.ic_tab_home, "首页"),
+        BottomTab(FernRoutes.LIBRARY, R.drawable.ic_tab_library, "模型库"),
+        BottomTab(FernRoutes.CHAT, R.drawable.ic_tab_chat, "对话"),
+        BottomTab(FernRoutes.SPEECH, R.drawable.ic_tab_speech, "语音"),
+        BottomTab(FernRoutes.DEVICE, R.drawable.ic_tab_device, "设备"),
     )
 
     val goTab: (String) -> Unit = { target ->
@@ -89,20 +95,22 @@ fun FernNavHost(
             }
         }
     }
+    val openChat: (String) -> Unit = { id ->
+        chatVm.openModel(id)
+        goTab(FernRoutes.CHAT)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    tabs.forEach { (r, icon, label) ->
-                        NavigationBarItem(
-                            selected = route == r,
-                            onClick = { goTab(r) },
-                            icon = { Text(icon, fontSize = 18.sp) },
-                            label = { Text(label, fontSize = 11.sp) },
-                        )
-                    }
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = route == tab.route,
+                        onClick = { goTab(tab.route) },
+                        icon = { Icon(painterResource(tab.icon), contentDescription = tab.label) },
+                        label = { Text(tab.label, fontSize = 11.sp) },
+                    )
                 }
             }
         },
@@ -115,7 +123,8 @@ fun FernNavHost(
             composable(FernRoutes.HOME) {
                 HomeScreen(
                     libraryVm = libraryVm,
-                    onOpenChat = { id -> nav.navigate(FernRoutes.chat(id)) },
+                    onStartChat = { id -> if (id != null) chatVm.openModel(id); goTab(FernRoutes.CHAT) },
+                    onOpenChat = openChat,
                     onGoLibrary = { goTab(FernRoutes.LIBRARY) },
                     onGoSpeech = { goTab(FernRoutes.SPEECH) },
                 )
@@ -123,7 +132,14 @@ fun FernNavHost(
             composable(FernRoutes.LIBRARY) {
                 LibraryScreen(
                     vm = libraryVm,
-                    onOpenChat = { id -> nav.navigate(FernRoutes.chat(id)) },
+                    onOpenChat = openChat,
+                )
+            }
+            composable(FernRoutes.CHAT) {
+                ChatScreen(
+                    vm = chatVm,
+                    chatModels = chatModels,
+                    onGoLibrary = { goTab(FernRoutes.LIBRARY) },
                 )
             }
             composable(FernRoutes.SPEECH) {
@@ -134,17 +150,6 @@ fun FernNavHost(
             }
             composable(FernRoutes.DEVICE) {
                 DeviceScreen()
-            }
-            composable(
-                route = FernRoutes.CHAT_PATTERN,
-                arguments = listOf(navArgument("modelId") { type = NavType.StringType }),
-            ) { entry ->
-                val modelId = entry.arguments?.getString("modelId").orEmpty()
-                ChatScreen(
-                    vm = chatVm,
-                    modelId = modelId,
-                    onBack = { nav.popBackStack() },
-                )
             }
         }
     }

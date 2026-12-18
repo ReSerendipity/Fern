@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.device.AudioRecorder
 import com.reserendipity.fern.core.model.ModelTask
@@ -131,9 +132,8 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
             ) {
-                Text(
-                    text = "⚠️ $err",
-                    style = MaterialTheme.typography.bodySmall,
+                InlineError(
+                    text = err,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp),
                 )
@@ -148,7 +148,9 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🎙️ 语音识别", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FernIcon(R.drawable.ic_tab_speech, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("语音识别", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     when {
                         state.asrLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
@@ -200,10 +202,10 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                                     .clickable(enabled = micEnabled && !state.isTranscribing) { onMicClick() },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = if (recording) "⏹" else "🎙️",
-                                    fontSize = 30.sp,
-                                    color = if (recording || canRecord) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                FernIcon(
+                                    res = if (recording) R.drawable.ic_stop else R.drawable.ic_tab_speech,
+                                    size = 34.dp,
+                                    tint = if (recording || canRecord) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -261,7 +263,7 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
 
                     state.recordError?.let { err ->
                         Spacer(Modifier.height(6.dp))
-                        Text("⚠️ $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        InlineError(text = err)
                     }
 
                     if (state.transcript.isNotEmpty() || state.transcriptMeta.isNotEmpty()) {
@@ -282,7 +284,15 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                                                 copied = true
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                        ) { Text(if (copied) "已复制 ✓" else "复制") }
+                                        ) {
+                                            if (copied) {
+                                                FernIcon(R.drawable.ic_check, size = 15.dp)
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("已复制")
+                                            } else {
+                                                Text("复制")
+                                            }
+                                        }
                                     }
                                 }
                                 if (state.transcript.isNotEmpty()) {
@@ -311,7 +321,9 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🔊 语音合成", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FernIcon(R.drawable.ic_volume, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("语音合成", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     when {
                         state.ttsLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
@@ -359,7 +371,7 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                                 enabled = state.ttsSid > 0 && !state.isSynthesizing,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { Text("−") }
+                            ) { FernIcon(R.drawable.ic_remove, size = 16.dp) }
                             Text(
                                 text = "${state.ttsSid + 1} / ${state.ttsNumSpeakers}",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -370,7 +382,7 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                                 enabled = state.ttsSid < state.ttsNumSpeakers - 1 && !state.isSynthesizing,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { Text("+") }
+                            ) { FernIcon(R.drawable.ic_add, size = 16.dp) }
                         }
                         Spacer(Modifier.height(4.dp))
                     }
@@ -406,12 +418,16 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                                 Spacer(Modifier.width(8.dp))
                                 Text("合成中…")
                             } else {
-                                Text("🔊 合成并播放")
+                                FernIcon(R.drawable.ic_volume, size = 18.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("合成并播放")
                             }
                         }
                         if (state.ttsWavPath != null && !state.isSynthesizing) {
                             OutlinedButton(onClick = vm::togglePlayback) {
-                                Text(if (state.isPlaying) "⏹ 停止播放" else "▶ 播放")
+                                FernIcon(if (state.isPlaying) R.drawable.ic_stop else R.drawable.ic_play, size = 16.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (state.isPlaying) "停止播放" else "播放")
                             }
                         }
                     }
@@ -449,7 +465,7 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
                     }
                     state.ttsError?.let { err ->
                         Spacer(Modifier.height(6.dp))
-                        Text("⚠️ $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        InlineError(text = err)
                     }
                 }
             }

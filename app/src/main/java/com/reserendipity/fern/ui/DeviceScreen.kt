@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.reserendipity.fern.BuildConfig
 import com.reserendipity.fern.FernApp
+import com.reserendipity.fern.R
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
 import com.reserendipity.fern.engine.llama.LlamaNative
 import java.util.Locale
@@ -63,11 +65,15 @@ fun DeviceScreen() {
         Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
             OutlinedButton(onClick = {
                 cap = DeviceCapabilityDetector.detect(context)
-            }) { Text("🔄 重新检测") }
+            }) {
+                FernIcon(R.drawable.ic_refresh, size = 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("重新检测")
+            }
         }
 
         // ---------------- 设备信息 ----------------
-        DeviceCard(title = "📱 设备信息") {
+        DeviceCard(title = "设备信息", icon = R.drawable.ic_tab_device) {
             InfoRow("厂商 / 型号", "${cap.manufacturer} ${cap.model}")
             InfoRow("SoC", cap.soc)
             InfoRow("硬件代号", cap.hardware)
@@ -77,7 +83,7 @@ fun DeviceScreen() {
         }
 
         // ---------------- 内存与存储 ----------------
-        DeviceCard(title = "🧠 内存与存储") {
+        DeviceCard(title = "内存与存储", icon = R.drawable.ic_memory) {
             val total = cap.totalRamBytes.coerceAtLeast(1L)
             val availFrac = (cap.availRamBytes.toFloat() / total).coerceIn(0f, 1f)
             InfoRow("运行内存", "${DeviceCapabilityDetector.formatGb(cap.totalRamBytes)}（可用 ${DeviceCapabilityDetector.formatGb(cap.availRamBytes)}）")
@@ -100,7 +106,7 @@ fun DeviceScreen() {
         }
 
         // ---------------- CPU 特性 ----------------
-        DeviceCard(title = "⚙️ CPU 指令集特性") {
+        DeviceCard(title = "CPU 指令集特性", icon = R.drawable.ic_speed) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FeaturePill("dotprod", cap.supportsDotprod)
                 FeaturePill("i8mm", cap.supportsI8mm)
@@ -123,7 +129,7 @@ fun DeviceScreen() {
         }
 
         // ---------------- 推理建议 ----------------
-        DeviceCard(title = "💡 推理建议") {
+        DeviceCard(title = "推理建议", icon = R.drawable.ic_bulb) {
             InfoRow("对话线程数", "${cap.recommendedThreads}（默认取 CPU 核数的一半，限制在 2~4）")
             InfoRow("模型权重预算", "≤ ${DeviceCapabilityDetector.formatGb(cap.recommendedModelBudgetBytes)}（约为总内存的 35%，不含 KV 缓存）")
             Spacer(Modifier.height(6.dp))
@@ -137,7 +143,7 @@ fun DeviceScreen() {
         }
 
         // ---------------- 引擎信息 ----------------
-        DeviceCard(title = "🔧 推理引擎") {
+        DeviceCard(title = "推理引擎", icon = R.drawable.ic_build) {
             InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
             InfoRow("应用版本", "Fern ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
@@ -149,14 +155,18 @@ fun DeviceScreen() {
 }
 
 @Composable
-private fun DeviceCard(title: String, content: @Composable () -> Unit) {
+private fun DeviceCard(title: String, @DrawableRes icon: Int, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FernIcon(icon, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
             Spacer(Modifier.height(8.dp))
             content()
         }
@@ -170,5 +180,10 @@ private fun FeaturePill(name: String, supported: Boolean) {
     } else {
         Color(0xFFE7E7E2) to Color(0xFF44463F)
     }
-    Pill(text = "$name ${if (supported) "✓" else "—"}", container = bg, content = fg)
+    Pill(
+        text = name,
+        container = bg,
+        content = fg,
+        icon = if (supported) R.drawable.ic_check else R.drawable.ic_remove,
+    )
 }

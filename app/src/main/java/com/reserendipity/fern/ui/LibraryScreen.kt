@@ -47,7 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
@@ -163,7 +163,9 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("正在拷贝并识别…")
                 } else {
-                    Text("📂 选择文件并识别")
+                    FernIcon(R.drawable.ic_folder, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("选择文件并识别")
                 }
             }
         }
@@ -244,22 +246,23 @@ private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Uni
             if (probe.warnings.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 probe.warnings.forEach { w ->
-                    Text(
-                        text = "⚠️ $w",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(3.dp))
+                    InlineError(text = w, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
             Spacer(Modifier.height(8.dp))
             if (probe.format.runnableInApp) {
-                Text(
-                    text = "✓ 已导入并登记，可用「${probe.format.engineName}」直接加载运行",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FernIcon(R.drawable.ic_check_circle, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "已导入并登记，可用「${probe.format.engineName}」直接加载运行",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             } else if (probe.format == ModelFormat.SAFETENSORS) {
                 Text(
                     text = "已保存到本机，但 safetensors 是原始权重，需要先转换为 GGUF 或 ONNX 才能在端侧推理。",
@@ -283,7 +286,11 @@ private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Uni
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (outcome.canOpenChat && outcome.installed != null) {
-                    Button(onClick = { onOpenChat(outcome.installed.id) }) { Text("💬 开始对话") }
+                    Button(onClick = { onOpenChat(outcome.installed.id) }) {
+                        FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始对话")
+                    }
                 }
                 OutlinedButton(onClick = onDismiss) { Text("知道了") }
             }
@@ -337,7 +344,11 @@ private fun InstalledCard(model: InstalledModel, onOpenChat: (String) -> Unit, o
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (model.task == ModelTask.CHAT) {
-                    Button(onClick = { onOpenChat(model.id) }) { Text("💬 对话") }
+                    Button(onClick = { onOpenChat(model.id) }) {
+                        FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("对话")
+                    }
                 }
                 TextButton(onClick = { confirm = true }) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
@@ -373,12 +384,23 @@ private fun SourceChip(text: String, selected: Boolean, enabled: Boolean, onClic
         border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.clickable(enabled = enabled) { onClick() },
     ) {
-        Text(
-            text = if (selected) "● $text" else "○ $text",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) fg else fg.copy(alpha = 0.45f),
+        val fgColor = if (enabled) fg else fg.copy(alpha = 0.45f)
+        Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            FernIcon(
+                if (selected) R.drawable.ic_radio_on else R.drawable.ic_radio_off,
+                size = 15.dp,
+                tint = fgColor,
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = fgColor,
+            )
+        }
     }
 }
 
@@ -484,7 +506,11 @@ private fun CatalogCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = onPause) { Text("⏸ 暂停") }
+                        OutlinedButton(onClick = onPause) {
+                            FernIcon(R.drawable.ic_pause, size = 16.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("暂停")
+                        }
                     }
                 }
                 dl != null && dl.status == DownloadStatus.PAUSED -> {
@@ -504,7 +530,11 @@ private fun CatalogCard(
                         )
                         Spacer(Modifier.height(8.dp))
                     }
-                    Button(onClick = { onDownload(dl.source) }) { Text("▶ 继续下载 · ${dl.source.label}") }
+                    Button(onClick = { onDownload(dl.source) }) {
+                        FernIcon(R.drawable.ic_play, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("继续下载 · ${dl.source.label}")
+                    }
                 }
                 dl != null && dl.status == DownloadStatus.FAILED -> {
                     Text(
@@ -517,12 +547,16 @@ private fun CatalogCard(
                 }
                 installed -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("✓ 已安装到本机", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        Pill("已安装到本机", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
                         if (model.task == ModelTask.CHAT) {
                             Button(
                                 onClick = { onOpenChat(model.id) },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            ) { Text("💬 对话") }
+                            ) {
+                                FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("对话")
+                            }
                         }
                     }
                 }
@@ -530,7 +564,11 @@ private fun CatalogCard(
                     Button(
                         onClick = { onDownload(source) },
                         enabled = source in model.sources,
-                    ) { Text("⬇ 下载到本机（${model.sizeLabel}）· ${source.label}") }
+                    ) {
+                        FernIcon(R.drawable.ic_download, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("下载到本机（${model.sizeLabel}）· ${source.label}")
+                    }
                 }
             }
         }
