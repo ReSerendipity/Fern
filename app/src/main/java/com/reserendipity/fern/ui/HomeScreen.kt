@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
@@ -35,6 +36,7 @@ import com.reserendipity.fern.core.model.ModelTask
 @Composable
 fun HomeScreen(
     libraryVm: LibraryViewModel,
+    onStartChat: (String?) -> Unit,
     onOpenChat: (String) -> Unit,
     onGoLibrary: () -> Unit,
     onGoSpeech: () -> Unit,
@@ -90,15 +92,15 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             QuickActionCard(
-                icon = "💬",
+                icon = R.drawable.ic_tab_chat,
                 title = "开始对话",
-                subtitle = if (chatModels.isEmpty()) "先去模型库下载 GGUF" else "${chatModels.first().name} 已就绪",
+                subtitle = if (chatModels.isEmpty()) "去模型库下载 GGUF" else "${chatModels.first().name} 已就绪",
                 modifier = Modifier.weight(1f),
             ) {
-                if (chatModels.isNotEmpty()) onOpenChat(chatModels.first().id) else onGoLibrary()
+                onStartChat(chatModels.firstOrNull()?.id)
             }
             QuickActionCard(
-                icon = "🎙️",
+                icon = R.drawable.ic_tab_speech,
                 title = "语音工具",
                 subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) "下载 ONNX 语音模型" else "识别 ${asrModels.size} · 合成 ${ttsModels.size}",
                 modifier = Modifier.weight(1f),
@@ -114,8 +116,8 @@ fun HomeScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("📦", fontSize = 30.sp)
-                    Spacer(Modifier.height(6.dp))
+                    FernIcon(R.drawable.ic_tab_library, size = 44.dp, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "还没有本地模型",
                         style = MaterialTheme.typography.titleSmall,
@@ -156,7 +158,7 @@ fun HomeScreen(
 
 @Composable
 private fun QuickActionCard(
-    icon: String,
+    @DrawableRes icon: Int,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
@@ -169,8 +171,8 @@ private fun QuickActionCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(icon, fontSize = 26.sp)
-            Spacer(Modifier.height(8.dp))
+            FernIcon(icon, size = 28.dp, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(10.dp))
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(
@@ -217,11 +219,14 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = if (model.task == ModelTask.CHAT) "对话 ›" else if (model.task == ModelTask.ASR || model.task == ModelTask.TTS) "语音 ›" else "›",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (model.task == ModelTask.CHAT) "对话" else if (model.task == ModelTask.ASR || model.task == ModelTask.TTS) "语音" else "",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FernIcon(R.drawable.ic_chevron_right, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -251,7 +256,7 @@ fun FormatMatrixCard(modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.width(6.dp))
                     when {
-                        f.runnableInApp -> Pill("✓ 可用", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        f.runnableInApp -> Pill("可用", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
                         f == ModelFormat.SAFETENSORS -> Pill("需转换", Color(0xFFF8DFD8), Color(0xFF6E2B18))
                         else -> Pill("预留", Color(0xFFE3E9F4), Color(0xFF2B3F63))
                     }

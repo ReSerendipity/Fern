@@ -3,7 +3,7 @@
 Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行」做完整的安卓应用：
 模型文件全部保存在手机本地，对话与语音推理离线完成，数据不离开设备。
 
-- 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，4 个底部 Tab（首页 / 模型库 / 语音 / 设备）+ 对话页
+- 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，5 个底部 Tab（首页 / 模型库 / 对话 / 语音 / 设备）；界面图标全部为 `res/drawable` 下的 VectorDrawable（SVG 路径），不使用 emoji
 - 包名：`com.reserendipity.fern` · 版本 `0.1.0` · `minSdk 28` · `targetSdk 36` · 仅打包 `arm64-v8a`
 - 推理引擎（自编译 JNI，源码静态编入）：
   - **GGUF → llama.cpp**：`libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
@@ -74,8 +74,8 @@ Fern/
 │       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · speech/SpeechEngine
 │       │   │       ├── core/device/    # AudioRecorder · DeviceCapability(Detector)
 │       │   │       ├── engine/llama/   # LlamaNative（JNI 声明）
-│       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Device 屏与 ViewModel
-│       │   └── res/                # 图标（自适应图标）、主题、字符串
+│       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Device 屏、ViewModel 与 FernIcon 矢量图标入口
+│       │   └── res/                # 图标（自适应启动图标 + drawable/ic_*.xml 矢量图标）、主题、字符串
 │       └── test/                   # ModelProbeTest（15 项）· ModelCatalogTest（5 项）
 ├── scripts/build-sherpa-android.ps1  # 可复现构建 libsherpa-onnx-jni.so
 └── third_party/                    # llama.cpp（depth 1）· sherpa-onnx（depth 1）· sherpa 构建目录（均不入库）
@@ -174,4 +174,5 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 
 - 本项目源代码以 **Apache License 2.0** 发布，见 `LICENSE`。
 - 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、AndroidX / Compose、OkHttp 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
+- 界面图标的路径形状参考 Google Material Icons（Apache-2.0），以 VectorDrawable 形式内嵌于 `app/src/main/res/drawable/ic_*.xml`。
 - 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。
