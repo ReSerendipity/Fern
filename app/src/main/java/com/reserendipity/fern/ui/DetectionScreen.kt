@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.engine.detect.DetectedObject
+import com.reserendipity.fern.core.engine.detect.DetectionAnnotator
+import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
 import kotlin.math.min
 
 @Composable
@@ -65,6 +67,9 @@ fun DetectionScreen(
     val state by vm.state.collectAsState()
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         vm.onImagePicked(uri)
+    }
+    val labelsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        vm.importLabels(uri)
     }
     val textMeasurer = rememberTextMeasurer()
 
@@ -169,14 +174,50 @@ fun DetectionScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = if (info.labelsFile != null) {
-                                "类别标签：${info.labelsFile}（${info.labelsCount} 类）"
-                            } else {
-                                "类别标签：内置 COCO 90 类（输出下标 = labelmap id - 1）"
+                            text = when (info.labelsFile) {
+                                null -> "类别标签：内置 COCO 90 类（输出下标 = labelmap id - 1）"
+                                DetectionPostprocess.CUSTOM_LABELS_NAME ->
+                                    "类别标签：自定义 labels.txt（${info.labelsCount} 类，按行对应输出下标）"
+                                else -> "类别标签：${info.labelsFile}（${info.labelsCount} 类）"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { labelsLauncher.launch(arrayOf("*/*")) },
+                                enabled = !state.running && !state.engineLoading && !state.labelsBusy,
+                            ) { Text(if (state.labelsBusy) "读取标签中…" else "导入 labels.txt") }
+                            if (state.hasCustomLabels) {
+                                OutlinedButton(
+                                    onClick = vm::resetLabels,
+                                    enabled = !state.running && !state.engineLoading && !state.labelsBusy,
+                                ) { Text("恢复默认标签") }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "每行一个类别名，按行对应模型输出下标（从 0 开始，不足时回退为「类别 #n」）；保存为模型目录的 labels.txt 并自动重新加载模型。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        state.labelsNote?.let { note ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        state.labelsError?.let { err ->
+                            Spacer(Modifier.height(4.dp))
+                            InlineError(text = err)
+                        }
                     }
                 }
             }
@@ -372,8 +413,35 @@ fun DetectionScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = vm::saveAnnotated,
+                            enabled = objects.isNotEmpty() && !state.saving && !state.running,
+                        ) { Text(if (state.saving) "保存中…" else "保存标注图到相册") }
+                        if (objects.isEmpty()) {
+                            Text(
+                                text = "当前阈值下没有可保存的检测框",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    state.savedMessage?.let { msg ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} ${res.inputDtype} ${res.inputLayout} · ${res.runtime}" +
+                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} ${res.inputDtype} ${res.inputLayout} · " +
+                            "NMS IoU ${"%.2f".format(java.util.Locale.US, res.nmsIou)}（合并 ${res.nmsDropped} 个重复框）· ${res.runtime}" +
                             (res.labelsSource?.let { " · 标签 $it" } ?: " · 标签 COCO 90 类"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +463,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
     val bottom = obj.bottom * size.height
     val w = (right - left).coerceAtLeast(1f)
     val h = (bottom - top).coerceAtLeast(1f)
-    val color = BOX_COLORS[obj.classIndex % BOX_COLORS.size]
+    val color = Color(DetectionAnnotator.BOX_COLORS[Math.floorMod(obj.classIndex, DetectionAnnotator.BOX_COLORS.size)])
 
     drawRect(
         color = color,
@@ -404,7 +472,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
         style = Stroke(width = 2.5.dp.toPx()),
     )
 
-    val label = "${obj.label} ${(obj.score * 100).toInt()}%"
+    val label = DetectionAnnotator.labelText(obj)
     val measured = textMeasurer.measure(
         text = label,
         style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium),
@@ -423,12 +491,3 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
         topLeft = Offset(left + padding, labelTop + padding),
     )
 }
-
-private val BOX_COLORS = listOf(
-    Color(0xFF2E7D32),
-    Color(0xFF1565C0),
-    Color(0xFFC62828),
-    Color(0xFF6A1B9A),
-    Color(0xFFEF6C00),
-    Color(0xFF00838F),
-)

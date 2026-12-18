@@ -1,17 +1,13 @@
 package com.reserendipity.fern.ui
 
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
+import com.reserendipity.fern.core.data.GallerySaver
 import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.engine.ncnn.NcnnEngine
 import com.reserendipity.fern.core.engine.ncnn.NcnnLoadInfo
@@ -336,48 +332,13 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
         val bmp = _state.value.outputBitmap ?: return
         _state.update { it.copy(savedMessage = null, error = null) }
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { saveToGallery(bmp) } }
+            val result = withContext(Dispatchers.IO) { runCatching { GallerySaver.savePng(app, bmp, "fern_upscale") } }
             result.onSuccess { location ->
                 _state.update { it.copy(savedMessage = "已保存到相册：$location") }
             }.onFailure { t ->
                 _state.update { it.copy(error = "保存失败：${friendlyMessage(t)}") }
             }
         }
-    }
-
-    private fun saveToGallery(bitmap: Bitmap): String {
-        val name = "fern_upscale_${System.currentTimeMillis()}.png"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = app.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fern")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("无法创建相册条目")
-            try {
-                resolver.openOutputStream(uri)?.use { out ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) error("PNG 编码失败")
-                } ?: error("无法打开发表输出流")
-                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-            } catch (t: Throwable) {
-                runCatching { resolver.delete(uri, null, null) }
-                throw t
-            }
-            return "Pictures/Fern/$name"
-        }
-        // Android 9：写入应用专属图片目录并通知媒体库扫描（无需存储权限）
-        val dir = (app.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: app.filesDir)
-            .resolve("Fern").apply { mkdirs() }
-        val file = File(dir, name)
-        FileOutputStream(file).use { out ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) error("PNG 编码失败")
-        }
-        MediaScannerConnection.scanFile(app, arrayOf(file.absolutePath), arrayOf("image/png"), null)
-        return file.absolutePath
     }
 
     private fun friendlyMessage(t: Throwable): String {

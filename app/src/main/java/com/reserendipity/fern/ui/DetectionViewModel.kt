@@ -3,11 +3,15 @@ package com.reserendipity.fern.ui
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
+import com.reserendipity.fern.core.data.GallerySaver
 import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.engine.detect.DetectionAnnotator
 import com.reserendipity.fern.core.engine.detect.DetectionLoadInfo
+import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
 import com.reserendipity.fern.core.engine.detect.DetectionResult
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
@@ -20,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -38,6 +43,16 @@ data class DetectionUiState(
     val running: Boolean = false,
     val result: DetectionResult? = null,
     val error: String? = null,
+    /** 正在把标注图写入相册 */
+    val saving: Boolean = false,
+    /** 保存成功后的提示，例如「已保存到相册：Pictures/Fern/fern_detect_xxx.png」 */
+    val savedMessage: String? = null,
+    /** 正在读取 / 校验 / 写入自定义 labels.txt */
+    val labelsBusy: Boolean = false,
+    /** 当前模型目录下是否存在自定义 labels.txt（存在时显示「恢复默认标签」按钮） */
+    val hasCustomLabels: Boolean = false,
+    val labelsNote: String? = null,
+    val labelsError: String? = null,
 ) {
     /** 按当前阈值过滤后的检测框（结果里保存的是模型返回的全部候选）。 */
     val visibleObjects get() = result?.objects?.filter { it.score >= threshold }.orEmpty()
@@ -85,7 +100,16 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
                 val preferred = pendingPreferredId?.takeIf { id -> detectionModels.any { it.id == id } }
                 if (preferred != null) {
                     pendingPreferredId = null
-                    _state.update { it.copy(selectedModelId = preferred, result = null, engineInfo = null) }
+                    _state.update {
+                        it.copy(
+                            selectedModelId = preferred,
+                            result = null,
+                            engineInfo = null,
+                            savedMessage = null,
+                            labelsNote = null,
+                            labelsError = null,
+                        )
+                    }
                     loadModel(preferred, force = true)
                     return@collect
                 }
@@ -93,7 +117,16 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
                 val next = detectionModels.firstOrNull { it.id == current }?.id
                     ?: detectionModels.firstOrNull()?.id
                 if (next != current) {
-                    _state.update { it.copy(selectedModelId = next, result = null, engineInfo = null) }
+                    _state.update {
+                        it.copy(
+                            selectedModelId = next,
+                            result = null,
+                            engineInfo = null,
+                            savedMessage = null,
+                            labelsNote = null,
+                            labelsError = null,
+                        )
+                    }
                     if (next != null) loadModel(next, force = true) else unloadAsync()
                 } else if (next != null && !isLoadedFor(next) && !_state.value.engineLoading) {
                     loadModel(next, force = false)
@@ -119,12 +152,23 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
     fun selectModel(id: String) {
         if (_state.value.running) return
         if (id == _state.value.selectedModelId && isLoadedFor(id)) return
-        _state.update { it.copy(selectedModelId = id, engineError = null, engineInfo = null, result = null) }
+        _state.update {
+            it.copy(
+                selectedModelId = id,
+                engineError = null,
+                engineInfo = null,
+                result = null,
+                savedMessage = null,
+                hasCustomLabels = false,
+                labelsNote = null,
+                labelsError = null,
+            )
+        }
         loadModel(id, force = true)
     }
 
     fun setThreshold(value: Float) {
-        _state.update { it.copy(threshold = value.coerceIn(0.05f, 0.95f)) }
+        _state.update { it.copy(threshold = value.coerceIn(0.05f, 0.95f), savedMessage = null) }
     }
 
     private fun modelFile(model: InstalledModel?): File? {
@@ -168,12 +212,20 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
             }
             if (token != loadSeq || !visible) return@launch
             result.onSuccess { info ->
-                _state.update { it.copy(engineLoading = false, engineInfo = info, engineError = null) }
+                _state.update {
+                    it.copy(
+                        engineLoading = false,
+                        engineInfo = info,
+                        engineError = null,
+                        hasCustomLabels = info.labelsFile == DetectionPostprocess.CUSTOM_LABELS_NAME,
+                    )
+                }
             }.onFailure { t ->
                 _state.update {
                     it.copy(
                         engineLoading = false,
                         engineInfo = null,
+                        hasCustomLabels = false,
                         engineError = "检测模型加载失败：${friendlyMessage(t)}",
                     )
                 }
@@ -194,6 +246,7 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
                         inputHeight = input.height,
                         inputNote = input.note,
                         result = null,
+                        savedMessage = null,
                         error = null,
                     )
                 }
@@ -250,7 +303,7 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
         }
         detectJob?.cancel()
         detectJob = viewModelScope.launch {
-            _state.update { it.copy(running = true, error = null, result = null) }
+            _state.update { it.copy(running = true, error = null, result = null, savedMessage = null) }
             if (!engine.isLoaded || engine.loadedModelPath != file.absolutePath) {
                 loadModel(model.id, force = false)
                 loadJob?.join()
@@ -271,6 +324,164 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
                 withContext(Dispatchers.IO) { runCatching { engine.unload() } }
             }
         }
+    }
+
+    /**
+     * 把当前预览图上「高于阈值」的检测框与标签烧录进原图副本，并保存到系统相册
+     * `Pictures/Fern/fern_detect_<毫秒时间戳>.png`（与超分页共用 [GallerySaver]）。
+     */
+    fun saveAnnotated() {
+        val s = _state.value
+        if (s.saving) return
+        val res = s.result
+        val source = s.inputBitmap
+        if (res == null || source == null) {
+            _state.update { it.copy(error = "还没有检测结果，请先开始检测再保存标注图") }
+            return
+        }
+        val objects = s.visibleObjects
+        if (objects.isEmpty()) {
+            _state.update { it.copy(error = "当前阈值下没有检测到目标，无法保存标注图（可调低阈值后再试）") }
+            return
+        }
+        _state.update { it.copy(saving = true, savedMessage = null, error = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val annotated = DetectionAnnotator.render(source, objects)
+                    try {
+                        GallerySaver.savePng(app, annotated, "fern_detect")
+                    } finally {
+                        if (annotated !== source) runCatching { annotated.recycle() }
+                    }
+                }
+            }
+            result.onSuccess { location ->
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        savedMessage = "已保存到相册：$location（含 ${objects.size} 个检测框）",
+                    )
+                }
+            }.onFailure { t ->
+                _state.update { it.copy(saving = false, error = "保存标注图失败：${friendlyMessage(t)}") }
+            }
+        }
+    }
+
+    /**
+     * 导入自定义 labels.txt（每行一个类别名，按行对应模型输出下标）：
+     * 校验后规范化为 UTF-8 文本写入模型所在目录的 `labels.txt`（优先于内置 COCO 映射），并强制重新加载模型。
+     */
+    fun importLabels(uri: Uri?) {
+        val s = _state.value
+        if (uri == null || s.running || s.labelsBusy || s.engineLoading) return
+        val model = s.models.firstOrNull { it.id == s.selectedModelId } ?: run {
+            _state.update { it.copy(labelsError = "请先选择一个检测模型") }
+            return
+        }
+        val modelFile = modelFile(model) ?: run {
+            _state.update { it.copy(labelsError = "缺少 .tflite 模型文件，无法写入标签") }
+            return
+        }
+        _state.update { it.copy(labelsBusy = true, labelsNote = null, labelsError = null, error = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { applyCustomLabels(uri, modelFile) } }
+            result.onSuccess { applied ->
+                _state.update {
+                    it.copy(
+                        labelsBusy = false,
+                        labelsNote = "已导入自定义标签「${applied.sourceName}」（${applied.count} 类），已按新标签重新加载模型",
+                        result = null,
+                        savedMessage = null,
+                    )
+                }
+                loadModel(model.id, force = true)
+            }.onFailure { t ->
+                _state.update {
+                    it.copy(labelsBusy = false, labelsError = "导入标签失败：${friendlyMessage(t)}")
+                }
+            }
+        }
+    }
+
+    /** 删除模型目录下的自定义 `labels.txt`，强制重新加载模型回到内置 COCO 90 类。 */
+    fun resetLabels() {
+        val s = _state.value
+        if (s.running || s.labelsBusy || s.engineLoading) return
+        val model = s.models.firstOrNull { it.id == s.selectedModelId } ?: return
+        val modelFile = modelFile(model) ?: return
+        _state.update { it.copy(labelsBusy = true, labelsNote = null, labelsError = null, error = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val target = File(modelFile.parentFile, DetectionPostprocess.CUSTOM_LABELS_NAME)
+                    val existed = target.exists()
+                    if (existed && !target.delete()) error("无法删除 ${target.absolutePath}")
+                    existed
+                }
+            }
+            result.onSuccess { existed ->
+                _state.update {
+                    it.copy(
+                        labelsBusy = false,
+                        labelsNote = if (existed) "已删除自定义 labels.txt，恢复默认标签" else "当前没有自定义标签，仍使用默认标签",
+                        result = null,
+                        savedMessage = null,
+                    )
+                }
+                loadModel(model.id, force = true)
+            }.onFailure { t ->
+                _state.update { it.copy(labelsBusy = false, labelsError = "恢复默认标签失败：${friendlyMessage(t)}") }
+            }
+        }
+    }
+
+    private fun applyCustomLabels(uri: Uri, modelFile: File): AppliedLabels {
+        val resolver = app.contentResolver
+        val input = resolver.openInputStream(uri) ?: error("无法读取所选文件")
+        val bytes = input.use { ins ->
+            val out = ByteArrayOutputStream()
+            val chunk = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val n = ins.read(chunk)
+                if (n < 0) break
+                total += n
+                if (total > MAX_LABELS_BYTES) error("文件过大（上限 ${MAX_LABELS_BYTES / 1024} KB，labels.txt 每行一个类别名）")
+                out.write(chunk, 0, n)
+            }
+            out.toByteArray()
+        }
+        val labels = DetectionPostprocess.parseCustomLabels(String(bytes, Charsets.UTF_8))
+        val dir = modelFile.parentFile ?: error("模型所在目录不存在")
+        if (!dir.exists() && !dir.mkdirs()) error("无法创建模型目录 ${dir.absolutePath}")
+        val target = File(dir, DetectionPostprocess.CUSTOM_LABELS_NAME)
+        val tmp = File(dir, DetectionPostprocess.CUSTOM_LABELS_NAME + ".tmp")
+        tmp.writeText(labels.joinToString("\n"), Charsets.UTF_8)
+        if (target.exists() && !target.delete()) {
+            tmp.delete()
+            error("无法覆盖已有 labels.txt")
+        }
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+        return AppliedLabels(displayName(uri), labels.size)
+    }
+
+    private fun displayName(uri: Uri): String {
+        val name = runCatching {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        return name?.takeIf { it.isNotBlank() } ?: DetectionPostprocess.CUSTOM_LABELS_NAME
     }
 
     private fun friendlyMessage(t: Throwable): String {
@@ -299,8 +510,14 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
         val note: String,
     )
 
+    private data class AppliedLabels(
+        val sourceName: String,
+        val count: Int,
+    )
+
     companion object {
         const val DEFAULT_THRESHOLD = 0.35f
         private const val MAX_DECODE_SIDE = 1024
+        private const val MAX_LABELS_BYTES = 256 * 1024
     }
 }
