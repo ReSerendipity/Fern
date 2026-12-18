@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,9 +33,28 @@ import com.reserendipity.fern.core.model.ModelTask
 fun Long.readableSize(): String = ModelProbe.formatBytes(this)
 
 @Composable
-fun ScreenHeader(title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+fun ScreenHeader(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = if (onBack != null) 4.dp else 20.dp,
+                end = 20.dp,
+                top = 14.dp,
+                bottom = 14.dp,
+            ),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    FernIcon(R.drawable.ic_arrow_back, size = 24.dp, tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
             FernIcon(R.drawable.ic_leaf, size = 26.dp, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
             Text(

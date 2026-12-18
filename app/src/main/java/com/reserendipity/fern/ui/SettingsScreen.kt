@@ -42,7 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun DeviceScreen() {
+fun SettingsScreen() {
     val context = LocalContext.current
     val container = remember { (context.applicationContext as FernApp).container }
     var cap by remember { mutableStateOf(container.deviceCapability) }
@@ -58,8 +58,8 @@ fun DeviceScreen() {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader(
-            title = "设备",
-            subtitle = "本机硬件能力与端侧推理建议 · 数据来自 Build、ActivityManager、StatFs 与 /proc/cpuinfo",
+            title = "设置",
+            subtitle = "设备硬件能力、推理引擎与应用信息 · 数据来自 Build、ActivityManager、StatFs 与 /proc/cpuinfo",
         )
 
         Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
@@ -146,8 +146,15 @@ fun DeviceScreen() {
         DeviceCard(title = "推理引擎", icon = R.drawable.ic_build) {
             InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
-            InfoRow("应用版本", "Fern ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
+        }
+
+        // ---------------- 关于 ----------------
+        DeviceCard(title = "关于", icon = R.drawable.ic_info) {
+            InfoRow("应用", "Fern ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 端侧 AI 工具箱")
+            InfoRow("开源许可", "Apache License 2.0 · 第三方组件声明见仓库 THIRD_PARTY_NOTICES.md")
+            InfoRow("项目主页", "github.com/ReSerendipity/Fern")
+            InfoRow("数据与隐私", "模型下载、对话与语音全部在本机完成，不上传任何数据")
         }
 
         Spacer(Modifier.height(24.dp))

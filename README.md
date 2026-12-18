@@ -3,7 +3,7 @@
 Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行」做完整的安卓应用：
 模型文件全部保存在手机本地，对话与语音推理离线完成，数据不离开设备。
 
-- 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，5 个底部 Tab（首页 / 模型库 / 对话 / 语音 / 设备）；界面图标全部为 `res/drawable` 下的 VectorDrawable（SVG 路径），不使用 emoji
+- 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，3 个底部 Tab（首页 / 模型库 / 设置），对话与语音是二级页面（从首页快捷卡片或模型库进入，顶部返回箭头回到原 Tab）；界面图标全部为 `res/drawable` 下的 VectorDrawable（SVG 路径），不使用 emoji
 - 包名：`com.reserendipity.fern` · 版本 `0.1.0` · `minSdk 28` · `targetSdk 36` · 仅打包 `arm64-v8a`
 - 推理引擎（自编译 JNI，源码静态编入）：
   - **GGUF → llama.cpp**：`libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
@@ -85,8 +85,8 @@ Fern/
 
 1. **导入/下载 → 识别**：`ModelProbe.probe(file)` → `ProbeResult(format, confidence, detector, metadata, summary, warnings)` → `ModelStore` 写入 `filesDir/models/installed.json`（目录模型在 `filesDir/models/<id>/`，导入模型在 `filesDir/models/imports/`）。
 2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` → `LlamaEngine.load(path, threads, nCtx=4096, nBatch=512)` → `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。
-3. **语音**：进入语音 Tab → `SpeechEngine.loadAsr / loadTts`（离开 Tab 自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
-4. **设备**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算。
+3. **语音**：从首页「语音工具」卡片进入 → `SpeechEngine.loadAsr / loadTts`（离开页面自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
+4. **设置**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算，并展示推理引擎与开源许可信息。
 
 ## 构建
 
@@ -140,8 +140,8 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 1. `adb install -r app\build\outputs\apk\debug\app-debug.apk`
 2. **导入 → 识别 → 加载 → 对话**：模型库 →「📂 选择文件并识别」→ 选一个 `.gguf` → 识别卡片显示 `GGUF · A 级置信度 · 量化类型 Q4_K_M · ctx …` →「💬 开始对话」→ 等待加载 → 提问 → 流式回复与 tok/s 统计。
 3. **内置下载 → 对话**：模型库选 Qwen3-0.6B（默认 ModelScope，可切 HF 镜像）→ 下载（可暂停/继续）→ 已安装 →「💬 对话」。
-4. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 语音 Tab 等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
-5. **设备**：查看 SoC / 指令集 / 内存 / 推荐线程数。
+4. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 首页点「语音工具」等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
+5. **设置**：查看 SoC / 指令集 / 内存 / 推荐线程数 / 开源许可。
 
 > realme RMX5010（ColorOS）上 `adb install -r` 会被系统安装向导拦截，改用 `adb push app-debug.apk /data/local/tmp/fern.apk` + `adb shell pm install -r /data/local/tmp/fern.apk` 可直接安装；`pm grant` 授予 `RECORD_AUDIO` 会被 ColorOS 拒绝，需在录音时点系统弹窗「使用时允许」。
 
@@ -149,7 +149,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 
 | 项目 | 实测结果 |
 | --- | --- |
-| 首页 / 设备页 | 显示 RMX5010 · SM8750 · Android 16 · 8 核 4.32 GHz · dotprod / i8mm / bf16 ✓ · llama.cpp `1.2.0-dev` 加载成功 |
+| 首页 / 设置页 | 显示 RMX5010 · SM8750 · Android 16 · 8 核 4.32 GHz · dotprod / i8mm / bf16 ✓ · llama.cpp `1.2.0-dev` 加载成功 |
 | 本地导入 → 识别 | `adb push` 的 Qwen3-0.6B GGUF（396,705,472 B）经系统文件选择器导入 → 识别为 `GGUF v3 · qwen3 · ctx 40960`（A 级，张量 310、KV 32、嵌入 1024、28 层、Tokenizer gpt2）→ 登记 |
 | 对话（GGUF / llama.cpp） | 加载 225–763 ms（4 线程，ctx 4096）；`What is 7 plus 8? One sentence.` → 回复「7加8等于15。」，生成 11 tokens · **44.9 tok/s** · 预填充 0.58 s（78 tokens）；思考标签不出现在气泡中 |
 | 内置下载 · ModelScope | Qwen3-0.6B Q4_K_M（378.3 MB）约 22 秒下完（约 11–17 MB/s，带暂停/进度），完成后卡片显示「已安装到本机」并可直接对话 |

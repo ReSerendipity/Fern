@@ -63,7 +63,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
-fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
+fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val state by vm.state.collectAsState()
@@ -124,6 +124,7 @@ fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
         ScreenHeader(
             title = "语音",
             subtitle = "离线语音识别 SenseVoice + 离线语音合成 VITS · ONNX 模型，由 sherpa-onnx 在本机运行",
+            onBack = onBack,
         )
 
         state.engineError?.let { err ->
