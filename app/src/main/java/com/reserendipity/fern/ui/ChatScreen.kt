@@ -58,7 +58,7 @@ import java.util.Locale
 
 /**
  * 对话页（二级页面，从首页快捷卡片或模型库进入，顶部返回箭头回到之前的 Tab）。
- * 可在标题处切换其他已安装的对话模型（GGUF / LiteRT-LM）。
+ * 可在标题处切换其他已安装的对话模型（GGUF / LiteRT-LM / MNN）。
  */
 @Composable
 fun ChatScreen(
@@ -136,7 +136,11 @@ fun ChatScreen(
                     val sub = when (state.loadStatus) {
                         LoadStatus.READY -> {
                             val info = state.modelInfo
-                            val fmtLabel = if (state.formatId == ModelFormat.LITERT_LM.id) "LiteRT-LM" else "GGUF"
+                            val fmtLabel = when (state.formatId) {
+                                ModelFormat.LITERT_LM.id -> "LiteRT-LM"
+                                ModelFormat.MNN.id -> "MNN"
+                                else -> "GGUF"
+                            }
                             val extra = when {
                                 info == null -> ""
                                 info.nVocab > 0 -> " · ctx ${info.nCtx} · 词表 ${info.nVocab}"

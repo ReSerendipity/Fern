@@ -8,6 +8,7 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - GGUF     → llama.cpp（libfern_llama.so）
  *  - ONNX     → sherpa-onnx（libsherpa-onnx-jni.so，语音 ASR/TTS）
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
+ *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  * 其余格式以 available=false 的占位适配器存在，格式识别与路由已打通，接入引擎时只需替换实现。
  */
 interface EngineAdapter {
@@ -50,7 +51,12 @@ object EngineRegistry {
         override val note = "对话 LLM：加载 .litertlm → 流式生成（CPU 后端）"
     }
     val litert = placeholder("LiteRT 适配器", ModelFormat.TFLITE, "已预留：识别 .tflite/.task，等待接入 LiteRT 解释器")
-    val mnn = placeholder("MNN 适配器", ModelFormat.MNN, "已预留：识别 .mnn，等待接入 MNN JNI")
+    val mnn = object : EngineAdapter {
+        override val displayName = "MNN（libllm 3.6.2 JNI）"
+        override val supportedFormats = setOf(ModelFormat.MNN)
+        override val available = true
+        override val note = "对话 LLM：加载 MNN 目录模型（config.json + llm.mnn + 权重 + tokenizer）→ 流式生成（CPU）"
+    }
     val ncnn = placeholder("ncnn 适配器", ModelFormat.NCNN, "已预留：识别 .param + .bin，等待接入 ncnn JNI")
     val executorch = placeholder("ExecuTorch 适配器", ModelFormat.EXECUTORCH, "已预留：识别 .pte，等待接入 ExecuTorch 运行时")
 

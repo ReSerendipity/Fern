@@ -71,7 +71,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM 对话 · ONNX 语音识别与合成 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音识别与合成 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -125,7 +125,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、ONNX 等模型文件。",
+                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX 等模型文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -9,19 +9,20 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
   - **GGUF → llama.cpp**：自编译 JNI `libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
   - **ONNX → sherpa-onnx**：自编译 JNI `libsherpa-onnx-jni.so`（`scripts/build-sherpa-android.ps1` 构建，静态链接 ONNX Runtime 1.28.2）
   - **LiteRT-LM → litertlm-android**：Google 官方 SDK `com.google.ai.edge.litertlm:litertlm-android:0.19.1`（Apache-2.0，随 Maven 构件打包 `liblitertlm_jni.so`）
+  - **MNN → MNN 3.6.2 libllm**：官方 Android prebuilt `libllm.so` / `libMNN*.so`（Apache-2.0，置于 `app/src/main/jniLibs/arm64-v8a/`）+ 自写 JNI `libfern_mnn_jni.so`（`app/src/main/cpp/mnn_jni.cpp`，头文件在 `third_party/mnn/include/`）
 
 ## 当前能力
 
 | 模块 | 说明 |
 | --- | --- |
 | 8 种格式识别 | `ModelProbe` 对任意文件判定 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch / safetensors，并给出置信度、判定依据、元数据与处理建议 |
-| 内置模型下载 | 6 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
+| 内置模型下载 | 7 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
 | 本地导入 | 系统文件选择器（SAF）任意文件 → 拷贝到 `models/imports/` → 探测格式 → 登记到已安装索引 |
-| 对话 | GGUF 模型加载进 llama.cpp，LiteRT-LM 模型加载进 litertlm-android（两者都可在对话页标题处切换，同一模型不重复加载）；流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s。GGUF 路径中 Qwen3 自动在系统提示词追加 `/no_think`，并把 `<think>…</think>` 思考段从正文剥离（思考中显示“思考中…”与尾部预览）；LiteRT-LM 路径关闭 thinking、系统提示词与多轮历史由 SDK 的 `Conversation` 维护 |
+| 对话 | GGUF 模型加载进 llama.cpp，LiteRT-LM 模型加载进 litertlm-android，MNN 目录模型加载进 MNN 3.6.2 libllm（三者都可在对话页标题处切换，同一模型不重复加载）；流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s。GGUF 路径中 Qwen3 自动在系统提示词追加 `/no_think`，并把 `<think>…</think>` 思考段从正文剥离（思考中显示“思考中…”与尾部预览）；LiteRT-LM 路径关闭 thinking、系统提示词与多轮历史由 SDK 的 `Conversation` 维护；MNN 路径每轮把 system + 最近 ≤12 条历史交给模型自带 Jinja chat template 渲染（模板上下文 `enable_thinking=false` 关闭思考段），固定 `reuse_kv=false` 做无状态全量预填充 |
 | 语音识别（ASR） | SenseVoice-Small int8：`AudioRecord` 16 kHz 单声道录音（最长 60 秒）→ 离线转写 → 语种/情绪/事件/耗时 |
 | 语音合成（TTS） | VITS-zh-ll：文本 → 多说话人 / 语速可调 → 生成 WAV → 应用内播放 |
 | 设备信息 | SoC、Android、ABI、CPU 核心/最高频、dotprod/i8mm/bf16 指令集、内存、存储、推荐线程数与模型预算 |
-| 预留适配器 | `EngineRegistry` 为 LiteRT / MNN / ncnn / ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
+| 预留适配器 | `EngineRegistry` 为 LiteRT / ncnn / ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
 
 ### 8 种端侧格式
 
@@ -32,7 +33,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | LiteRT-LM | ZIP 容器且条目/内容含 `litertlm_manifest`（或 `.litertlm` 扩展名） | ✅ 可对话（litertlm-android 0.19.1） |
 | TFLite / LiteRT | 偏移 4 字节处 FlatBuffer 标识 `TFL3` | 已识别 · 适配器预留 |
 | ncnn | `.param` 首行文本魔数 `7767517`；`.bin` 校验同名 `.param` | 已识别 · 适配器预留 |
-| MNN | `.mnn` 扩展名（无公开 magic，置信度标注 C 级） | 已识别 · 适配器预留 |
+| MNN | `.mnn` 扩展名（无公开 magic，置信度标注 C 级）；对话模型为目录形式（config.json + llm.mnn + llm.mnn.weight + tokenizer.mtok） | ✅ 可对话（MNN 3.6.2 libllm，目录模型） |
 | ExecuTorch | `.pte` 扩展名（置信度 C 级） | 已识别 · 适配器预留 |
 | safetensors | 前 8 字节小端 u64 header 长度 + JSON header 校验（`dtype` / `data_offsets`） | 仅识别 · 提示转换为 GGUF/ONNX |
 
@@ -44,6 +45,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | Qwen3-1.7B Q4_K_M | 对话 | GGUF | 1.03 GB | ModelScope、HF 镜像 | `unsloth/Qwen3-1.7B-GGUF` |
 | Qwen2.5-1.5B-Instruct Q4_K_M | 对话 | GGUF | 1.04 GB | ModelScope、HF 镜像 | `Qwen/Qwen2.5-1.5B-Instruct-GGUF` |
 | Qwen3-0.6B · LiteRT-LM（动态 int4） | 对话 | LiteRT-LM | 327.6 MB（343,490,560 B） | 仅 HF 镜像 | `litert-community/Qwen3-0.6B` |
+| Qwen3-0.6B · MNN（HQQ 4-bit） | 对话 | MNN | 399.5 MB（418,905,990 B：`config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight`、`tokenizer.mtok`） | 仅 ModelScope | `MNN/Qwen3-0.6B-MNN` |
 | SenseVoice-Small int8 | ASR | ONNX | 228.3 MB（`model.int8.onnx` + `tokens.txt`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
 | VITS-zh-ll 中文 TTS | TTS | ONNX | 116.1 MB（`model.onnx`、`tokens.txt`、`lexicon.txt`、4 个 `.fst`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-vits-zh-ll` |
 
@@ -54,7 +56,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 
 > 2026-12-18 实测：两条通道均支持 `Range`（返回 206 与 `Content-Range` 总长度，与目录中登记的文件大小一致），
 > 可断点续传；ModelScope CDN 要求带 `User-Agent`（不带会 403），下载器已统一附带 `User-Agent: Fern-Android/0.1`。
-> 语音模型与 LiteRT-LM 官方容器在 ModelScope 上没有同名仓库，因此只能走 HF 镜像。
+> 语音模型与 LiteRT-LM 官方容器在 ModelScope 上没有同名仓库，因此只能走 HF 镜像；MNN 官方目录模型（`MNN/Qwen3-0.6B-MNN`）目前登记的是 ModelScope 源（2026-12-18 实测 5 个文件均可下载、字节数一致）。
 
 ## 工程结构
 
@@ -65,22 +67,23 @@ Fern/
 │   └── src/
 │       ├── main/
 │       │   ├── AndroidManifest.xml # INTERNET + RECORD_AUDIO；FernApp / MainActivity
-│       │   ├── cpp/                # CMakeLists.txt（静态编入 llama.cpp）+ llama_jni.cpp
-│       │   ├── jniLibs/arm64-v8a/  # libsherpa-onnx-jni.so（预编译产物，已 strip，约 25 MB）
+│       │   ├── cpp/                # CMakeLists.txt（静态编入 llama.cpp + 动态链接 MNN prebuilt）+ llama_jni.cpp + mnn_jni.cpp
+│       │   ├── jniLibs/arm64-v8a/  # libsherpa-onnx-jni.so（约 25 MB）+ MNN 3.6.2 prebuilt：libllm.so、libMNN.so、libMNN_Express.so、libMNN_CL.so、libMNN_Vulkan.so、libMNNAudio.so、libMNNOpenCV.so（约 8.2 MB）
 │       │   ├── java/
 │       │   │   ├── com/k2fsa/sherpa/onnx/        # sherpa-onnx 官方 Kotlin API（Apache-2.0，30 个文件，取自 sherpa-onnx 仓库）
 │       │   │   └── com/reserendipity/fern/
 │       │   │       ├── FernApp.kt / AppContainer.kt / MainActivity.kt
 │       │   │       ├── core/model/     # ModelFormat · GgufParser · ModelProbe · ModelCatalog
 │       │   │       ├── core/data/      # InstalledModel · ModelStore · DownloadManager
-│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · litertlm/LitertLmEngine · speech/SpeechEngine
+│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · litertlm/LitertLmEngine · mnn/MnnEngine · speech/SpeechEngine
 │       │   │       ├── core/device/    # AudioRecorder · DeviceCapability(Detector)
 │       │   │       ├── engine/llama/   # LlamaNative（JNI 声明）
+│       │   │       ├── engine/mnn/     # MnnNative（JNI 声明）
 │       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Device 屏、ViewModel 与 FernIcon 矢量图标入口
 │       │   └── res/                # 图标（自适应启动图标 + drawable/ic_*.xml 矢量图标）、主题、字符串
 │       └── test/                   # ModelProbeTest（15 项）· ModelCatalogTest（5 项）
 ├── scripts/build-sherpa-android.ps1  # 可复现构建 libsherpa-onnx-jni.so
-└── third_party/                    # llama.cpp（depth 1）· sherpa-onnx（depth 1）· sherpa 构建目录（均不入库）
+└── third_party/                    # llama.cpp · sherpa-onnx（不入库，按需克隆）；mnn/include（MNN 3.6.2 公共头文件，已入库）
 ```
 
 ### 数据流
@@ -89,6 +92,7 @@ Fern/
 2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` 按格式分流——
    - GGUF：`LlamaEngine.load(path, threads, nCtx=4096, nBatch=512)` → `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。
    - LiteRT-LM：`LitertLmEngine.load(path, threads, systemPrompt, maxNumTokens=2048)`（`Backend.CPU` + `EngineConfig` + `ConversationConfig`）→ `generate(prompt, maxTokens, onToken)` 调 `Conversation.sendMessageAsync`，回调线程按增量文本块推送；历史与系统提示词由 `Conversation` 内部维护。`cancel()` 调 `cancelProcess()`，SDK 会把该会话置为 cancelled 且不可再发消息，因此取消后（以及「清空」时）由 `resetConversation(turns)` 重建会话，并把已完成轮次 + 半截回复作为 `initialMessages` 补回历史。
+   - MNN：`MnnEngine.load(configJsonPath, threads, maxTokens=1024)` 校验同目录必需文件后用 `MnnNative.create(config.json, overrideJson)` 加载（覆盖项：`thread_num`、`backend_type=cpu`、`max_new_tokens`、`reuse_kv=false`、`prompt_cache=false`、`jinja.context.enable_thinking=false`）；`generate(history, maxTokens, onToken)` 把 system + 历史作为 `ChatMessages` 传给 `Llm::response(messages, ostream, end_with, max_new_tokens)`，自定义 `std::streambuf` 剥离结束标记并按完整 UTF-8 字符回调 `TokenSink`；`cancel()` 从其他线程把 `LlmContext::status` 置为 `USER_CANCEL`，MNN 解码循环在当前 token 后退出，原生侧随后 `reset()` 并把状态恢复为 `RUNNING`，所以取消后可直接继续追问；`reset()` 供「清空」使用。
 3. **语音**：从首页「语音工具」卡片进入 → `SpeechEngine.loadAsr / loadTts`（离开页面自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
 4. **设置**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算，并展示推理引擎与开源许可信息。
 
@@ -107,12 +111,12 @@ $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 约 115 MB，含 `libsherpa-onnx-jni.so` 25.2 MB、`liblitertlm_jni.so` 21.6 MB、`libfern_llama.so` 6.0 MB、`libc++_shared.so` 1.2 MB）。
+产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 115.22 MB / 120,816,858 B，含 `libsherpa-onnx-jni.so` 25.2 MB、`liblitertlm_jni.so` 21.6 MB、MNN 3.6.2 prebuilt 7 个 `.so` 合计约 8.2 MB、`libfern_llama.so` 6.0 MB、`libfern_mnn_jni.so` 0.05 MB、`libc++_shared.so` 1.2 MB）。
 `litertlm-android` 选用 0.19.1 而非更新的 0.20/0.21：后者的 class 文件是 Java 25（major 69），AGP 8.10.1 的 D8 无法脱糖；0.19.1 为 Java 21，可直接打包。其元数据由 Kotlin 2.4 编译，故 `app/build.gradle.kts` 加了 `-Xskip-metadata-version-check` 并把传递依赖 `kotlin-reflect` 对齐到项目版本 2.2.21。
 
-### 第三方源码（不入库，按需克隆）
+### 第三方源码与 MNN 预编译库
 
-`third_party/` 已写入 `.gitignore`，克隆仓库后重建 native 库前需按下表把源码放到对应目录（版本为 v0.1.0 验证时的 commit）：
+`third_party/llama.cpp`、`third_party/sherpa-onnx` 已写入 `.gitignore`，克隆仓库后重建 native 库前需按下表把源码放到对应目录（版本为验证时的 commit）：
 
 | 目录 | 仓库 | commit |
 | --- | --- | --- |
@@ -123,6 +127,8 @@ $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
 git clone --depth 1 https://github.com/ggml-org/llama.cpp third_party/llama.cpp
 git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx third_party/sherpa-onnx
 ```
+
+MNN 不克隆源码：公共头文件（`third_party/mnn/include/`，取自 tag `3.6.2` 的 `include/MNN/**` 与 `transformers/llm/engine/include/llm/**`）与官方 Android prebuilt（`app/src/main/jniLibs/arm64-v8a/libllm.so`、`libMNN*.so`，来自 GitHub release `mnn_3.6.2_android_armv7_armv8_cpu_opencl_vulkan.zip` 的 `arm64-v8a/`）均已随仓库提交，克隆后可直接构建 APK。`libc++_shared.so` 使用 NDK 自带版本（未用 MNN zip 里的同名文件）。
 
 ### 重新构建 sherpa-onnx JNI
 
@@ -146,6 +152,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 2. **导入 → 识别 → 加载 → 对话**：模型库 →「📂 选择文件并识别」→ 选一个 `.gguf` → 识别卡片显示 `GGUF · A 级置信度 · 量化类型 Q4_K_M · ctx …` →「💬 开始对话」→ 等待加载 → 提问 → 流式回复与 tok/s 统计。
 3. **内置下载 → 对话**：模型库选 Qwen3-0.6B（默认 ModelScope，可切 HF 镜像）→ 下载（可暂停/继续）→ 已安装 →「对话」。
 4. **LiteRT-LM → 对话**：模型库选「Qwen3-0.6B · LiteRT-LM」（HF 镜像，327.6 MB）→ 下载 → 已安装卡片点「对话」→ 标题下显示 `LiteRT-LM · 4 线程 · max tokens 2048` → 提问 → 流式回复，多轮追问、清空、停止生成、在标题处与 GGUF 模型互切均可用。
+4b. **MNN → 对话**：模型库选「Qwen3-0.6B · MNN」（ModelScope，399.5 MB 目录模型）→ 下载（5 个文件）→ 已安装卡片点「对话」→ 标题下显示 `MNN · 4 线程 · max tokens 1024` → 提问 → 流式回复（约 90 tok/s），多轮追问、清空、停止生成后再追问、卸载/重新加载、与 GGUF / LiteRT-LM 互切均可用。
 5. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 首页点「语音工具」等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
 6. **设置**：查看 SoC / 指令集 / 内存 / 推荐线程数 / 开源许可。
 
@@ -165,7 +172,10 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 | 内置下载 · LiteRT-LM（HF 镜像） | 「Qwen3-0.6B · LiteRT-LM」（327.6 MB）约 55 秒下完（约 6 MB/s），落盘 343,490,560 B 与远端一致；卡片带 `LITERTLM` 标签与「对话」按钮 |
 | 对话（LiteRT-LM / litertlm-android 0.19.1） | 加载成功，标题下显示 `LiteRT-LM · 4 线程 · max tokens 2048`；`Tell me a fun fact about the ocean.` → 中文回复，生成 39 tokens · **29.1 tok/s** · 预填充 0.89 s（77 tokens）；多轮追问（先告知名字再问「What is my name?」→「您的名字是Doro。」）上下文保持；「清空」后重新开始正常 |
 | 停止生成 / 取消后恢复（LiteRT-LM） | 生成中点「停止」→ 保留已输出半截回复并收尾；SDK 会话被取消后不可复用，应用自动重建会话并把已完成轮次 + 半截回复作为初始历史，随后追问仍能答出「Doro」（输入 162 tokens） |
-| 模型互切（同会话） | 对话页标题下拉：LiteRT-LM → GGUF Qwen3-0.6B 加载成功并正常回复（17 tokens · 46.4 tok/s）；再切回 LiteRT-LM 正常回复「2 + 2 = 4.」（8 tokens · 33.5 tok/s），两引擎先后卸载/加载无冲突 |
+| 内置下载 · MNN（ModelScope） | 「Qwen3-0.6B · MNN」（399.5 MB，5 个文件）约 45 秒下完（峰值约 10.8 MB/s），落盘 `llm.mnn.weight` 413,503,970 B、`tokenizer.mtok` 4,111,426 B 等均与远端一致；卡片带 `MNN` 标签与「对话」按钮 |
+| 对话（MNN / libllm 3.6.2） | 加载 466 ms，标题下显示 `MNN · 4 线程 · max tokens 1024`；`Tell me a fun fact about the ocean.` → 英文回复（无 `<think>` 段），生成 83 tokens · **90.6 tok/s** · 预填充 0.22 s（76 tokens）；多轮「My name is Doro.」→「What is my name?」→「我的名字是 Doro。」（输入 213 tokens）；清空后恢复欢迎语正常 |
+| 停止生成 / 取消后恢复（MNN） | 长文生成中 1.8 秒点「停止」→ 保留半截回复（32 tokens，`status=3 cancelled=1`）；随后追问「What is 2 + 2?」→ 正常回答「2加2等于4。」（7 tokens · 89.7 tok/s，输入 534 tokens），无需重建会话 |
+| 模型互切（同会话） | 对话页标题下拉：LiteRT-LM → GGUF Qwen3-0.6B 加载成功并正常回复（17 tokens · 46.4 tok/s）；再切回 LiteRT-LM 正常回复「2 + 2 = 4.」（8 tokens · 33.5 tok/s）；MNN ↔ LiteRT-LM 往复切换并继续对话均正常，卸载 / 重新加载 MNN 正常，各引擎先后卸载/加载无冲突 |
 | 删除模型 | 已安装卡片「删除」→ 确认弹窗 → 目录与索引记录同步移除 |
 
 ## 已知限制与后续
@@ -175,15 +185,16 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见下节），20 项单元测试通过。
 - `app/src/main/cpp/CMakeLists.txt` 为 Debug 构建强制追加 `-O3 -DNDEBUG`：CMake 默认 Debug 下 ggml 无优化（实测仅 1.4 tok/s），加后在真机达到 45 tok/s。若要进一步提速可开 `GGML_CPU_ALL_VARIANTS`（dotprod/i8mm 多版本动态 CPU 后端），当前 45 tok/s 已够用。
 - ONNX 引擎目前只接语音（SenseVoice / VITS）；其它 ONNX 模型会识别并保存，不会加载。
-- LiteRT / MNN / ncnn / ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。
+- LiteRT / ncnn / ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。MNN 单文件导入仍只识别保存，只有内置下载的目录模型（`config.json` + `llm.mnn` + `llm.mnn.weight` + `tokenizer.mtok` + `llm_config.json`）可在对话页运行。
+- MNN 目前只接 CPU 后端（`backend_type=cpu`，线程数取设备推荐值）；固定 `reuse_kv=false` + `prompt_cache=false`，每轮都用最近 ≤12 条历史做全量重预填充（取消 / 清空绝对干净，代价是长对话预填充变慢：480 tokens 约 1.5 s）；为兼容 Qwen3 混合思考模型，模板上下文固定 `enable_thinking=false`（不展示思考段）；停止生成在 prefill 阶段无法打断，只在 decode 的 token 粒度生效。统计（输入 / 生成 tokens、预填充 / 解码耗时）取自 `LlmContext`（`prompt_len`、`output_tokens.size()`、`prefill_us`、`decode_us`）。
 - LiteRT-LM 目前只接了 CPU 后端（`Backend.CPU`，线程数取设备推荐值）；SDK 0.19.1 虽带 GPU 后端但未启用。其生成的统计为近似值：首字延迟记为「预填充」，生成 token 数取流式增量文本块数，输入 token 数 = 会话 `tokenCount` 增量 − 生成块数。多轮历史由 SDK 内部保存，取消/清空重建会话时只回填最近 ≤12 条已完成消息。0.6B 动态 int4 模型质量有限（如会原样复述用户句子），属模型本身能力。
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）。
-- 内置目录中只有 GGUF / LiteRT-LM 对话模型与 ONNX 语音模型；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
+- 内置目录中对话模型有 GGUF / LiteRT-LM / MNN，语音模型为 ONNX；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
 
 ## 许可证
 
 - 本项目源代码以 **Apache License 2.0** 发布，见 `LICENSE`。
-- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、litertlm-android / LiteRT、AndroidX / Compose、OkHttp、Gson 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
+- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、litertlm-android / LiteRT、MNN 3.6.2 prebuilt、AndroidX / Compose、OkHttp、Gson 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
 - 界面图标的路径形状参考 Google Material Icons（Apache-2.0），以 VectorDrawable 形式内嵌于 `app/src/main/res/drawable/ic_*.xml`。
-- 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。
+- 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 / Qwen3-0.6B-MNN（`MNN/Qwen3-0.6B-MNN` 仓库 LICENSE）为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。

@@ -10,10 +10,11 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(6, ModelCatalog.models.size)
-        assertEquals(6, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(7, ModelCatalog.models.size)
+        assertEquals(7, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
     }
@@ -35,6 +36,12 @@ class ModelCatalogTest {
         ModelCatalog.models.filter { it.format == ModelFormat.LITERT_LM }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
             assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
+        }
+        // MNN 目录模型在 ModelScope 的 MNN/Qwen3-0.6B-MNN：默认源为 ModelScope，入口为 config.json
+        ModelCatalog.models.filter { it.format == ModelFormat.MNN }.forEach {
+            assertEquals(setOf(DownloadSource.MODELSCOPE), it.sources.keys)
+            assertEquals(DownloadSource.MODELSCOPE, it.defaultSource)
+            assertEquals("config.json", it.entryFile)
         }
     }
 
