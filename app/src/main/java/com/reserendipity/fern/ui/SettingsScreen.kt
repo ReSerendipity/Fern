@@ -38,6 +38,7 @@ import com.reserendipity.fern.R
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
 import com.reserendipity.fern.engine.llama.LlamaNative
 import com.reserendipity.fern.engine.mnn.MnnNative
+import com.reserendipity.fern.engine.ncnn.NcnnNative
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,6 +50,7 @@ fun SettingsScreen() {
     var cap by remember { mutableStateOf(container.deviceCapability) }
     var llamaVersion by remember { mutableStateOf<String?>(null) }
     var mnnVersion by remember { mutableStateOf<String?>(null) }
+    var ncnnVersion by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         llamaVersion = withContext(Dispatchers.IO) {
@@ -56,6 +58,9 @@ fun SettingsScreen() {
         }
         mnnVersion = withContext(Dispatchers.IO) {
             runCatching { MnnNative.backendVersion() }.getOrDefault("不可用")
+        }
+        ncnnVersion = withContext(Dispatchers.IO) {
+            runCatching { "ncnn " + NcnnNative.nativeVersion() }.getOrDefault("不可用")
         }
     }
 
@@ -153,6 +158,7 @@ fun SettingsScreen() {
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
             InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · CPU 后端")
             InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · CPU 后端")
+            InfoRow("ncnn", "libfern_ncnn_jni.so · 静态链接 ${ncnnVersion ?: "检测中…"} + glslang · Vulkan/CPU 图像超分")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
         }
 

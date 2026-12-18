@@ -253,6 +253,9 @@ class ModelProbeTest {
         assertEquals("4", meta["blob 数(blob_count)"])
         assertTrue(meta["配对权重 .bin"]!!.contains("未找到"))
         assertTrue(r.warnings.any { it.contains(".bin") })
+        // ncnn 已接入运行时：probe 标记为可运行，并提示需要 .param + 同名 .bin 同目录
+        assertTrue(r.canRunNow)
+        assertTrue(r.warnings.any { it.contains("运行时已接入") })
     }
 
     @Test
@@ -263,6 +266,20 @@ class ModelProbeTest {
         val r = ModelProbe.probe(File(param.parentFile, "mn.bin"))
         assertEquals(ModelFormat.NCNN, r.format)
         assertTrue(r.confidence.startsWith("B"))
+        assertTrue(r.canRunNow)
+    }
+
+    @Test
+    fun ncnn_bin_without_sibling_param_is_still_an_ncnn_candidate() {
+        // 本地导入时 .bin 先落在独立临时目录，看不到同名 .param；仍需判为 ncnn 候选，
+        // 由 ModelStore.registerImport 在落盘后与已导入的 .param 配对。
+        val lone = tmp.newFile("lonely.bin")
+        lone.writeBytes(ByteArray(64) { 7 })
+        val r = ModelProbe.probe(lone)
+        assertEquals(ModelFormat.NCNN, r.format)
+        assertTrue(r.confidence.startsWith("C"))
+        assertTrue(r.summary.contains("候选"))
+        assertTrue(r.warnings.any { it.contains(".param") })
     }
 
     // ------------------------------------------------------------ MNN / ExecuTorch（扩展名）
@@ -301,6 +318,7 @@ class ModelProbeTest {
         assertTrue(ModelFormat.ONNX.runnableInApp)
         assertTrue(ModelFormat.LITERT_LM.runnableInApp)
         assertTrue(ModelFormat.MNN.runnableInApp)
-        assertEquals(4, ModelFormat.allEight.count { !it.runnableInApp })
+        assertTrue(ModelFormat.NCNN.runnableInApp)
+        assertEquals(3, ModelFormat.allEight.count { !it.runnableInApp })
     }
 }

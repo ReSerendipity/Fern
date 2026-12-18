@@ -55,3 +55,31 @@ target_link_libraries(fern_mnn_jni PRIVATE
     log
 )
 target_link_options(fern_mnn_jni PRIVATE "-Wl,-rpath-link,${FERN_JNI_LIBS_DIR}")
+
+# ---------------------------------------------------------------------------
+# Fern 的 ncnn 图像超分 JNI 桥接层（静态链接 ncnn 20261020 官方 Android Vulkan prebuilt）
+# 头文件与静态库：third_party/ncnn/include、third_party/ncnn/lib/<abi>
+# ncnn 依赖 glslang 在内嵌运行时编译 Vulkan shader，静态库需与 glslang 一起链接
+# ---------------------------------------------------------------------------
+set(FERN_NCNN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/ncnn)
+set(FERN_NCNN_LIB_DIR ${FERN_NCNN_DIR}/lib/${ANDROID_ABI})
+
+add_library(fern_ncnn_jni SHARED ncnn_jni.cpp)
+target_include_directories(fern_ncnn_jni PRIVATE ${FERN_NCNN_DIR}/include)
+target_compile_options(fern_ncnn_jni PRIVATE -O2 -fexceptions -frtti)
+target_link_libraries(fern_ncnn_jni PRIVATE
+    -Wl,--start-group
+    ${FERN_NCNN_LIB_DIR}/libncnn.a
+    ${FERN_NCNN_LIB_DIR}/libglslang.a
+    ${FERN_NCNN_LIB_DIR}/libglslang-default-resource-limits.a
+    ${FERN_NCNN_LIB_DIR}/libSPIRV.a
+    ${FERN_NCNN_LIB_DIR}/libOSDependent.a
+    ${FERN_NCNN_LIB_DIR}/libMachineIndependent.a
+    ${FERN_NCNN_LIB_DIR}/libGenericCodeGen.a
+    -Wl,--end-group
+    -fopenmp -static-openmp
+    android
+    log
+    jnigraphics
+    dl
+)

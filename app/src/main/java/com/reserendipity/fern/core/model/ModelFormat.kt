@@ -8,7 +8,8 @@ package com.reserendipity.fern.core.model
  *  - ONNX → sherpa-onnx（自编译 JNI）
  *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
- *  - 其余 4 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
+ *  - 其余 3 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
  */
 enum class ModelFormat(
     val id: String,
@@ -62,9 +63,9 @@ enum class ModelFormat(
         id = "ncnn",
         displayName = "ncnn",
         extensions = listOf("param", "bin"),
-        engineName = "ncnn（预留）",
-        runnableInApp = false,
-        note = "腾讯 ncnn 双文件格式（.param + .bin），首版已识别并预留 EngineAdapter",
+        engineName = "ncnn（Vulkan/CPU JNI）",
+        runnableInApp = true,
+        note = "腾讯 ncnn 双文件格式（.param + .bin）；已接入 ncnn 20261020 官方 prebuilt（Vulkan/CPU）+ 自写 JNI，用于图像超分",
     ),
     EXECUTORCH(
         id = "pte",

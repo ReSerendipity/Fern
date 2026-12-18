@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 /**
  * 本机模型仓库：
@@ -94,34 +95,65 @@ class ModelStore(context: Context) {
                 tempFile.delete()
             }
         }
-        val id = "import-" + safeName
-        val size = target.length()
-        val task = when {
-            probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
-            probe.format == ModelFormat.ONNX -> ModelTask.GENERIC
-            else -> ModelTask.GENERIC
+        val lower = safeName.lowercase(Locale.ROOT)
+        val ncnnBase = when {
+            probe.format == ModelFormat.NCNN && lower.endsWith(".param") -> safeName.dropLast(".param".length)
+            probe.format == ModelFormat.NCNN && lower.endsWith(".bin") -> safeName.dropLast(".bin".length)
+            else -> null
         }
-        val summary = when (probe.format) {
-            ModelFormat.GGUF -> "GGUF 对话模型"
-            ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
-            ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
-            ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
-            else -> "${probe.format.displayName} 模型"
+        var id = "import-" + safeName
+        var entry = target.absolutePath
+        var size = target.length()
+        var displayName = safeName
+        var task: ModelTask
+        var summary: String
+        val existingIndex = readIndex()
+        var relatedIds = setOf(id)
+        if (ncnnBase != null) {
+            val param = File(importsDir, "$ncnnBase.param")
+            val bin = File(importsDir, "$ncnnBase.bin")
+            val paired = param.exists() && param.length() > 0L && bin.exists() && bin.length() > 0L
+            relatedIds = setOf("import-$ncnnBase.param", "import-$ncnnBase.bin", "import-ncnn-$ncnnBase", "import-$safeName")
+            if (paired) {
+                id = "import-ncnn-$ncnnBase"
+                entry = param.absolutePath
+                size = param.length() + bin.length()
+                displayName = "$ncnnBase（ncnn 超分）"
+                task = ModelTask.UPSCALE
+                summary = "ncnn 图像超分模型（.param + .bin 配对）"
+            } else {
+                task = ModelTask.GENERIC
+                summary = "ncnn 单文件导入（需与同名 .param / .bin 一起导入，建议用内置下载）"
+            }
+        } else {
+            task = when {
+                probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
+                else -> ModelTask.GENERIC
+            }
+            summary = when (probe.format) {
+                ModelFormat.GGUF -> "GGUF 对话模型"
+                ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
+                ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
+                ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
+                else -> "${probe.format.displayName} 模型"
+            }
         }
         val record = InstalledModel(
             id = id,
-            name = safeName,
+            name = displayName,
             task = task,
             formatId = probe.format.id,
             dir = importsDir.absolutePath,
-            entryFile = target.absolutePath,
+            entryFile = entry,
             sizeBytes = size,
             addedAt = System.currentTimeMillis(),
             sourceLabel = "本地导入",
             summary = summary,
             fromCatalog = false,
         )
-        saveIndex(readIndex().filter { it.id != id } + record)
+        saveIndex(
+            existingIndex.filterNot { it.dir == importsDir.absolutePath && it.id in relatedIds } + record
+        )
         refresh()
         return record
     }
@@ -133,9 +165,13 @@ class ModelStore(context: Context) {
             // 只删除位于本仓库根目录下的内容，避免误删用户其他目录
             if (dir.canonicalPath.startsWith(root.canonicalPath)) {
                 if (model.dir == importsDir.absolutePath) {
-                    // 共享的 imports 目录只删除单个文件
+                    // 共享的 imports 目录只删除单个文件；ncnn 配对模型同时删除同名 .bin
                     val entry = File(model.entryFile)
                     if (entry.exists()) entry.delete()
+                    if (model.formatId == ModelFormat.NCNN.id && entry.name.endsWith(".param")) {
+                        val bin = File(entry.parentFile, entry.name.removeSuffix(".param") + ".bin")
+                        if (bin.exists()) bin.delete()
+                    }
                 } else if (dir.exists()) {
                     dir.deleteRecursively()
                 }

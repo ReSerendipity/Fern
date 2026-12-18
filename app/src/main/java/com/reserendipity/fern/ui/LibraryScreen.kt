@@ -60,6 +60,7 @@ import java.util.Locale
 fun LibraryScreen(
     vm: LibraryViewModel,
     onOpenChat: (String) -> Unit,
+    onOpenUpscale: () -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -100,6 +101,7 @@ fun LibraryScreen(
                     ImportResultCard(
                         outcome = outcome,
                         onOpenChat = onOpenChat,
+                        onOpenUpscale = onOpenUpscale,
                         onDismiss = { vm.clearImportResult() },
                     )
                 }
@@ -113,6 +115,7 @@ fun LibraryScreen(
                     InstalledCard(
                         model = m,
                         onOpenChat = onOpenChat,
+                        onOpenUpscale = onOpenUpscale,
                         onDelete = { vm.deleteModel(m) },
                     )
                 }
@@ -130,6 +133,7 @@ fun LibraryScreen(
                     onDownload = { src -> vm.startDownload(model, src) },
                     onPause = { vm.pauseDownload(model.id) },
                     onOpenChat = onOpenChat,
+                    onOpenUpscale = onOpenUpscale,
                 )
             }
         }
@@ -173,7 +177,12 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
 }
 
 @Composable
-private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Unit, onDismiss: () -> Unit) {
+private fun ImportResultCard(
+    outcome: ImportOutcome,
+    onOpenChat: (String) -> Unit,
+    onOpenUpscale: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val probe = outcome.probe
     val borderColor = when {
         outcome.error != null -> MaterialTheme.colorScheme.error
@@ -252,7 +261,8 @@ private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Uni
             }
 
             Spacer(Modifier.height(8.dp))
-            if (probe.format.runnableInApp) {
+            val ncnnSingle = probe.format == ModelFormat.NCNN && outcome.installed?.task == ModelTask.GENERIC
+            if (probe.format.runnableInApp && !ncnnSingle) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_check_circle, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(5.dp))
@@ -263,6 +273,12 @@ private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Uni
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+            } else if (ncnnSingle) {
+                Text(
+                    text = "ncnn 模型需要 .param 与同名 .bin 两个文件；已保存当前文件，但还缺配对文件，暂不能运行（建议直接用内置下载）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF2B3F63),
+                )
             } else if (probe.format == ModelFormat.SAFETENSORS) {
                 Text(
                     text = "已保存到本机，但 safetensors 是原始权重，需要先转换为 GGUF 或 ONNX 才能在端侧推理。",
@@ -292,6 +308,13 @@ private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Uni
                         Text("开始对话")
                     }
                 }
+                if (outcome.canOpenUpscale && outcome.installed != null) {
+                    Button(onClick = onOpenUpscale) {
+                        FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始超分")
+                    }
+                }
                 OutlinedButton(onClick = onDismiss) { Text("知道了") }
             }
         }
@@ -315,7 +338,12 @@ private fun EmptyInstalledCard() {
 }
 
 @Composable
-private fun InstalledCard(model: InstalledModel, onOpenChat: (String) -> Unit, onDelete: () -> Unit) {
+private fun InstalledCard(
+    model: InstalledModel,
+    onOpenChat: (String) -> Unit,
+    onOpenUpscale: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var confirm by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
@@ -348,6 +376,12 @@ private fun InstalledCard(model: InstalledModel, onOpenChat: (String) -> Unit, o
                         FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("对话")
+                    }
+                } else if (model.task == ModelTask.UPSCALE) {
+                    Button(onClick = onOpenUpscale) {
+                        FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("超分")
                     }
                 }
                 TextButton(onClick = { confirm = true }) {
@@ -412,6 +446,7 @@ private fun CatalogCard(
     onDownload: (DownloadSource) -> Unit,
     onPause: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onOpenUpscale: () -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -556,6 +591,15 @@ private fun CatalogCard(
                                 FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text("对话")
+                            }
+                        } else if (model.task == ModelTask.UPSCALE) {
+                            Button(
+                                onClick = onOpenUpscale,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) {
+                                FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("超分")
                             }
                         }
                     }

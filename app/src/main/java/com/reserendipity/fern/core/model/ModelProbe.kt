@@ -129,7 +129,7 @@ object ModelProbe {
                     "ncnn 模型定义（.param）" + if (binFile.exists()) " + 权重（.bin）" else "（缺少 .bin）",
                     buildList {
                         if (!binFile.exists()) add("未找到同名 .bin 权重文件，模型无法完整运行")
-                        add("首版已识别该格式，推理引擎将在后续版本接入")
+                        add("ncnn 运行时已接入（ncnn 20261020，Vulkan/CPU）：Real-ESRGAN 等单输入单输出超分网络可在「图像超分」页加载，需 .param 与同名 .bin 同目录")
                     },
                 )
             }
@@ -141,9 +141,21 @@ object ModelProbe {
                     ModelFormat.NCNN, "B · 与同名 .param 配对", "同名 .param 魔数 7767517", size,
                     listOf("配对定义" to param.name),
                     "ncnn 权重文件（.bin），与 ${param.name} 配对",
-                    listOf("首版已识别该格式，推理引擎将在后续版本接入"),
+                    listOf("ncnn 运行时已接入（ncnn 20261020，Vulkan/CPU）：与同名 .param 一起导入后可在「图像超分」页加载"),
                 )
             }
+            // 导入时文件先拷到独立临时目录，此时看不到已导入的同名 .param；按扩展名给出候选结果，
+            // 由 ModelStore.registerImport 在真正落盘后检查同名 .param 是否已存在并完成配对。
+            return ProbeResult(
+                ModelFormat.NCNN, "C · 扩展名推断（未找到同名 .param）", ".bin 扩展名", size,
+                listOf("配对定义" to "未在同目录找到同名 .param"),
+                "ncnn 权重候选（.bin），需与同名 .param 配对",
+                listOf(
+                    "ncnn 权重 .bin 无公开文件头，此结果按扩展名给出",
+                    "请再导入同名 .param（或使用内置下载）；配对成功后可在「图像超分」页加载",
+                    "若该文件并非 ncnn 权重，可删除此导入记录",
+                ),
+            )
         }
 
         // 8) 扩展名推断类：MNN / ExecuTorch
