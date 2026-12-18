@@ -37,6 +37,8 @@ import com.reserendipity.fern.ui.LibraryViewModel
 import com.reserendipity.fern.ui.SettingsScreen
 import com.reserendipity.fern.ui.SpeechScreen
 import com.reserendipity.fern.ui.SpeechViewModel
+import com.reserendipity.fern.ui.UpscaleScreen
+import com.reserendipity.fern.ui.UpscaleViewModel
 import com.reserendipity.fern.ui.theme.FernTheme
 
 class MainActivity : ComponentActivity() {
@@ -47,13 +49,14 @@ class MainActivity : ComponentActivity() {
     private val libraryVm: LibraryViewModel by viewModels { vmFactory }
     private val chatVm: ChatViewModel by viewModels { vmFactory }
     private val speechVm: SpeechViewModel by viewModels { vmFactory }
+    private val upscaleVm: UpscaleViewModel by viewModels { vmFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             FernTheme {
-                FernNavHost(libraryVm, chatVm, speechVm)
+                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm)
             }
         }
     }
@@ -61,7 +64,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * 底部只保留 3 个一级入口（首页 / 模型库 / 设置）；
- * 对话与语音是二级页面，从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
+ * 对话、语音与图像超分是二级页面，从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
  * 这样后续增加模型类型时不会挤压底部导航空间。
  */
 object FernRoutes {
@@ -69,6 +72,7 @@ object FernRoutes {
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
     const val SPEECH = "speech"
+    const val UPSCALE = "upscale"
     const val CHAT_ARG = "modelId"
     const val CHAT = "chat/{$CHAT_ARG}"
     fun chat(modelId: String) = "chat/${Uri.encode(modelId)}"
@@ -81,6 +85,7 @@ fun FernNavHost(
     libraryVm: LibraryViewModel,
     chatVm: ChatViewModel,
     speechVm: SpeechViewModel,
+    upscaleVm: UpscaleViewModel,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -106,6 +111,7 @@ fun FernNavHost(
     }
     val openChat: (String) -> Unit = { id -> nav.navigate(FernRoutes.chat(id)) }
     val openSpeech: () -> Unit = { nav.navigate(FernRoutes.SPEECH) }
+    val openUpscale: () -> Unit = { nav.navigate(FernRoutes.UPSCALE) }
     val goLibraryFromSecondary: () -> Unit = {
         nav.navigate(FernRoutes.LIBRARY) {
             popUpTo(FernRoutes.HOME) { saveState = true }
@@ -145,12 +151,14 @@ fun FernNavHost(
                     onOpenChat = openChat,
                     onGoLibrary = { goTab(FernRoutes.LIBRARY) },
                     onGoSpeech = openSpeech,
+                    onGoUpscale = openUpscale,
                 )
             }
             composable(FernRoutes.LIBRARY) {
                 LibraryScreen(
                     vm = libraryVm,
                     onOpenChat = openChat,
+                    onOpenUpscale = openUpscale,
                 )
             }
             composable(FernRoutes.SETTINGS) {
@@ -159,6 +167,13 @@ fun FernNavHost(
             composable(FernRoutes.SPEECH) {
                 SpeechScreen(
                     vm = speechVm,
+                    onBack = { nav.popBackStack() },
+                    onGoLibrary = goLibraryFromSecondary,
+                )
+            }
+            composable(FernRoutes.UPSCALE) {
+                UpscaleScreen(
+                    vm = upscaleVm,
                     onBack = { nav.popBackStack() },
                     onGoLibrary = goLibraryFromSecondary,
                 )

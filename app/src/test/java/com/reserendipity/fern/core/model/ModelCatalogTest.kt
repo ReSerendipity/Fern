@@ -10,13 +10,14 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(7, ModelCatalog.models.size)
-        assertEquals(7, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(8, ModelCatalog.models.size)
+        assertEquals(8, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
     }
 
     @Test
@@ -42,6 +43,15 @@ class ModelCatalogTest {
             assertEquals(setOf(DownloadSource.MODELSCOPE), it.sources.keys)
             assertEquals(DownloadSource.MODELSCOPE, it.defaultSource)
             assertEquals("config.json", it.entryFile)
+        }
+        // ncnn 超分模型只在 HF 镜像有：默认源回退 HF_MIRROR，入口为 .param，同目录需有同名 .bin
+        ModelCatalog.models.filter { it.format == ModelFormat.NCNN }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+            assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
+            assertTrue(it.entryFile.endsWith(".param"))
+            val base = it.entryFile.removeSuffix(".param")
+            assertTrue(it.files.any { f -> f.path == "$base.bin" })
+            assertEquals(ModelTask.UPSCALE, it.task)
         }
     }
 

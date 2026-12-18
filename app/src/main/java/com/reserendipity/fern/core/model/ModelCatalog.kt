@@ -6,6 +6,7 @@ enum class ModelTask(val label: String, val badge: String) {
     CHAT("对话 LLM", "LLM"),
     ASR("语音识别", "ASR"),
     TTS("语音合成", "TTS"),
+    UPSCALE("图像超分", "超分"),
     GENERIC("通用模型", "MODEL"),
 }
 
@@ -63,6 +64,7 @@ object ModelCatalog {
     private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
+    private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -151,6 +153,23 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("MNN", "Qwen3", "HQQ 4-bit"),
             license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "realesrgan-x4plus-anime-ncnn",
+            name = "Real-ESRGAN x4plus anime · ncnn",
+            task = ModelTask.UPSCALE,
+            format = ModelFormat.NCNN,
+            paramsLabel = "Real-ESRGAN 6B · ×4",
+            description = "轻量动漫 / 插画超分模型（6 个 RRDB 块，×4 放大，约 17.9 MB），由 ncnn Vulkan/CPU JNI 分块推理；低清截图、线稿、二次元图片放大效果最佳。",
+            files = listOf(
+                RemoteFile("RealESRGAN_x4plus_anime_6B.param", 43_719L),
+                RemoteFile("RealESRGAN_x4plus_anime_6B.bin", 17_871_500L),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_REALESRGAN_ANIME_NCNN),
+            entryFile = "RealESRGAN_x4plus_anime_6B.param",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("ncnn", "Real-ESRGAN", "×4 超分"),
+            license = "BSD-3-Clause（Real-ESRGAN）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",

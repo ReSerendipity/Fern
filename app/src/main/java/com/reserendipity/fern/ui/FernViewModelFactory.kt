@@ -11,6 +11,7 @@ class FernViewModelFactory(private val container: AppContainer) : ViewModelProvi
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(container) as T
             modelClass.isAssignableFrom(ChatViewModel::class.java) -> ChatViewModel(container) as T
             modelClass.isAssignableFrom(SpeechViewModel::class.java) -> SpeechViewModel(container) as T
+            modelClass.isAssignableFrom(UpscaleViewModel::class.java) -> UpscaleViewModel(container) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

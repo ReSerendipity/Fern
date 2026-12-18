@@ -40,11 +40,13 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
     onGoLibrary: () -> Unit,
     onGoSpeech: () -> Unit,
+    onGoUpscale: () -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
     val asrModels = installed.filter { it.task == ModelTask.ASR }
     val ttsModels = installed.filter { it.task == ModelTask.TTS }
+    val upscaleModels = installed.filter { it.task == ModelTask.UPSCALE }
 
     Column(
         modifier = Modifier
@@ -53,7 +55,7 @@ fun HomeScreen(
     ) {
         ScreenHeader(
             title = "Fern",
-            subtitle = "端侧 AI 工具箱 · 模型下载到本机、离线运行，对话与语音数据不离开手机",
+            subtitle = "端侧 AI 工具箱 · 模型下载到本机、离线运行，对话、语音与图片数据不离开手机",
         )
 
         // Hero
@@ -71,7 +73,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音识别与合成 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -80,6 +82,7 @@ fun HomeScreen(
                     Pill("已安装 ${installed.size} 个模型", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("可对话 ${chatModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("语音 ${asrModels.size + ttsModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("超分 ${upscaleModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
@@ -105,6 +108,12 @@ fun HomeScreen(
                 subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) "下载 ONNX 语音模型" else "识别 ${asrModels.size} · 合成 ${ttsModels.size}",
                 modifier = Modifier.weight(1f),
             ) { onGoSpeech() }
+            QuickActionCard(
+                icon = R.drawable.ic_tab_upscale,
+                title = "图像超分",
+                subtitle = if (upscaleModels.isEmpty()) "下载 ncnn 超分模型" else "${upscaleModels.first().name} 已就绪",
+                modifier = Modifier.weight(1f),
+            ) { onGoUpscale() }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -125,7 +134,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX 等模型文件。",
+                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn 等模型文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -141,6 +150,7 @@ fun HomeScreen(
                         when (model.task) {
                             ModelTask.CHAT -> onOpenChat(model.id)
                             ModelTask.ASR, ModelTask.TTS -> onGoSpeech()
+                            ModelTask.UPSCALE -> onGoUpscale()
                             else -> {}
                         }
                     },
@@ -221,7 +231,12 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
             Spacer(Modifier.width(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (model.task == ModelTask.CHAT) "对话" else if (model.task == ModelTask.ASR || model.task == ModelTask.TTS) "语音" else "",
+                    text = when (model.task) {
+                        ModelTask.CHAT -> "对话"
+                        ModelTask.ASR, ModelTask.TTS -> "语音"
+                        ModelTask.UPSCALE -> "超分"
+                        else -> ""
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )

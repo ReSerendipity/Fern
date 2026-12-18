@@ -9,6 +9,7 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - ONNX     → sherpa-onnx（libsherpa-onnx-jni.so，语音 ASR/TTS）
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
+ *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
  * 其余格式以 available=false 的占位适配器存在，格式识别与路由已打通，接入引擎时只需替换实现。
  */
 interface EngineAdapter {
@@ -57,7 +58,12 @@ object EngineRegistry {
         override val available = true
         override val note = "对话 LLM：加载 MNN 目录模型（config.json + llm.mnn + 权重 + tokenizer）→ 流式生成（CPU）"
     }
-    val ncnn = placeholder("ncnn 适配器", ModelFormat.NCNN, "已预留：识别 .param + .bin，等待接入 ncnn JNI")
+    val ncnn = object : EngineAdapter {
+        override val displayName = "ncnn（Vulkan/CPU 20261020 JNI）"
+        override val supportedFormats = setOf(ModelFormat.NCNN)
+        override val available = true
+        override val note = "图像超分：加载 .param + .bin 超分网络 → 分块推理（Vulkan GPU 优先，自动回退 CPU）"
+    }
     val executorch = placeholder("ExecuTorch 适配器", ModelFormat.EXECUTORCH, "已预留：识别 .pte，等待接入 ExecuTorch 运行时")
 
     val all: List<EngineAdapter> = listOf(

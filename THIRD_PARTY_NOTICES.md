@@ -12,8 +12,15 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | ONNX Runtime（静态链接进 `libsherpa-onnx-jni.so`） | 1.28.2 · https://github.com/microsoft/onnxruntime | MIT | Copyright (c) Microsoft Corporation. All rights reserved. |
 | LiteRT-LM Android SDK（`litertlm-android` 0.19.1，含 `liblitertlm_jni.so` 及内置的 LiteRT-LM 原生运行时） | 0.19.1 · https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-android/ | Apache-2.0 | Copyright Google LLC |
 | MNN 3.6.2 官方 Android prebuilt：`libllm.so`、`libMNN.so`、`libMNN_Express.so`、`libMNN_CL.so`、`libMNN_Vulkan.so`、`libMNNAudio.so`、`libMNNOpenCV.so`（`app/src/main/jniLibs/arm64-v8a/`）；公共头文件（`third_party/mnn/include/`）；JNI 封装 `app/src/main/cpp/mnn_jni.cpp` | tag `3.6.2`（2026-10-29）· https://github.com/alibaba/MNN/releases/tag/3.6.2 | Apache-2.0 | Copyright 2018-2026 Alibaba Group Holding Limited 及 MNN 贡献者 |
+| ncnn 20261020 官方 Android Vulkan prebuilt（静态链接进 `libfern_ncnn_jni.so`，含 `libncnn.a` 及头文件 `third_party/ncnn/`；JNI 封装 `app/src/main/cpp/ncnn_jni.cpp`） | release `20261020` · https://github.com/Tencent/ncnn/releases/tag/20261020 | BSD-3-Clause | Copyright (C) 2017 Tencent. All rights reserved. |
+| glslang（静态链接进 `libfern_ncnn_jni.so`：`libglslang.a`、`libglslang-default-resource-limits.a` 及 `libSPIRV.a` / `libOSDependent.a` / `libMachineIndependent.a` / `libGenericCodeGen.a`） | 随 ncnn `20261020` Android Vulkan prebuilt 分发 · https://github.com/KhronosGroup/glslang | BSD-3-Clause | Copyright (C) 2015-2020 The Khronos Group Inc.；Copyright (C) 2015-2020 Valve Corporation；Copyright (C) 2015-2020 LunarG, Inc.；Copyright (C) 2015-2020 Google, Inc. 等贡献者 |
 
-> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp`、`mnn_jni.cpp` 等自有文件。MNN 的 `.so` 为官方 release 产物原样打包，未修改；`libc++_shared.so` 使用 Android NDK 版本。
+> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp`、`mnn_jni.cpp`、`ncnn_jni.cpp` 等自有文件（`ncnn_jni.cpp` 内另含一个按 BSD/LLVM 风格编写的 FNV-1a 64-bit `__hash_memory` 兼容符号，用于衔接 NDK 27 libc++）。MNN 的 `.so` 为官方 release 产物原样打包，未修改；`libc++_shared.so` 使用 Android NDK 版本。
+
+### 静态链接进 `libfern_ncnn_jni.so` 的说明
+
+- `libfern_ncnn_jni.so` 由 ncnn 20261020 prebuilt 的静态库（`libncnn.a`、glslang 系列 `.a`）与 Fern 的 `ncnn_jni.cpp` 组成；编译时通过 `-fopenmp -static-openmp` 静态链入 Android NDK 自带的 OpenMP 运行时（LLVM OpenMP，Apache-2.0 with LLVM Exception），并动态链接系统 `libandroid.so`、`liblog.so`、`libjnigraphics.so`、`libdl.so` 与 NDK `libc++_shared.so`。
+- glslang 随 ncnn 官方 prebuilt 一起提供，用作 Vulkan 着色器的内嵌编译；ncnn 与 glslang 均采用 BSD-3-Clause（见第 5 节）。ncnn 上游 `LICENSE` 文件未随 release zip 一并打包，上述署名依据其仓库 `LICENSE.txt`。
 
 ### 静态链接进 `libsherpa-onnx-jni.so` 的依赖
 
@@ -52,6 +59,7 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | Qwen3-0.6B · MNN HQQ 4-bit（ModelScope `MNN/Qwen3-0.6B-MNN`：`config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight`、`tokenizer.mtok`） | Apache-2.0 | 阿里 MNN 官方导出的量化版本，仓库 LICENSE 为 Apache License 2.0，沿用 Qwen3 许可 |
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |
 | VITS-zh-ll 中文 TTS（`csukuangfj/sherpa-onnx-vits-zh-ll`） | **上游未声明许可证** | 仅适合个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型 |
+| Real-ESRGAN x4plus anime 6B · ncnn（`HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN`：`RealESRGAN_x4plus_anime_6B.param`、`RealESRGAN_x4plus_anime_6B.bin`） | BSD-3-Clause（Real-ESRGAN 原项目为 BSD-3-Clause，HF 镜像仓库 README 声明为 BSD-3-Clause） | Tencent ARC Lab / Real-ESRGAN 作者 Xintao Wang 等；Fern 仅从 hf-mirror 下载该权重，不随 APK 分发 |
 
 ## 4. 界面图标
 
@@ -83,10 +91,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### BSD 3-Clause License（适用于 kissfft）
+### BSD 3-Clause License（适用于 kissfft、ncnn、glslang）
+
+版权声明：kissfft 为 `Copyright (c) 2003-2010 Mark Borgerding. All rights reserved.`；ncnn 为 `Copyright (C) 2017 Tencent. All rights reserved.`；glslang 为 `Copyright (C) 2015-2020 The Khronos Group Inc.`、`Copyright (C) 2015-2020 Valve Corporation`、`Copyright (C) 2015-2020 LunarG, Inc.`、`Copyright (C) 2015-2020 Google, Inc.` 等贡献者。三者的许可条款如下：
 
 ```
-Copyright (c) 2003-2010 Mark Borgerding. All rights reserved.
+Copyright (c) <year> <copyright holder>. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
