@@ -9,7 +9,7 @@ package com.reserendipity.fern.core.model
  *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
- *  - TFLite / LiteRT → LiteRT 1.4.2 解释器（Google Maven 官方 AAR，图像分类）
+ *  - TFLite / LiteRT → LiteRT 1.4.2 解释器（Google Maven 官方 AAR，图像分类 / 目标检测 / 图像分割）
  *  - ExecuTorch → executorch-android 1.5.1（PyTorch 官方 AAR，XNNPACK，图像分类）
  *  - 其余 1 种：safetensors 本版只做文件识别并提示转换，UI 会明确提示"需转换"
  */
@@ -51,7 +51,7 @@ enum class ModelFormat(
         extensions = listOf("tflite", "task"),
         engineName = "LiteRT 1.4.2（TFLite 解释器）",
         runnableInApp = true,
-        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 1.4.2 解释器，支持图像分类（float32 NHWC）与目标检测（EfficientDet 量化输入，CPU/XNNPACK）",
+        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 1.4.2 解释器，支持图像分类（float32 NHWC）、目标检测（EfficientDet 量化输入）与图像分割（MediaPipe Selfie Multiclass 256×256 → 6 类掩码，CPU/XNNPACK）",
     ),
     MNN(
         id = "mnn",

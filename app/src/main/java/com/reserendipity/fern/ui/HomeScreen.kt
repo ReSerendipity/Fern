@@ -43,6 +43,7 @@ fun HomeScreen(
     onGoUpscale: () -> Unit,
     onGoClassify: (String?) -> Unit,
     onGoDetect: (String?) -> Unit,
+    onGoSegment: (String?) -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
@@ -51,6 +52,7 @@ fun HomeScreen(
     val upscaleModels = installed.filter { it.task == ModelTask.UPSCALE }
     val classifyModels = installed.filter { it.task == ModelTask.CLASSIFY }
     val detectModels = installed.filter { it.task == ModelTask.DETECT }
+    val segmentModels = installed.filter { it.task == ModelTask.SEGMENT }
 
     Column(
         modifier = Modifier
@@ -77,7 +79,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 分类 · EfficientDet 目标检测 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -95,6 +97,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("分割 ${segmentModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("格式识别 8", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
@@ -147,6 +150,13 @@ fun HomeScreen(
             subtitle = if (detectModels.isEmpty()) "下载 EfficientDet-Lite0（约 4.3 MB），选图自动画框" else "${detectModels.first().name} 已就绪",
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoDetect(null) }
+        Spacer(Modifier.height(12.dp))
+        QuickActionRow(
+            icon = R.drawable.ic_tab_segment,
+            title = "图像分割",
+            subtitle = if (segmentModels.isEmpty()) "下载 MediaPipe Selfie（约 15.6 MB），6 类人像区域着色" else "${segmentModels.first().name} 已就绪",
+            modifier = Modifier.padding(horizontal = 20.dp),
+        ) { onGoSegment(null) }
 
         Spacer(Modifier.height(8.dp))
         SectionTitle("已安装模型")
@@ -185,6 +195,7 @@ fun HomeScreen(
                             ModelTask.UPSCALE -> onGoUpscale()
                             ModelTask.CLASSIFY -> onGoClassify(model.id)
                             ModelTask.DETECT -> onGoDetect(model.id)
+                            ModelTask.SEGMENT -> onGoSegment(model.id)
                             else -> {}
                         }
                     },
@@ -307,6 +318,7 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
                         ModelTask.UPSCALE -> "超分"
                         ModelTask.CLASSIFY -> "分类"
                         ModelTask.DETECT -> "检测"
+                        ModelTask.SEGMENT -> "分割"
                         else -> ""
                     },
                     style = MaterialTheme.typography.labelLarge,

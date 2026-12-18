@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +64,7 @@ fun LibraryScreen(
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
+    onOpenSegment: (String?) -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -106,6 +108,7 @@ fun LibraryScreen(
                         onOpenUpscale = onOpenUpscale,
                         onOpenClassify = onOpenClassify,
                         onOpenDetect = onOpenDetect,
+                        onOpenSegment = onOpenSegment,
                         onDismiss = { vm.clearImportResult() },
                     )
                 }
@@ -122,6 +125,7 @@ fun LibraryScreen(
                         onOpenUpscale = onOpenUpscale,
                         onOpenClassify = onOpenClassify,
                         onOpenDetect = onOpenDetect,
+                        onOpenSegment = onOpenSegment,
                         onDelete = { vm.deleteModel(m) },
                     )
                 }
@@ -142,6 +146,7 @@ fun LibraryScreen(
                     onOpenUpscale = onOpenUpscale,
                     onOpenClassify = onOpenClassify,
                     onOpenDetect = onOpenDetect,
+                    onOpenSegment = onOpenSegment,
                 )
             }
         }
@@ -191,6 +196,7 @@ private fun ImportResultCard(
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
+    onOpenSegment: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val probe = outcome.probe
@@ -310,7 +316,10 @@ private fun ImportResultCard(
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (outcome.canOpenChat && outcome.installed != null) {
                     Button(onClick = { onOpenChat(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
@@ -337,6 +346,13 @@ private fun ImportResultCard(
                         FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("开始检测")
+                    }
+                }
+                if (outcome.canOpenSegment && outcome.installed != null) {
+                    OutlinedButton(onClick = { onOpenSegment(outcome.installed.id) }) {
+                        FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始分割")
                     }
                 }
                 OutlinedButton(onClick = onDismiss) { Text("知道了") }
@@ -368,6 +384,7 @@ private fun InstalledCard(
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
+    onOpenSegment: (String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -396,7 +413,10 @@ private fun InstalledCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (model.task == ModelTask.CHAT) {
                     Button(onClick = { onOpenChat(model.id) }) {
                         FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
@@ -421,13 +441,24 @@ private fun InstalledCard(
                         Spacer(Modifier.width(8.dp))
                         Text("检测")
                     }
+                } else if (model.task == ModelTask.SEGMENT) {
+                    Button(onClick = { onOpenSegment(model.id) }) {
+                        FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("分割")
+                    }
                 }
-                // .tflite 既可分类也可检测：分类模型额外给一个检测入口（结构不符时页面会明确报错）
+                // .tflite 既可分类 / 检测也可分割：分类模型额外给「检测」「分割」入口（结构不符时页面会明确报错）
                 if (model.formatId == ModelFormat.TFLITE.id && model.task == ModelTask.CLASSIFY) {
                     OutlinedButton(onClick = { onOpenDetect(model.id) }) {
                         FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("检测")
+                    }
+                    OutlinedButton(onClick = { onOpenSegment(model.id) }) {
+                        FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("分割")
                     }
                 }
                 TextButton(onClick = { confirm = true }) {
@@ -495,6 +526,7 @@ private fun CatalogCard(
     onOpenUpscale: () -> Unit,
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
+    onOpenSegment: (String?) -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -666,6 +698,15 @@ private fun CatalogCard(
                                 FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text("检测")
+                            }
+                        } else if (model.task == ModelTask.SEGMENT) {
+                            Button(
+                                onClick = { onOpenSegment(installedId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) {
+                                FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("分割")
                             }
                         }
                     }

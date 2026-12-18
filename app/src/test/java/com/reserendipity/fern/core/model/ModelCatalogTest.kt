@@ -10,8 +10,8 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(11, ModelCatalog.models.size)
-        assertEquals(11, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(12, ModelCatalog.models.size)
+        assertEquals(12, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
@@ -21,6 +21,7 @@ class ModelCatalogTest {
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.EXECUTORCH })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.DETECT && it.format == ModelFormat.TFLITE })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.SEGMENT && it.format == ModelFormat.TFLITE })
     }
 
     @Test
@@ -56,7 +57,7 @@ class ModelCatalogTest {
             assertTrue(it.files.any { f -> f.path == "$base.bin" })
             assertEquals(ModelTask.UPSCALE, it.task)
         }
-        // TFLite 模型都只在 HF 镜像有：入口为 .tflite；图像分类附带 imagenet_classes.txt，目标检测用内置 COCO 标签
+        // TFLite 模型都只在 HF 镜像有：入口为 .tflite；图像分类附带 imagenet_classes.txt，目标检测用内置 COCO 标签，图像分割用内置 6 类标签
         ModelCatalog.models.filter { it.format == ModelFormat.TFLITE }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
             assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
@@ -66,6 +67,13 @@ class ModelCatalogTest {
                 ModelTask.DETECT -> {
                     assertEquals(1, it.files.size)
                     assertTrue(it.description.contains("Detection_PostProcess"))
+                }
+                ModelTask.SEGMENT -> {
+                    assertEquals(1, it.files.size)
+                    assertEquals(16_371_837L, it.totalBytes)
+                    assertTrue(it.description.contains("6 类"))
+                    assertEquals("selfie-multiclass-tflite", it.id)
+                    assertEquals("litert-community/MediaPipe-Selfie-Segmentation", it.sources[DownloadSource.HF_MIRROR])
                 }
                 else -> throw AssertionError("unexpected TFLite task ${it.task} for ${it.id}")
             }
