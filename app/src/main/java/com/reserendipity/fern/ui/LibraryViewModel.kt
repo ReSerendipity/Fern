@@ -56,6 +56,8 @@ data class ImportOutcome(
             (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH)
     val canOpenDetect: Boolean
         get() = installed != null && probe?.format == ModelFormat.TFLITE
+    val canOpenSegment: Boolean
+        get() = installed != null && probe?.format == ModelFormat.TFLITE
 }
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {

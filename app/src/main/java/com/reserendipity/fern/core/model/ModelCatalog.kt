@@ -9,6 +9,7 @@ enum class ModelTask(val label: String, val badge: String) {
     UPSCALE("图像超分", "超分"),
     CLASSIFY("图像分类", "分类"),
     DETECT("目标检测", "检测"),
+    SEGMENT("图像分割", "分割"),
     GENERIC("通用模型", "MODEL"),
 }
 
@@ -76,6 +77,7 @@ object ModelCatalog {
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
     private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
+    private const val REPO_SELFIE_SEG = "litert-community/MediaPipe-Selfie-Segmentation"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -229,6 +231,20 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("LiteRT", "EfficientDet-Lite0", "COCO 90 类"),
             license = "Apache-2.0（EfficientDet-Lite0 / TensorFlow Model Garden）",
+        ),
+        CatalogModel(
+            id = "selfie-multiclass-tflite",
+            name = "MediaPipe Selfie · LiteRT",
+            task = ModelTask.SEGMENT,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "Selfie Multiclass · 6 类",
+            description = "MediaPipe 人像多类分割模型（Selfie Multiclass 256×256，float32，约 15.6 MB），输出 [1,256,256,6] 逐像素 6 类 logits：背景 / 头发 / 身体皮肤 / 面部皮肤 / 衣服 / 其他配饰；由 LiteRT 1.4.2 解释器在 CPU/XNNPACK 上加载，选人像图后在图上叠加彩色半透明掩码。",
+            files = listOf(RemoteFile("selfie_multiclass.tflite", 16_371_837L)),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_SELFIE_SEG),
+            entryFile = "selfie_multiclass.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "MediaPipe", "人像 6 类"),
+            license = "Apache-2.0（MediaPipe Selfie Segmentation）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",
