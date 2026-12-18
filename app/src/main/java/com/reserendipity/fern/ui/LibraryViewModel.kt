@@ -1,0 +1,186 @@
+package com.reserendipity.fern.ui
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.reserendipity.fern.AppContainer
+import com.reserendipity.fern.core.data.DownloadManager
+import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.model.CatalogModel
+import com.reserendipity.fern.core.model.DownloadSource
+import com.reserendipity.fern.core.model.ModelCatalog
+import com.reserendipity.fern.core.model.ModelFormat
+import com.reserendipity.fern.core.model.ModelProbe
+import com.reserendipity.fern.core.model.ModelTask
+import com.reserendipity.fern.core.model.ProbeResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class DownloadStatus { RUNNING, PAUSED, SUCCEEDED, FAILED }
+
+data class DownloadState(
+    val modelId: String,
+    val source: DownloadSource,
+    val status: DownloadStatus,
+    val progress: DownloadManager.Progress? = null,
+    val message: String? = null,
+)
+
+/** 本地导入 + 格式识别的结果，展示在"识别结果卡片"上。 */
+data class ImportOutcome(
+    val displayName: String,
+    val probe: ProbeResult?,
+    val installed: InstalledModel?,
+    val error: String? = null,
+) {
+    val canOpenChat: Boolean get() = installed?.task == ModelTask.CHAT && probe?.format == ModelFormat.GGUF
+}
+
+class LibraryViewModel(private val container: AppContainer) : ViewModel() {
+
+    val catalog: List<CatalogModel> = ModelCatalog.models
+
+    val installed: StateFlow<List<InstalledModel>> = container.modelStore.installed
+
+    private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+    val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
+
+    private val _importing = MutableStateFlow(false)
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
+
+    private val _lastImport = MutableStateFlow<ImportOutcome?>(null)
+    val lastImport: StateFlow<ImportOutcome?> = _lastImport.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private val jobs = mutableMapOf<String, Job>()
+
+    // ------------------------------------------------------------- 下载
+
+    fun startDownload(model: CatalogModel, source: DownloadSource) {
+        if (jobs[model.id]?.isActive == true) return
+        if (source !in model.sources) return
+        val prev = _downloads.value[model.id]
+        _downloads.update {
+            it + (model.id to DownloadState(model.id, source, DownloadStatus.RUNNING, prev?.progress, null))
+        }
+        jobs[model.id] = viewModelScope.launch {
+            try {
+                container.downloadManager.download(model, source) { p ->
+                    _downloads.update { map ->
+                        val cur = map[model.id]
+                        if (cur != null && cur.status == DownloadStatus.RUNNING) map + (model.id to cur.copy(progress = p)) else map
+                    }
+                }
+                val rec = container.modelStore.registerCatalog(model, source)
+                if (rec == null) throw IllegalStateException("下载完成但未找到入口文件，可能文件不完整")
+                _downloads.update {
+                    it + (model.id to DownloadState(model.id, source, DownloadStatus.SUCCEEDED, prev?.progress, null))
+                }
+                _events.tryEmit("「${model.name}」已安装到本机")
+            } catch (e: CancellationException) {
+                _downloads.update { map ->
+                    val cur = map[model.id]
+                    if (cur != null) map + (model.id to cur.copy(status = DownloadStatus.PAUSED, message = "已暂停，再次点击会从断点续传")) else map
+                }
+                throw e
+            } catch (e: Exception) {
+                _downloads.update { map ->
+                    map + (model.id to DownloadState(model.id, source, DownloadStatus.FAILED, map[model.id]?.progress, e.message ?: "下载失败"))
+                }
+            } finally {
+                jobs.remove(model.id)
+            }
+        }
+    }
+
+    fun pauseDownload(modelId: String) {
+        jobs[modelId]?.cancel()
+    }
+
+    // ------------------------------------------------------------- 本地导入
+
+    fun importModel(uri: Uri) {
+        if (_importing.value) return
+        _importing.value = true
+        viewModelScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) { importBlocking(uri) }
+                _lastImport.value = outcome
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _lastImport.value = ImportOutcome("", null, null, e.message ?: "导入失败")
+            } finally {
+                _importing.value = false
+            }
+        }
+    }
+
+    private fun importBlocking(uri: Uri): ImportOutcome {
+        val context = container.appContext
+        val resolver = context.contentResolver
+        var displayName = "model_${System.currentTimeMillis()}.bin"
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                }
+            }
+        }
+        val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_").trim().ifBlank { "model_${System.currentTimeMillis()}.bin" }
+
+        val tmpDir = File(container.cacheDir, "import_tmp").apply { mkdirs() }
+        val tmpFile = File(tmpDir, safeName)
+        if (tmpFile.exists()) tmpFile.delete()
+        val input = resolver.openInputStream(uri) ?: return ImportOutcome(safeName, null, null, "无法读取所选文件")
+        input.use { ins -> tmpFile.outputStream().use { out -> ins.copyTo(out, 64 * 1024) } }
+        if (tmpFile.length() == 0L) {
+            tmpFile.delete()
+            return ImportOutcome(safeName, null, null, "所选文件为空")
+        }
+
+        val probe = ModelProbe.probe(tmpFile)
+        val installed = container.modelStore.registerImport(tmpFile, probe)
+        return ImportOutcome(safeName, probe, installed, null)
+    }
+
+    fun clearImportResult() {
+        _lastImport.value = null
+    }
+
+    // ------------------------------------------------------------- 删除
+
+    fun deleteModel(model: InstalledModel) {
+        container.modelStore.delete(model)
+        _downloads.update { it - model.id }
+        _events.tryEmit("已删除「${model.name}」")
+    }
+
+    fun refresh() {
+        container.modelStore.refresh()
+    }
+
+    fun notifyMessage(msg: String) {
+        _events.tryEmit(msg)
+    }
+
+    companion object {
+        fun appLabel(context: Context): String = context.packageName
+    }
+}

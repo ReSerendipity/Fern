@@ -1,0 +1,25 @@
+package com.reserendipity.fern
+
+import android.content.Context
+import com.reserendipity.fern.core.data.DownloadManager
+import com.reserendipity.fern.core.data.ModelStore
+import com.reserendipity.fern.core.device.AudioRecorder
+import com.reserendipity.fern.core.device.DeviceCapability
+import com.reserendipity.fern.core.device.DeviceCapabilityDetector
+import com.reserendipity.fern.core.engine.llama.LlamaEngine
+import com.reserendipity.fern.core.engine.speech.SpeechEngine
+import java.io.File
+
+/** 应用级依赖容器：全局单例的模型仓库、下载器与引擎。 */
+class AppContainer(context: Context) {
+
+    val appContext: Context = context.applicationContext
+    val modelStore = ModelStore(appContext)
+    val downloadManager = DownloadManager(File(appContext.filesDir, "models"))
+    val llamaEngine = LlamaEngine()
+    val speechEngine = SpeechEngine()
+    val audioRecorder by lazy { AudioRecorder(appContext) }
+    val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }
+
+    val cacheDir: File get() = appContext.cacheDir
+}

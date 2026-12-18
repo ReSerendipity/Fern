@@ -1,0 +1,17 @@
+package com.reserendipity.fern.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.reserendipity.fern.AppContainer
+
+class FernViewModelFactory(private val container: AppContainer) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return when {
+            modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(container) as T
+            modelClass.isAssignableFrom(ChatViewModel::class.java) -> ChatViewModel(container) as T
+            modelClass.isAssignableFrom(SpeechViewModel::class.java) -> SpeechViewModel(container) as T
+            else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}

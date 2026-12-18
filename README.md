@@ -1,0 +1,177 @@
+# Fern · 端侧 AI 工具箱（Android / Kotlin + Jetpack Compose）
+
+Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行」做完整的安卓应用：
+模型文件全部保存在手机本地，对话与语音推理离线完成，数据不离开设备。
+
+- 语言与界面：Kotlin · Jetpack Compose（Material 3）· 单 Activity + Navigation Compose，4 个底部 Tab（首页 / 模型库 / 语音 / 设备）+ 对话页
+- 包名：`com.reserendipity.fern` · 版本 `0.1.0` · `minSdk 28` · `targetSdk 36` · 仅打包 `arm64-v8a`
+- 推理引擎（自编译 JNI，源码静态编入）：
+  - **GGUF → llama.cpp**：`libfern_llama.so`（`app/src/main/cpp/llama_jni.cpp`）
+  - **ONNX → sherpa-onnx**：`libsherpa-onnx-jni.so`（`scripts/build-sherpa-android.ps1` 构建，静态链接 ONNX Runtime 1.28.2）
+
+## 当前能力
+
+| 模块 | 说明 |
+| --- | --- |
+| 8 种格式识别 | `ModelProbe` 对任意文件判定 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch / safetensors，并给出置信度、判定依据、元数据与处理建议 |
+| 内置模型下载 | 5 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试，实时显示文件序号、字节数与速度 |
+| 本地导入 | 系统文件选择器（SAF）任意文件 → 拷贝到 `models/imports/` → 探测格式 → 登记到已安装索引 |
+| 对话 | GGUF 模型加载进 llama.cpp，流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s；Qwen3 自动在系统提示词追加 `/no_think`，并把 `` 思考段从正文剥离（思考中显示“思考中…”与尾部预览） |
+| 语音识别（ASR） | SenseVoice-Small int8：`AudioRecord` 16 kHz 单声道录音（最长 60 秒）→ 离线转写 → 语种/情绪/事件/耗时 |
+| 语音合成（TTS） | VITS-zh-ll：文本 → 多说话人 / 语速可调 → 生成 WAV → 应用内播放 |
+| 设备信息 | SoC、Android、ABI、CPU 核心/最高频、dotprod/i8mm/bf16 指令集、内存、存储、推荐线程数与模型预算 |
+| 预留适配器 | `EngineRegistry` 为 LiteRT-LM / LiteRT / MNN / ncnn / ExecuTorch 预留 `EngineAdapter` 占位；safetensors 仅识别并提示转换 |
+
+### 8 种端侧格式
+
+| 格式 | 识别依据 | 本版状态 |
+| --- | --- | --- |
+| GGUF | 文件头 magic `GGUF` + v2/v3 KV 元数据解析（架构、量化档、上下文长度等） | ✅ 可对话（llama.cpp） |
+| ONNX | 无公开 magic：protobuf wire 结构解析（`ir_version`、`graph`、`opset_import`、节点/initializer 计数），失败时退回扩展名并警告 | ✅ 语音可用（sherpa-onnx） |
+| LiteRT-LM | ZIP 容器且条目/内容含 `litertlm_manifest`（或 `.litertlm` 扩展名） | 已识别 · 适配器预留 |
+| TFLite / LiteRT | 偏移 4 字节处 FlatBuffer 标识 `TFL3` | 已识别 · 适配器预留 |
+| ncnn | `.param` 首行文本魔数 `7767517`；`.bin` 校验同名 `.param` | 已识别 · 适配器预留 |
+| MNN | `.mnn` 扩展名（无公开 magic，置信度标注 C 级） | 已识别 · 适配器预留 |
+| ExecuTorch | `.pte` 扩展名（置信度 C 级） | 已识别 · 适配器预留 |
+| safetensors | 前 8 字节小端 u64 header 长度 + JSON header 校验（`dtype` / `data_offsets`） | 仅识别 · 提示转换为 GGUF/ONNX |
+
+### 内置模型目录（`core/model/ModelCatalog.kt`）
+
+| 模型 | 任务 | 格式 | 大小 | 默认源 / 可用源 | 仓库 |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3-0.6B Q4_K_M | 对话 | GGUF | 378.3 MB | ModelScope、HF 镜像 | `unsloth/Qwen3-0.6B-GGUF` |
+| Qwen3-1.7B Q4_K_M | 对话 | GGUF | 1.03 GB | ModelScope、HF 镜像 | `unsloth/Qwen3-1.7B-GGUF` |
+| Qwen2.5-1.5B-Instruct Q4_K_M | 对话 | GGUF | 1.04 GB | ModelScope、HF 镜像 | `Qwen/Qwen2.5-1.5B-Instruct-GGUF` |
+| SenseVoice-Small int8 | ASR | ONNX | 228.3 MB（`model.int8.onnx` + `tokens.txt`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
+| VITS-zh-ll 中文 TTS | TTS | ONNX | 116.1 MB（`model.onnx`、`tokens.txt`、`lexicon.txt`、4 个 `.fst`） | 仅 HF 镜像 | `csukuangfj/sherpa-onnx-vits-zh-ll` |
+
+下载 URL 规则：
+
+- HF 镜像：`https://hf-mirror.com/{repo}/resolve/main/{file}`
+- ModelScope：`https://modelscope.cn/models/{repo}/resolve/master/{file}`
+
+> 2026-12-18 实测：两条通道均支持 `Range`（返回 206 与 `Content-Range` 总长度，与目录中登记的文件大小一致），
+> 可断点续传；ModelScope CDN 要求带 `User-Agent`（不带会 403），下载器已统一附带 `User-Agent: Fern-Android/0.1`。
+> 语音模型在 ModelScope 上没有同名仓库，因此只能走 HF 镜像。
+
+## 工程结构
+
+```
+Fern/
+├── app/
+│   ├── build.gradle.kts            # AGP 8.10.1 · Kotlin 2.2.21 · Compose BOM 2025.04.01 · externalNativeBuild(CMake 3.22.1)
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml # INTERNET + RECORD_AUDIO；FernApp / MainActivity
+│       │   ├── cpp/                # CMakeLists.txt（静态编入 llama.cpp）+ llama_jni.cpp
+│       │   ├── jniLibs/arm64-v8a/  # libsherpa-onnx-jni.so（预编译产物，已 strip，约 25 MB）
+│       │   ├── java/
+│       │   │   ├── com/k2fsa/sherpa/onnx/        # sherpa-onnx 官方 Kotlin API（Apache-2.0，30 个文件，取自 sherpa-onnx 仓库）
+│       │   │   └── com/reserendipity/fern/
+│       │   │       ├── FernApp.kt / AppContainer.kt / MainActivity.kt
+│       │   │       ├── core/model/     # ModelFormat · GgufParser · ModelProbe · ModelCatalog
+│       │   │       ├── core/data/      # InstalledModel · ModelStore · DownloadManager
+│       │   │       ├── core/engine/    # EngineAdapter · llama/LlamaEngine · speech/SpeechEngine
+│       │   │       ├── core/device/    # AudioRecorder · DeviceCapability(Detector)
+│       │   │       ├── engine/llama/   # LlamaNative（JNI 声明）
+│       │   │       └── ui/             # Theme · Home/Library/Chat/Speech/Device 屏与 ViewModel
+│       │   └── res/                # 图标（自适应图标）、主题、字符串
+│       └── test/                   # ModelProbeTest（15 项）· ModelCatalogTest（5 项）
+├── scripts/build-sherpa-android.ps1  # 可复现构建 libsherpa-onnx-jni.so
+└── third_party/                    # llama.cpp（depth 1）· sherpa-onnx（depth 1）· sherpa 构建目录（均不入库）
+```
+
+### 数据流
+
+1. **导入/下载 → 识别**：`ModelProbe.probe(file)` → `ProbeResult(format, confidence, detector, metadata, summary, warnings)` → `ModelStore` 写入 `filesDir/models/installed.json`（目录模型在 `filesDir/models/<id>/`，导入模型在 `filesDir/models/imports/`）。
+2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` → `LlamaEngine.load(path, threads, nCtx=4096, nBatch=512)` → `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。
+3. **语音**：进入语音 Tab → `SpeechEngine.loadAsr / loadTts`（离开 Tab 自动 `releaseAll()` 归还内存）；ASR：`AudioRecorder` 16 kHz PCM16 → float PCM → `OfflineRecognizer.decode`；TTS：`OfflineTts.generate` → 手写 PCM16 WAV 到 `cacheDir/tts/` → `MediaPlayer` 播放。
+4. **设备**：`DeviceCapabilityDetector` 读 `Build`、`ActivityManager.MemoryInfo`、`StatFs`、`/proc/cpuinfo`、`cpufreq`，给出推荐线程数与模型预算。
+
+## 构建
+
+环境（本机已验证）：JDK 21、Android SDK（platform 36 / build-tools 36.1.0）、NDK 27.0.12077973、CMake 3.22.1（Gradle 用）、Gradle 8.14.3（wrapper）。
+
+```powershell
+cd C:\Users\Doro\APP\repository\Android\Fern
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
+
+# 1) 构建 llama.cpp JNI（Gradle 自动触发，首次约 1.5 分钟）
+.\gradlew.bat :app:externalNativeBuildDebug
+
+# 2) 构建 APK + 跑单元测试
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+```
+
+产物：`app\build\outputs\apk\debug\app-debug.apk`（debug 约 68 MB，含 `libfern_llama.so` 14.3 MB、`libsherpa-onnx-jni.so` 25.2 MB、`libc++_shared.so` 1.2 MB）。
+
+### 第三方源码（不入库，按需克隆）
+
+`third_party/` 已写入 `.gitignore`，克隆仓库后重建 native 库前需按下表把源码放到对应目录（版本为 v0.1.0 验证时的 commit）：
+
+| 目录 | 仓库 | commit |
+| --- | --- | --- |
+| `third_party/llama.cpp` | https://github.com/ggml-org/llama.cpp | `0e66cad`（2026-12-17） |
+| `third_party/sherpa-onnx` | https://github.com/k2-fsa/sherpa-onnx | `f33ae9e`（2026-12-18） |
+
+```powershell
+git clone --depth 1 https://github.com/ggml-org/llama.cpp third_party/llama.cpp
+git clone --depth 1 https://github.com/k2-fsa/sherpa-onnx third_party/sherpa-onnx
+```
+
+### 重新构建 sherpa-onnx JNI
+
+`libsherpa-onnx-jni.so` 是预编译产物（`app/src/main/jniLibs/arm64-v8a/`，已随仓库提交，克隆后可直接构建 APK），只有修改 sherpa-onnx 或更换 onnxruntime 时才需要重建：
+
+```powershell
+pwsh -File scripts\build-sherpa-android.ps1 -Configure   # 首次或清理后
+pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装并 llvm-strip
+```
+
+要点（脚本内已固化）：
+
+- 必须使用 **CMake ≥ 3.24**（kaldifst 的 `$<LINK_LIBRARY:WHOLE_ARCHIVE>`）；便携版 CMake 路径不能含空格；ninja 用 SDK 里的 `cmake/3.22.1/bin/ninja.exe`。
+- onnxruntime 静态库放在 `third_party/sherpa-onnx/build-android-arm64-v8a/1.28.2-static/{lib,include}`，通过 `SHERPA_ONNXRUNTIME_LIB_DIR` / `SHERPA_ONNXRUNTIME_INCLUDE_DIR` 与 `SHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=ON` 传入。
+- FetchContent 的 12 个依赖包需预先放在 `third_party/sherpa-onnx-build/android-arm64-v8a/`（Windows 上 CMake 内置下载会得到 0 字节文件）。
+- `BUILD_SHARED_LIBS=OFF` → 单个 `libsherpa-onnx-jni.so` 静态包含 core 与 onnxruntime；**未 strip 时约 860 MB，strip 后约 25 MB**（`llvm-strip --strip-unneeded`）。
+
+## 验收路径（真机）
+
+1. `adb install -r app\build\outputs\apk\debug\app-debug.apk`
+2. **导入 → 识别 → 加载 → 对话**：模型库 →「📂 选择文件并识别」→ 选一个 `.gguf` → 识别卡片显示 `GGUF · A 级置信度 · 量化类型 Q4_K_M · ctx …` →「💬 开始对话」→ 等待加载 → 提问 → 流式回复与 tok/s 统计。
+3. **内置下载 → 对话**：模型库选 Qwen3-0.6B（默认 ModelScope，可切 HF 镜像）→ 下载（可暂停/继续）→ 已安装 →「💬 对话」。
+4. **语音**：模型库下载 SenseVoice-Small 与 VITS-zh-ll → 语音 Tab 等模型加载 → 授权麦克风 → 录音 → 识别结果卡片；输入文本 → 合成并播放。
+5. **设备**：查看 SoC / 指令集 / 内存 / 推荐线程数。
+
+> realme RMX5010（ColorOS）上 `adb install -r` 会被系统安装向导拦截，改用 `adb push app-debug.apk /data/local/tmp/fern.apk` + `adb shell pm install -r /data/local/tmp/fern.apk` 可直接安装；`pm grant` 授予 `RECORD_AUDIO` 会被 ColorOS 拒绝，需在录音时点系统弹窗「使用时允许」。
+
+### 真机实测记录（2026-12-18 · realme RMX5010 · Android 16 / API 36 · SM8750 · 14.75 GB RAM）
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 首页 / 设备页 | 显示 RMX5010 · SM8750 · Android 16 · 8 核 4.32 GHz · dotprod / i8mm / bf16 ✓ · llama.cpp `1.2.0-dev` 加载成功 |
+| 本地导入 → 识别 | `adb push` 的 Qwen3-0.6B GGUF（396,705,472 B）经系统文件选择器导入 → 识别为 `GGUF v3 · qwen3 · ctx 40960`（A 级，张量 310、KV 32、嵌入 1024、28 层、Tokenizer gpt2）→ 登记 |
+| 对话（GGUF / llama.cpp） | 加载 225–763 ms（4 线程，ctx 4096）；`What is 7 plus 8? One sentence.` → 回复「7加8等于15。」，生成 11 tokens · **44.9 tok/s** · 预填充 0.58 s（78 tokens）；思考标签不出现在气泡中 |
+| 内置下载 · ModelScope | Qwen3-0.6B Q4_K_M（378.3 MB）约 22 秒下完（约 11–17 MB/s，带暂停/进度），完成后卡片显示「已安装到本机」并可直接对话 |
+| 内置下载 · HF 镜像 | VITS-zh-ll 7 个文件（116.1 MB）与 SenseVoice-Small 2 个文件（228.5 MB）均下载成功，落盘字节数与远端一致（`model.int8.onnx` 239,233,841 B、`tokens.txt` 315,894 B） |
+| 语音合成（VITS） | 文本「你好，我是 Fern，一个运行在手机本地的 AI 助手。」→ 3.41 秒音频、16 kHz、合成耗时 1.19 秒，应用内 `MediaPlayer` 播放正常（词典对 `Fern`、`AI` 报 OOV 属正常忽略） |
+| 语音识别（SenseVoice） | 录音 → 解码 → 转写全链路无崩溃，3.8 秒音频识别耗时 0.08 秒；元信息正确显示「语种 未知 · 情绪 未知 · 事件 无事件」。自动化只能录到扬声器回放且被系统回声消除削弱，真实识别效果需真人说话验证 |
+| 删除模型 | 已安装卡片「删除」→ 确认弹窗 → 目录与索引记录同步移除 |
+
+## 已知限制与后续
+
+- 语音转写文本中的 sherpa 特殊标记（`<|zh|>`、`<|EMO_UNKNOWN|>` 等）已剥离；纯标点或空结果显示「（未识别到语音内容）」。
+- 仅支持 `arm64-v8a` 真机（x86_64 模拟器会因 ABI 不匹配无法安装）；最低 Android 9（API 28）。
+- 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见下节），20 项单元测试通过。
+- `app/src/main/cpp/CMakeLists.txt` 为 Debug 构建强制追加 `-O3 -DNDEBUG`：CMake 默认 Debug 下 ggml 无优化（实测仅 1.4 tok/s），加后在真机达到 45 tok/s。若要进一步提速可开 `GGML_CPU_ALL_VARIANTS`（dotprod/i8mm 多版本动态 CPU 后端），当前 45 tok/s 已够用。
+- ONNX 引擎目前只接语音（SenseVoice / VITS）；其它 ONNX 模型会识别并保存，不会加载。
+- LiteRT-LM / LiteRT / MNN / ncnn / ExecuTorch 仅识别与路由预留；safetensors 仅提示转换。
+- 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）。
+- 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）。
+- 内置目录中只有 GGUF 与 ONNX 语音模型；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单与字节数）。
+
+## 许可证
+
+- 本项目源代码以 **Apache License 2.0** 发布，见 `LICENSE`。
+- 随 APK 分发的第三方组件（llama.cpp、sherpa-onnx、ONNX Runtime、AndroidX / Compose、OkHttp 等）及其静态链接依赖的署名与许可信息见 `THIRD_PARTY_NOTICES.md`。构建未启用 espeak-ng（GPL-3.0）。
+- 内置目录的模型权重在运行期由用户自行下载、不随 APK 分发：Qwen3 / Qwen2.5 为 Apache-2.0，SenseVoice-Small 为 Apache-2.0（FunASR MODEL_LICENSE 要求署名并保留模型名），**VITS-zh-ll 上游未声明许可证**，仅建议个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型。

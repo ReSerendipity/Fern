@@ -1,0 +1,538 @@
+package com.reserendipity.fern.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.model.CatalogModel
+import com.reserendipity.fern.core.model.DownloadSource
+import com.reserendipity.fern.core.model.ModelFormat
+import com.reserendipity.fern.core.model.ModelTask
+import com.reserendipity.fern.core.model.ProbeResult
+import java.util.Locale
+
+@Composable
+fun LibraryScreen(
+    vm: LibraryViewModel,
+    onOpenChat: (String) -> Unit,
+) {
+    val installed by vm.installed.collectAsState()
+    val downloads by vm.downloads.collectAsState()
+    val importing by vm.importing.collectAsState()
+    val lastImport by vm.lastImport.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importModel(uri)
+    }
+
+    LaunchedEffect(Unit) {
+        vm.refresh()
+    }
+    LaunchedEffect(Unit) {
+        vm.events.collect { msg -> snackbar.showSnackbar(msg) }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item {
+                ScreenHeader(
+                    title = "模型库",
+                    subtitle = "内置下载源：ModelScope / HF 镜像 · 也支持导入本地 8 种端侧格式并自动识别",
+                )
+            }
+            item {
+                ImportCard(
+                    importing = importing,
+                    onPick = { picker.launch(arrayOf("*/*")) },
+                )
+            }
+            lastImport?.let { outcome ->
+                item(key = "import-result") {
+                    ImportResultCard(
+                        outcome = outcome,
+                        onOpenChat = onOpenChat,
+                        onDismiss = { vm.clearImportResult() },
+                    )
+                }
+            }
+
+            item { SectionTitle("已安装（${installed.size}）") }
+            if (installed.isEmpty()) {
+                item { EmptyInstalledCard() }
+            } else {
+                items(installed, key = { "inst-" + it.id }) { m ->
+                    InstalledCard(
+                        model = m,
+                        onOpenChat = onOpenChat,
+                        onDelete = { vm.deleteModel(m) },
+                    )
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle("内置可下载模型（${vm.catalog.size}）")
+            }
+            items(vm.catalog, key = { "cat-" + it.id }) { model ->
+                CatalogCard(
+                    model = model,
+                    installed = installed.any { it.id == model.id },
+                    dl = downloads[model.id],
+                    onDownload = { src -> vm.startDownload(model, src) },
+                    onPause = { vm.pauseDownload(model.id) },
+                    onOpenChat = onOpenChat,
+                )
+            }
+        }
+        SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("导入本地模型", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte / .safetensors 等），自动识别容器格式。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onPick, enabled = !importing) {
+                if (importing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("正在拷贝并识别…")
+                } else {
+                    Text("📂 选择文件并识别")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportResultCard(outcome: ImportOutcome, onOpenChat: (String) -> Unit, onDismiss: () -> Unit) {
+    val probe = outcome.probe
+    val borderColor = when {
+        outcome.error != null -> MaterialTheme.colorScheme.error
+        probe == null -> MaterialTheme.colorScheme.outline
+        probe.format.runnableInApp -> MaterialTheme.colorScheme.primary
+        probe.format == ModelFormat.SAFETENSORS || probe.format == ModelFormat.UNKNOWN -> MaterialTheme.colorScheme.error
+        else -> Color(0xFF3F5F8A)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.5.dp, borderColor.copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("识别结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                if (probe != null) FormatBadge(probe.format)
+                Spacer(Modifier.weight(1f))
+                if (probe != null) {
+                    Text(
+                        text = outcome.displayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            if (outcome.error != null || probe == null) {
+                Text(
+                    text = outcome.error ?: "未知错误",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onDismiss) { Text("关闭") }
+                return@Column
+            }
+
+            Text(
+                text = probe.summary,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${outcome.displayName} · ${probe.sizeBytes.readableSize()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    InfoRow("置信度", probe.confidence)
+                    InfoRow("判定依据", probe.detector)
+                    InfoRow("目标引擎", probe.format.engineName)
+                    probe.metadata.forEach { (k, v) -> InfoRow(k, v) }
+                }
+            }
+
+            if (probe.warnings.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                probe.warnings.forEach { w ->
+                    Text(
+                        text = "⚠️ $w",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            if (probe.format.runnableInApp) {
+                Text(
+                    text = "✓ 已导入并登记，可用「${probe.format.engineName}」直接加载运行",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else if (probe.format == ModelFormat.SAFETENSORS) {
+                Text(
+                    text = "已保存到本机，但 safetensors 是原始权重，需要先转换为 GGUF 或 ONNX 才能在端侧推理。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (probe.format == ModelFormat.UNKNOWN) {
+                Text(
+                    text = "未匹配到 8 种端侧格式，文件已拷贝但不会登记为可用模型。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                Text(
+                    text = "已登记为 ${probe.format.displayName} 模型（适配器已预留），本版暂不执行推理。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF2B3F63),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (outcome.canOpenChat && outcome.installed != null) {
+                    Button(onClick = { onOpenChat(outcome.installed.id) }) { Text("💬 开始对话") }
+                }
+                OutlinedButton(onClick = onDismiss) { Text("知道了") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyInstalledCard() {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Text(
+            text = "还没有已安装的模型。可从下方内置目录下载，或导入手机里的模型文件。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun InstalledCard(model: InstalledModel, onOpenChat: (String) -> Unit, onDelete: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = model.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                TaskBadge(model.task)
+                Pill(model.formatId.uppercase(Locale.ROOT), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${model.sizeBytes.readableSize()} · ${model.sourceLabel} · ${model.summary}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (model.task == ModelTask.CHAT) {
+                    Button(onClick = { onOpenChat(model.id) }) { Text("💬 对话") }
+                }
+                TextButton(onClick = { confirm = true }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("删除模型？") },
+            text = { Text("将删除「${model.name}」以及本机保存的模型文件（${model.sizeBytes.readableSize()}），此操作不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    onDelete()
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SourceChip(text: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = bg,
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clickable(enabled = enabled) { onClick() },
+    ) {
+        Text(
+            text = if (selected) "● $text" else "○ $text",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) fg else fg.copy(alpha = 0.45f),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun CatalogCard(
+    model: CatalogModel,
+    installed: Boolean,
+    dl: DownloadState?,
+    onDownload: (DownloadSource) -> Unit,
+    onPause: () -> Unit,
+    onOpenChat: (String) -> Unit,
+) {
+    var source by remember(model.id) { mutableStateOf(model.defaultSource) }
+    val running = dl?.status == DownloadStatus.RUNNING
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = model.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                TaskBadge(model.task)
+                Spacer(Modifier.width(6.dp))
+                FormatBadge(model.format)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = model.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(model.paramsLabel, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                Pill(model.sizeLabel, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                Pill("内存 ${model.recommendedRam}", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("下载源", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                model.sources.keys.forEach { src ->
+                    SourceChip(
+                        text = src.label,
+                        selected = src == source,
+                        enabled = !running,
+                        onClick = { source = src },
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            val repo = model.sources[source].orEmpty()
+            Text(
+                text = when {
+                    model.sources.size == 1 && source == DownloadSource.HF_MIRROR ->
+                        "仓库 $repo · 该语音模型仅在 HF 镜像提供（ModelScope 无同名仓库）"
+                    else -> "仓库 $repo @ ${source.label}"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+
+            when {
+                dl != null && dl.status == DownloadStatus.RUNNING -> {
+                    val p = dl.progress
+                    if (p == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(8.dp), strokeCap = StrokeCap.Round)
+                        Spacer(Modifier.height(6.dp))
+                        Text("正在连接下载源…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { p.overallFraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            strokeCap = StrokeCap.Round,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "文件 ${p.fileIndex.coerceAtMost(p.fileCount - 1) + 1}/${p.fileCount} · ${p.fileName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val speedText = if (p.bytesPerSec > 0) " · ${p.bytesPerSec.readableSize()}/s" else ""
+                        Text(
+                            text = "${(p.overallFraction * 100).toInt()}% · ${p.overallDownloaded.readableSize()} / ${p.overallTotal.readableSize()}$speedText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = onPause) { Text("⏸ 暂停") }
+                    }
+                }
+                dl != null && dl.status == DownloadStatus.PAUSED -> {
+                    val p = dl.progress
+                    if (p != null) {
+                        LinearProgressIndicator(
+                            progress = { p.overallFraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            strokeCap = StrokeCap.Round,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "已暂停 · ${(p.overallFraction * 100).toInt()}% · ${p.overallDownloaded.readableSize()} / ${p.overallTotal.readableSize()}（已保留 .part，可断点续传）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Button(onClick = { onDownload(dl.source) }) { Text("▶ 继续下载 · ${dl.source.label}") }
+                }
+                dl != null && dl.status == DownloadStatus.FAILED -> {
+                    Text(
+                        text = "下载失败：${dl.message ?: "未知错误"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { onDownload(dl.source) }) { Text("重试 · ${dl.source.label}") }
+                }
+                installed -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("✓ 已安装到本机", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        if (model.task == ModelTask.CHAT) {
+                            Button(
+                                onClick = { onOpenChat(model.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) { Text("💬 对话") }
+                        }
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = { onDownload(source) },
+                        enabled = source in model.sources,
+                    ) { Text("⬇ 下载到本机（${model.sizeLabel}）· ${source.label}") }
+                }
+            }
+        }
+    }
+}

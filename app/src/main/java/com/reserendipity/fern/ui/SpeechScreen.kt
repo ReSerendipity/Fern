@@ -1,0 +1,496 @@
+package com.reserendipity.fern.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.device.AudioRecorder
+import com.reserendipity.fern.core.model.ModelTask
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+@Composable
+fun SpeechScreen(vm: SpeechViewModel, onGoLibrary: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val state by vm.state.collectAsState()
+    val installed by vm.installed.collectAsState()
+    val asrModels = installed.filter { it.task == ModelTask.ASR }
+    val ttsModels = installed.filter { it.task == ModelTask.TTS }
+
+    val recording by vm.recorder.recording.collectAsState()
+    val amplitude by vm.recorder.amplitude.collectAsState()
+    val elapsedMs by vm.recorder.elapsedMs.collectAsState()
+    val reachedLimit by vm.recorder.reachedLimit.collectAsState()
+
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var startAfterGrant by remember { mutableStateOf(false) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+        if (granted && startAfterGrant) vm.startRecording()
+        startAfterGrant = false
+    }
+
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        vm.onScreenVisible()
+        onDispose { vm.onScreenHidden() }
+    }
+    LaunchedEffect(reachedLimit) {
+        if (reachedLimit) vm.stopRecordingAndTranscribe()
+    }
+
+    val canRecord = asrModels.isNotEmpty() && state.asrLoaded && !state.isTranscribing
+    val onMicClick = {
+        when {
+            recording -> vm.stopRecordingAndTranscribe()
+            state.isTranscribing -> Unit
+            !hasPermission -> {
+                startAfterGrant = true
+                permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+            canRecord -> vm.startRecording()
+            else -> Unit
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+    ) {
+        ScreenHeader(
+            title = "语音",
+            subtitle = "离线语音识别 SenseVoice + 离线语音合成 VITS · ONNX 模型，由 sherpa-onnx 在本机运行",
+        )
+
+        state.engineError?.let { err ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            ) {
+                Text(
+                    text = "⚠️ $err",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+
+        // ============================ ASR ============================
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🎙️ 语音识别", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    when {
+                        state.asrLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        state.loadingAsr -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
+                        asrModels.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
+                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+
+                if (asrModels.isEmpty()) {
+                    Text(
+                        text = "还没有安装 ONNX 语音识别模型。推荐 SenseVoice-Small（约 228 MB，中/英/日/韩/粤，离线转写）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
+                } else {
+                    ModelSelectorRow(
+                        models = asrModels,
+                        selectedId = state.selectedAsrId,
+                        onSelect = vm::selectAsr,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (recording) {
+                                val a = amplitude.coerceIn(0f, 1f)
+                                Box(
+                                    Modifier
+                                        .size(84.dp + (24 * a).dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f)),
+                                )
+                            }
+                            val micEnabled = recording || canRecord || !hasPermission
+                            val bg = when {
+                                recording -> MaterialTheme.colorScheme.error
+                                canRecord -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(CircleShape)
+                                    .background(bg)
+                                    .clickable(enabled = micEnabled && !state.isTranscribing) { onMicClick() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (recording) "⏹" else "🎙️",
+                                    fontSize = 30.sp,
+                                    color = if (recording || canRecord) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            val statusText = when {
+                                recording -> "正在聆听… 再次点击结束并识别"
+                                state.isTranscribing -> "正在离线识别…"
+                                state.loadingAsr -> "模型加载中，请稍候…"
+                                !state.asrLoaded -> "模型尚未就绪"
+                                else -> "点击麦克风开始录音（最长 ${AudioRecorder.MAX_SECONDS} 秒）"
+                            }
+                            Text(statusText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(6.dp))
+                            val mm = (elapsedMs / 1000) / 60
+                            val ss = (elapsedMs / 1000) % 60
+                            Text(
+                                text = String.format(Locale.US, "%02d:%02d / %02d:00", mm, ss, AudioRecorder.MAX_SECONDS / 60),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { (elapsedMs / (AudioRecorder.MAX_SECONDS * 1000f)).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp),
+                                strokeCap = StrokeCap.Round,
+                                color = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                            if (recording) {
+                                Spacer(Modifier.height(5.dp))
+                                LinearProgressIndicator(
+                                    progress = { amplitude.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                                    strokeCap = StrokeCap.Round,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    if (recording) {
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { vm.cancelRecording() }) { Text("取消本次录音") }
+                    }
+
+                    if (state.isTranscribing) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("正在离线识别…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    state.recordError?.let { err ->
+                        Spacer(Modifier.height(6.dp))
+                        Text("⚠️ $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+
+                    if (state.transcript.isNotEmpty() || state.transcriptMeta.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("识别结果", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.weight(1f))
+                                    if (state.transcript.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(state.transcript))
+                                                copied = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        ) { Text(if (copied) "已复制 ✓" else "复制") }
+                                    }
+                                }
+                                if (state.transcript.isNotEmpty()) {
+                                    Text(state.transcript, style = MaterialTheme.typography.bodyLarge)
+                                }
+                                if (state.transcriptMeta.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = state.transcriptMeta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================ TTS ============================
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🔊 语音合成", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    when {
+                        state.ttsLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        state.loadingTts -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
+                        ttsModels.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
+                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+
+                if (ttsModels.isEmpty()) {
+                    Text(
+                        text = "还没有安装 ONNX 语音合成模型。推荐 VITS-zh-ll 中文 TTS（约 116 MB，多说话人，离线生成 WAV）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
+                } else {
+                    ModelSelectorRow(
+                        models = ttsModels,
+                        selectedId = state.selectedTtsId,
+                        onSelect = vm::selectTts,
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = state.ttsText,
+                        onValueChange = vm::updateTtsText,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("要朗读的文本") },
+                        minLines = 2,
+                        maxLines = 5,
+                        enabled = !state.isSynthesizing,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+
+                    if (state.ttsNumSpeakers > 1) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("说话人", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            OutlinedButton(
+                                onClick = { vm.setSid(state.ttsSid - 1) },
+                                enabled = state.ttsSid > 0 && !state.isSynthesizing,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) { Text("−") }
+                            Text(
+                                text = "${state.ttsSid + 1} / ${state.ttsNumSpeakers}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                            OutlinedButton(
+                                onClick = { vm.setSid(state.ttsSid + 1) },
+                                enabled = state.ttsSid < state.ttsNumSpeakers - 1 && !state.isSynthesizing,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) { Text("+") }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = String.format(Locale.US, "语速 %.2fx", state.ttsSpeed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(78.dp),
+                        )
+                        Slider(
+                            value = state.ttsSpeed,
+                            onValueChange = vm::setSpeed,
+                            valueRange = 0.5f..2.0f,
+                            enabled = !state.isSynthesizing,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { vm.synthesizeAndPlay() },
+                            enabled = state.ttsLoaded && !state.isSynthesizing && state.ttsText.isNotBlank(),
+                        ) {
+                            if (state.isSynthesizing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("合成中…")
+                            } else {
+                                Text("🔊 合成并播放")
+                            }
+                        }
+                        if (state.ttsWavPath != null && !state.isSynthesizing) {
+                            OutlinedButton(onClick = vm::togglePlayback) {
+                                Text(if (state.isPlaying) "⏹ 停止播放" else "▶ 播放")
+                            }
+                        }
+                    }
+
+                    if (state.isPlaying || state.playbackDurMs > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        val frac = if (state.playbackDurMs > 0) {
+                            (state.playbackPosMs.toFloat() / state.playbackDurMs).coerceIn(0f, 1f)
+                        } else 0f
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier.fillMaxWidth().height(5.dp),
+                            strokeCap = StrokeCap.Round,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = String.format(
+                                Locale.US, "%d:%02d / %d:%02d",
+                                state.playbackPosMs / 60000, (state.playbackPosMs / 1000) % 60,
+                                state.playbackDurMs / 60000, (state.playbackDurMs / 1000) % 60,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (state.ttsResultInfo.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = state.ttsResultInfo,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.ttsError?.let { err ->
+                        Spacer(Modifier.height(6.dp))
+                        Text("⚠️ $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "语音引擎：sherpa-onnx（自编译 JNI，ONNX Runtime 静态链接）· 录音 16 kHz 单声道 · 识别与合成全程离线",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+        )
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun ModelSelectorRow(
+    models: List<InstalledModel>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+) {
+    val selected = models.firstOrNull { it.id == selectedId } ?: models.first()
+    if (models.size > 1) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            models.forEach { m ->
+                val isSel = m.id == selected.id
+                Pill(
+                    text = (if (isSel) "● " else "○ ") + m.name,
+                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { onSelect(m.id) },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    Text(
+        text = "模型：${selected.name} · ${selected.sizeBytes.readableSize()} · ${selected.sourceLabel}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}

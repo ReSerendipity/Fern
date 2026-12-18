@@ -1,0 +1,56 @@
+package com.reserendipity.fern.core.engine
+
+import com.reserendipity.fern.core.model.ModelFormat
+
+/**
+ * 推理引擎适配器约定。
+ * 首版真正可用的只有：
+ *  - GGUF  → llama.cpp（libfern_llama.so）
+ *  - ONNX  → sherpa-onnx（libsherpa-onnx-jni.so，语音 ASR/TTS）
+ * 其余格式以 available=false 的占位适配器存在，格式识别与路由已打通，接入引擎时只需替换实现。
+ */
+interface EngineAdapter {
+    val displayName: String
+    val supportedFormats: Set<ModelFormat>
+    val available: Boolean
+    val note: String
+
+    /** 该格式是否支持在本应用中直接加载运行 */
+    fun canRun(format: ModelFormat): Boolean = available && format in supportedFormats
+}
+
+object EngineRegistry {
+
+    val llamaCpp = object : EngineAdapter {
+        override val displayName = "llama.cpp（JNI 自编译）"
+        override val supportedFormats = setOf(ModelFormat.GGUF)
+        override val available = true
+        override val note = "对话 LLM：加载 GGUF → 流式生成"
+    }
+
+    val sherpaOnnx = object : EngineAdapter {
+        override val displayName = "sherpa-onnx（JNI 自编译）"
+        override val supportedFormats = setOf(ModelFormat.ONNX)
+        override val available = true
+        override val note = "语音：SenseVoice 离线识别 + VITS 离线合成"
+    }
+
+    private fun placeholder(name: String, format: ModelFormat, note: String) = object : EngineAdapter {
+        override val displayName = name
+        override val supportedFormats = setOf(format)
+        override val available = false
+        override val note = note
+    }
+
+    val litertLm = placeholder("LiteRT-LM 适配器", ModelFormat.LITERT_LM, "已预留：识别 .litertlm 容器，等待接入 LiteRT-LM 运行时")
+    val litert = placeholder("LiteRT 适配器", ModelFormat.TFLITE, "已预留：识别 .tflite/.task，等待接入 LiteRT 解释器")
+    val mnn = placeholder("MNN 适配器", ModelFormat.MNN, "已预留：识别 .mnn，等待接入 MNN JNI")
+    val ncnn = placeholder("ncnn 适配器", ModelFormat.NCNN, "已预留：识别 .param + .bin，等待接入 ncnn JNI")
+    val executorch = placeholder("ExecuTorch 适配器", ModelFormat.EXECUTORCH, "已预留：识别 .pte，等待接入 ExecuTorch 运行时")
+
+    val all: List<EngineAdapter> = listOf(
+        llamaCpp, sherpaOnnx, litertLm, litert, mnn, ncnn, executorch,
+    )
+
+    fun forFormat(format: ModelFormat): EngineAdapter? = all.firstOrNull { format in it.supportedFormats }
+}

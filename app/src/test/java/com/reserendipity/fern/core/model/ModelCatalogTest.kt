@@ -1,0 +1,70 @@
+package com.reserendipity.fern.core.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 校验内置模型目录：仓库、文件大小、下载 URL 与默认源。 */
+class ModelCatalogTest {
+
+    @Test
+    fun catalog_has_expected_models() {
+        assertEquals(5, ModelCatalog.models.size)
+        assertEquals(5, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
+    }
+
+    @Test
+    fun default_sources_prefer_modelscope_then_hf_mirror() {
+        ModelCatalog.models.forEach { m ->
+            if (m.sources.containsKey(DownloadSource.MODELSCOPE)) {
+                assertEquals(DownloadSource.MODELSCOPE, m.defaultSource)
+            } else {
+                assertEquals(DownloadSource.HF_MIRROR, m.defaultSource)
+            }
+        }
+        ModelCatalog.models.filter { it.task == ModelTask.CHAT }.forEach {
+            assertTrue(it.sources.containsKey(DownloadSource.MODELSCOPE))
+            assertTrue(it.sources.containsKey(DownloadSource.HF_MIRROR))
+        }
+    }
+
+    @Test
+    fun download_urls_use_hf_mirror_or_modelscope() {
+        ModelCatalog.models.forEach { m ->
+            m.sources.forEach { (source, repo) ->
+                m.files.forEach { rf ->
+                    val url = m.buildUrl(source, rf)
+                    assertNotNull("url missing for ${m.id}/${rf.path}", url)
+                    val expectedPrefix = when (source) {
+                        DownloadSource.HF_MIRROR -> "https://hf-mirror.com/$repo/resolve/main/"
+                        DownloadSource.MODELSCOPE -> "https://modelscope.cn/models/$repo/resolve/master/"
+                    }
+                    assertTrue("unexpected url: $url", url!!.startsWith(expectedPrefix))
+                    assertTrue(url.endsWith(rf.path))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun entry_file_is_part_of_files_and_sizes_are_positive() {
+        ModelCatalog.models.forEach { m ->
+            assertTrue("${m.id} entryFile missing", m.files.any { it.path == m.entryFile })
+            assertTrue("${m.id} has no files", m.files.isNotEmpty())
+            m.files.forEach { assertTrue("${m.id}/${it.path} size", it.sizeBytes > 0) }
+            assertEquals(m.files.sumOf { it.sizeBytes }, m.totalBytes)
+            assertTrue(m.recommendedRam.isNotBlank())
+        }
+    }
+
+    @Test
+    fun speech_models_are_hf_mirror_only() {
+        ModelCatalog.models.filter { it.task == ModelTask.ASR || it.task == ModelTask.TTS }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+        }
+    }
+}

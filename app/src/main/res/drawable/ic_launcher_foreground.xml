@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 简化的蕨叶：一条主脉 + 四对叶片 -->
+    <path
+        android:strokeColor="#E9F5E5"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,84 C54,70 54,52 54,26" />
+    <path
+        android:fillColor="#BFE3B0"
+        android:pathData="M54,66 C46,62 40,54 39,44 C47,46 52,54 54,62 Z" />
+    <path
+        android:fillColor="#BFE3B0"
+        android:pathData="M54,56 C62,52 68,44 69,34 C61,36 56,44 54,52 Z" />
+    <path
+        android:fillColor="#D7F0C9"
+        android:pathData="M54,44 C47,41 42,34 41,26 C48,28 52,34 54,41 Z" />
+    <path
+        android:fillColor="#D7F0C9"
+        android:pathData="M54,36 C60,33 64,27 65,20 C59,22 55,27 54,33 Z" />
+</vector>
