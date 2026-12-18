@@ -26,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,17 +56,22 @@ import com.reserendipity.fern.core.data.InstalledModel
 import java.util.Locale
 
 /**
- * 「对话」Tab：底部导航常驻入口。
- * 默认加载上次使用的 GGUF 对话模型；可在标题处切换已安装的对话模型。
+ * 对话页（二级页面，从首页快捷卡片或模型库进入，顶部返回箭头回到之前的 Tab）。
+ * 可在标题处切换其他已安装的 GGUF 对话模型。
  */
 @Composable
-fun ChatScreen(vm: ChatViewModel, chatModels: List<InstalledModel>, onGoLibrary: () -> Unit) {
+fun ChatScreen(
+    vm: ChatViewModel,
+    modelId: String,
+    chatModels: List<InstalledModel>,
+    onBack: () -> Unit,
+) {
     val state by vm.state.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(Unit) { vm.ensureDefaultModel() }
+    LaunchedEffect(modelId) { vm.openModel(modelId) }
 
     val messages = state.messages
     LaunchedEffect(messages.size) {
@@ -82,52 +88,47 @@ fun ChatScreen(vm: ChatViewModel, chatModels: List<InstalledModel>, onGoLibrary:
         // ---------------- 顶栏 ----------------
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = onBack) {
+                    FernIcon(R.drawable.ic_arrow_back, size = 24.dp, tint = MaterialTheme.colorScheme.onSurface)
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    if (state.loadStatus == LoadStatus.NO_MODEL) {
-                        Text(
-                            text = "对话",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    } else {
-                        Box {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = chatModels.size > 1 && !state.isGenerating) { menuOpen = true },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = state.modelName.ifBlank { "对话" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = chatModels.size > 1 && !state.isGenerating) { menuOpen = true },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = state.modelName.ifBlank { "对话" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (chatModels.size > 1) {
+                                Spacer(Modifier.width(2.dp))
+                                FernIcon(
+                                    R.drawable.ic_arrow_drop_down,
+                                    size = 22.dp,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (chatModels.size > 1) {
-                                    Spacer(Modifier.width(2.dp))
-                                    FernIcon(
-                                        R.drawable.ic_arrow_drop_down,
-                                        size = 22.dp,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                chatModels.forEach { m ->
-                                    val current = m.id == state.modelId
-                                    DropdownMenuItem(
-                                        text = { Text(if (current) "${m.name}（当前）" else m.name) },
-                                        onClick = {
-                                            menuOpen = false
-                                            if (!current) vm.openModel(m.id)
-                                        },
-                                    )
-                                }
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            chatModels.forEach { m ->
+                                val current = m.id == state.modelId
+                                DropdownMenuItem(
+                                    text = { Text(if (current) "${m.name}（当前）" else m.name) },
+                                    onClick = {
+                                        menuOpen = false
+                                        if (!current) vm.openModel(m.id)
+                                    },
+                                )
                             }
                         }
                     }
@@ -139,7 +140,6 @@ fun ChatScreen(vm: ChatViewModel, chatModels: List<InstalledModel>, onGoLibrary:
                         LoadStatus.LOADING -> "正在加载模型…"
                         LoadStatus.FAILED -> "加载失败"
                         LoadStatus.IDLE -> "已卸载"
-                        LoadStatus.NO_MODEL -> "未安装 GGUF 对话模型"
                     }
                     Text(
                         text = sub,
@@ -159,13 +159,6 @@ fun ChatScreen(vm: ChatViewModel, chatModels: List<InstalledModel>, onGoLibrary:
         // ---------------- 主体 ----------------
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state.loadStatus) {
-                LoadStatus.NO_MODEL -> CenterPane(
-                    title = "还没有可对话的模型",
-                    detail = "在模型库下载 Qwen3-0.6B 等 GGUF 对话模型，或导入本地 GGUF 文件，加载后即可在这里离线对话。",
-                    showSpinner = false,
-                    primaryText = "去模型库下载",
-                    onPrimary = onGoLibrary,
-                )
                 LoadStatus.LOADING, LoadStatus.IDLE -> CenterPane(
                     title = if (state.loadStatus == LoadStatus.LOADING) "正在加载模型…" else "模型已卸载",
                     detail = if (state.loadStatus == LoadStatus.LOADING) {
@@ -201,56 +194,54 @@ fun ChatScreen(vm: ChatViewModel, chatModels: List<InstalledModel>, onGoLibrary:
         }
 
         // ---------------- 输入栏 ----------------
-        if (state.loadStatus != LoadStatus.NO_MODEL) {
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(if (state.loadStatus == LoadStatus.READY) "给 Fern 发消息…" else "模型就绪后可输入") },
-                        maxLines = 4,
-                        shape = RoundedCornerShape(22.dp),
-                        enabled = state.loadStatus == LoadStatus.READY && !state.isGenerating,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = {
-                            if (input.isNotBlank() && !state.isGenerating) {
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text(if (state.loadStatus == LoadStatus.READY) "给 Fern 发消息…" else "模型就绪后可输入") },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(22.dp),
+                    enabled = state.loadStatus == LoadStatus.READY && !state.isGenerating,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (input.isNotBlank() && !state.isGenerating) {
+                            vm.send(input)
+                            input = ""
+                        }
+                    }),
+                )
+                Spacer(Modifier.width(8.dp))
+                if (state.isGenerating) {
+                    Button(
+                        onClick = { vm.stopGenerating() },
+                        modifier = Modifier.height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                    ) {
+                        FernIcon(R.drawable.ic_stop, size = 16.dp, tint = MaterialTheme.colorScheme.onError)
+                        Spacer(Modifier.width(6.dp))
+                        Text("停止")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (input.isNotBlank() && state.loadStatus == LoadStatus.READY) {
                                 vm.send(input)
                                 input = ""
                             }
-                        }),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    if (state.isGenerating) {
-                        Button(
-                            onClick = { vm.stopGenerating() },
-                            modifier = Modifier.height(52.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                        ) {
-                            FernIcon(R.drawable.ic_stop, size = 16.dp, tint = MaterialTheme.colorScheme.onError)
-                            Spacer(Modifier.width(6.dp))
-                            Text("停止")
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (input.isNotBlank() && state.loadStatus == LoadStatus.READY) {
-                                    vm.send(input)
-                                    input = ""
-                                }
-                            },
-                            modifier = Modifier.height(52.dp),
-                            enabled = state.loadStatus == LoadStatus.READY && input.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                        ) {
-                            FernIcon(R.drawable.ic_send, size = 18.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Text("发送")
-                        }
+                        },
+                        modifier = Modifier.height(52.dp),
+                        enabled = state.loadStatus == LoadStatus.READY && input.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        FernIcon(R.drawable.ic_send, size = 18.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("发送")
                     }
                 }
             }

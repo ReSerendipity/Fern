@@ -1,6 +1,5 @@
 package com.reserendipity.fern.ui
 
-import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,7 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class LoadStatus { IDLE, LOADING, READY, FAILED, NO_MODEL }
+enum class LoadStatus { IDLE, LOADING, READY, FAILED }
 
 /**
  * 把 Qwen3 等模型输出里的 `<think>…</think>` 思考段和正式回答分开。
@@ -75,36 +74,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private var loadJob: Job? = null
     private var genJob: Job? = null
     private var nextId = 1L
-    private val prefs = container.appContext.getSharedPreferences("fern_chat", Context.MODE_PRIVATE)
-
-    /** 从首页 / 模型库进入对话：直接加载并切换到指定模型。 */
+    /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
     fun openModel(modelId: String) = ensureModel(modelId)
-
-    /**
-     * 进入「对话」Tab 时调用：当前模型仍有效就保持不变；否则依次回退到上次使用的模型、
-     * 第一个已安装的 GGUF 对话模型；一个都没有时进入 NO_MODEL 空态。
-     */
-    fun ensureDefaultModel() {
-        val chatModels = container.modelStore.installed.value
-            .filter { it.task == ModelTask.CHAT && it.formatId == ModelFormat.GGUF.id }
-        val cur = _state.value
-        if (chatModels.isEmpty()) {
-            loadJob?.cancel()
-            val hadModel = cur.modelId.isNotBlank()
-            _state.value = ChatUiState(loadStatus = LoadStatus.NO_MODEL)
-            if (hadModel) {
-                viewModelScope.launch {
-                    stopGenerationAndWait()
-                    withContext(Dispatchers.IO) { container.llamaEngine.unload() }
-                }
-            }
-            return
-        }
-        if (cur.modelId.isNotBlank() && cur.loadStatus != LoadStatus.NO_MODEL && chatModels.any { it.id == cur.modelId }) return
-        val last = prefs.getString(KEY_LAST_MODEL, null)
-        val pick = chatModels.firstOrNull { it.id == last }?.id ?: chatModels.first().id
-        ensureModel(pick)
-    }
 
     /** 进入对话页时调用：确保该模型已加载到 llama.cpp（同一模型不重复加载）。 */
     fun ensureModel(modelId: String) {
@@ -144,7 +115,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val now = _state.value
             if (now.modelId != modelId || now.loadStatus != LoadStatus.LOADING) return@launch
             result.onSuccess { info ->
-                prefs.edit().putString(KEY_LAST_MODEL, modelId).apply()
                 _state.update { st ->
                     if (st.modelId != modelId) st else st.copy(
                         loadStatus = LoadStatus.READY,
@@ -248,10 +218,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     /** 加载失败后重试（重置为 IDLE 后重新 ensureModel）。 */
     fun retryLoad() {
         val id = _state.value.modelId
-        if (id.isBlank()) {
-            ensureDefaultModel()
-            return
-        }
+        if (id.isBlank()) return
         _state.update { it.copy(loadStatus = LoadStatus.IDLE, loadError = null) }
         ensureModel(id)
     }
@@ -308,6 +275,5 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     companion object {
         /** 上下文里最多带入的历史消息条数（不含当前提问与系统提示词） */
         private const val MAX_HISTORY_MESSAGES = 12
-        private const val KEY_LAST_MODEL = "last_model_id"
     }
 }
