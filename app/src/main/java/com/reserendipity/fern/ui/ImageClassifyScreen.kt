@@ -71,7 +71,7 @@ fun ImageClassifyScreen(
     ) {
         ScreenHeader(
             title = "图像分类",
-            subtitle = "TFLite / LiteRT 与 ExecuTorch 双引擎离线分类 · 全流程本机推理不上传图片",
+            subtitle = "TFLite / LiteRT、ExecuTorch 与 ONNX Runtime 三引擎离线分类 · 全流程本机推理不上传图片",
             onBack = onBack,
         )
 
@@ -112,7 +112,7 @@ fun ImageClassifyScreen(
 
                 if (state.models.isEmpty()) {
                     Text(
-                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）或 EfficientNetV2-S · ExecuTorch（约 32 MB），均为 ImageNet-1k 1000 类。",
+                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）、EfficientNetV2-S · ExecuTorch（约 32 MB）或 MobileNetV2 · ONNX（约 14 MB），均为 ImageNet-1k 1000 类。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

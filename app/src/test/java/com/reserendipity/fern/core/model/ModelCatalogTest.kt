@@ -10,8 +10,8 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(12, ModelCatalog.models.size)
-        assertEquals(12, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(13, ModelCatalog.models.size)
+        assertEquals(13, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
@@ -20,6 +20,7 @@ class ModelCatalogTest {
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.EXECUTORCH })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.DETECT && it.format == ModelFormat.TFLITE })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.SEGMENT && it.format == ModelFormat.TFLITE })
     }
@@ -87,6 +88,22 @@ class ModelCatalogTest {
             val labels = it.files.firstOrNull { f -> f.path == "imagenet_classes.txt" }
             assertNotNull(labels)
             assertTrue(labels!!.overrideRepo!!.startsWith("byoussef/"))
+        }
+        // ONNX 图像分类模型（MobileNetV2）只在 HF 镜像有：单文件 .onnx + 共享 imagenet_classes.txt
+        ModelCatalog.models.filter { it.format == ModelFormat.ONNX && it.task == ModelTask.CLASSIFY }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+            assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
+            assertTrue(it.entryFile.endsWith(".onnx"))
+            assertEquals("mobilenetv2-onnx", it.id)
+            assertEquals("onnxmodelzoo/mobilenet_v2_Opset17", it.sources[DownloadSource.HF_MIRROR])
+            val model = it.files.firstOrNull { f -> f.path == it.entryFile }
+            assertNotNull(model)
+            assertEquals(13_992_248L, model!!.sizeBytes)
+            assertTrue(it.description.contains("ONNX Runtime"))
+            val labels = it.files.firstOrNull { f -> f.path == "imagenet_classes.txt" }
+            assertNotNull(labels)
+            assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", labels!!.overrideRepo)
+            assertEquals(10_472L, labels.sizeBytes)
         }
     }
 

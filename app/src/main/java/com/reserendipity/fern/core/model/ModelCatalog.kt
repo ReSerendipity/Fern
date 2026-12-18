@@ -63,7 +63,7 @@ data class CatalogModel(
 
 /**
  * 内置模型目录：所有下载地址均为 hf-mirror.com 或 modelscope.cn 上的真实仓库
- * （2026-12-18 实测文件大小与可访问性）。
+ * （2026-12-19 实测文件大小与可访问性）。
  * ONNX 语音模型目前只在 HF 镜像上有完整的 sherpa-onnx 配套文件。
  */
 object ModelCatalog {
@@ -76,6 +76,7 @@ object ModelCatalog {
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
+    private const val REPO_MOBILENETV2_ONNX = "onnxmodelzoo/mobilenet_v2_Opset17"
     private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
     private const val REPO_SELFIE_SEG = "litert-community/MediaPipe-Selfie-Segmentation"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
@@ -217,6 +218,23 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("ExecuTorch", "EfficientNetV2-S", "ImageNet-1k"),
             license = "Apache-2.0（EfficientNetV2-S / torchvision）",
+        ),
+        CatalogModel(
+            id = "mobilenetv2-onnx",
+            name = "MobileNetV2 · ONNX",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.ONNX,
+            paramsLabel = "MobileNetV2 · 1000 类",
+            description = "ImageNet-1k 图像分类模型（torchvision MobileNetV2，float32，约 14 MB，单文件 .onnx，IR 8 / opset 17，输入 1×3×224×224 NCHW、输出 1×1000），由 ONNX Runtime 1.20.0 在 CPU 上加载；选择任意图片识别 Top-5 类别，用于验证 ONNX 图像分类链路。",
+            files = listOf(
+                RemoteFile("mobilenet_v2_Opset17.onnx", 13_992_248L),
+                RemoteFile("imagenet_classes.txt", 10_472L, overrideRepo = REPO_MOBILENETV4_TFLITE),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV2_ONNX),
+            entryFile = "mobilenet_v2_Opset17.onnx",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("ONNX Runtime", "MobileNetV2", "ImageNet-1k"),
+            license = "Apache-2.0（MobileNetV2 / torchvision）",
         ),
         CatalogModel(
             id = "efficientdet-lite0-tflite",

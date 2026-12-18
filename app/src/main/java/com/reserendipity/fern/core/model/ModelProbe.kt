@@ -116,7 +116,7 @@ object ModelProbe {
                 },
                 warnings = buildList {
                     if (ext != "onnx") add("扩展名不是 .onnx，但内容符合 ONNX ModelProto 结构")
-                    add("ONNX 为通用模型格式；本版 Fern 的 ONNX 引擎用于语音（ASR / TTS），非语音 ONNX 仅保存文件")
+                    add("ONNX 运行时已接入：单输入 float32 4 维张量（NCHW/NHWC）图像分类模型可在「图像分类」页加载（ONNX Runtime 1.20.0），同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；语音模型（SenseVoice / VITS，sherpa-onnx）请使用内置下载")
                     if (File(file.path + ".data").exists() || File(file.path + ".data").length() > 0) {
                         add("检测到外置权重文件 .data，请一并保留")
                     }

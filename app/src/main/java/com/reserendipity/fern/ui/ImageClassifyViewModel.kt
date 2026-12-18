@@ -41,8 +41,9 @@ data class ClassifyUiState(
 )
 
 /**
- * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，NHWC 224）与 ExecuTorch（NCHW 384）
- * 两种已安装分类模型，按模型格式分发到对应引擎；同一时刻只保留一个引擎加载。
+ * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，拉伸缩放 NHWC/NCHW）、ExecuTorch（NCHW 384）
+ * 与 ONNX Runtime（NCHW/NHWC 自适应）三种已安装分类模型，按模型格式分发到对应引擎；
+ * 同一时刻只保留一个引擎加载。
  */
 class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() {
     private val app = container.appContext
@@ -74,7 +75,9 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                 if (!visible) return@collect
                 val classifyModels = list.filter {
                     it.task == ModelTask.CLASSIFY &&
-                        (it.formatId == ModelFormat.TFLITE.id || it.formatId == ModelFormat.EXECUTORCH.id)
+                        (it.formatId == ModelFormat.TFLITE.id ||
+                            it.formatId == ModelFormat.EXECUTORCH.id ||
+                            it.formatId == ModelFormat.ONNX.id)
                 }
                 _state.update { it.copy(models = classifyModels) }
                 val preferred = pendingPreferredId?.takeIf { id -> classifyModels.any { it.id == id } }
@@ -122,12 +125,14 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     private fun engineFor(model: InstalledModel?): ImageClassifyEngine? = when (model?.formatId) {
         ModelFormat.TFLITE.id -> container.tfliteEngine
         ModelFormat.EXECUTORCH.id -> container.executorchEngine
+        ModelFormat.ONNX.id -> container.onnxClassifyEngine
         else -> null
     }
 
     private fun engineDisplayName(model: InstalledModel): String = when (model.formatId) {
         ModelFormat.TFLITE.id -> "LiteRT"
         ModelFormat.EXECUTORCH.id -> "ExecuTorch"
+        ModelFormat.ONNX.id -> "ONNX Runtime"
         else -> model.formatId
     }
 
@@ -136,6 +141,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         val ext = when (model.formatId) {
             ModelFormat.TFLITE.id -> ".tflite"
             ModelFormat.EXECUTORCH.id -> ".pte"
+            ModelFormat.ONNX.id -> ".onnx"
             else -> return null
         }
         if (model.entryFile.endsWith(ext, ignoreCase = true)) return File(model.entryFile)
@@ -168,7 +174,11 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         }
         val file = modelFile(model)
         if (file == null || !file.exists() || file.length() == 0L) {
-            val ext = if (model.formatId == ModelFormat.EXECUTORCH.id) ".pte" else ".tflite"
+            val ext = when (model.formatId) {
+                ModelFormat.EXECUTORCH.id -> ".pte"
+                ModelFormat.ONNX.id -> ".onnx"
+                else -> ".tflite"
+            }
             _state.update {
                 it.copy(
                     engineLoading = false,
@@ -274,7 +284,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         val model = s.models.firstOrNull { it.id == s.selectedModelId }
         val engine = engineFor(model)
         if (model == null || engine == null) {
-            _state.update { it.copy(error = "请先下载并选择图像分类模型（TFLite / LiteRT 或 ExecuTorch）") }
+            _state.update { it.copy(error = "请先下载并选择图像分类模型（TFLite / LiteRT、ExecuTorch 或 ONNX）") }
             return
         }
         val file = modelFile(model)
@@ -316,6 +326,8 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                 "找不到 LiteRT 原生库（libtensorflowlite_jni.so）：$raw"
             raw.contains("libexecutorch", ignoreCase = true) ->
                 "找不到 ExecuTorch 原生库（libexecutorch.so）：$raw"
+            raw.contains("libonnxruntime", ignoreCase = true) ->
+                "找不到 ONNX Runtime 原生库（libonnxruntime.so）：$raw"
             raw.contains("libfbjni", ignoreCase = true) ->
                 "找不到 ExecuTorch 依赖的 fbjni 原生库（libfbjni.so）：$raw"
             raw.contains("libc++_shared", ignoreCase = true) ->

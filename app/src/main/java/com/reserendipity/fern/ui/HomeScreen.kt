@@ -79,7 +79,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -139,7 +139,7 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_classify,
                 title = "图像分类",
-                subtitle = if (classifyModels.isEmpty()) "下载 TFLite / ExecuTorch 分类模型" else "${classifyModels.first().name} 已就绪",
+                subtitle = if (classifyModels.isEmpty()) "下载 TFLite / ExecuTorch / ONNX 分类模型" else "${classifyModels.first().name} 已就绪",
                 modifier = Modifier.weight(1f),
             ) { onGoClassify(null) }
         }

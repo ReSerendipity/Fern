@@ -128,7 +128,8 @@ class ModelStore(context: Context) {
         } else {
             task = when {
                 probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
-                probe.format == ModelFormat.TFLITE || probe.format == ModelFormat.EXECUTORCH -> ModelTask.CLASSIFY
+                probe.format == ModelFormat.TFLITE || probe.format == ModelFormat.EXECUTORCH ||
+                    probe.format == ModelFormat.ONNX -> ModelTask.CLASSIFY
                 else -> ModelTask.GENERIC
             }
             summary = when (probe.format) {
@@ -136,8 +137,8 @@ class ModelStore(context: Context) {
                 ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
                 ModelFormat.TFLITE -> "TFLite / LiteRT 模型（float32 输入走图像分类，含 Detection_PostProcess 的 4 输出模型走目标检测，单输出 [1,H,W,C] float32 多类掩码模型走图像分割；无配套标签文件时使用内置 COCO / 显示类别序号）"
                 ModelFormat.EXECUTORCH -> "ExecuTorch 图像分类模型（EfficientNetV2-S 1×3×384×384 输入契约；无配套标签文件时显示类别序号）"
+                ModelFormat.ONNX -> "ONNX 图像分类模型（单输入 float32 4 维张量，NCHW/NHWC 自适应、ImageNet 归一化；无配套标签文件时显示类别序号；语音模型请用内置下载）"
                 ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
-                ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
                 else -> "${probe.format.displayName} 模型"
             }
         }
