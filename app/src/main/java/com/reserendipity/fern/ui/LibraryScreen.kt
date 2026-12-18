@@ -61,7 +61,7 @@ fun LibraryScreen(
     vm: LibraryViewModel,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
-    onOpenClassify: () -> Unit,
+    onOpenClassify: (String?) -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -131,7 +131,7 @@ fun LibraryScreen(
             items(vm.catalog, key = { "cat-" + it.id }) { model ->
                 CatalogCard(
                     model = model,
-                    installed = installed.any { it.id == model.id },
+                    installedId = installed.firstOrNull { it.id == model.id }?.id,
                     dl = downloads[model.id],
                     onDownload = { src -> vm.startDownload(model, src) },
                     onPause = { vm.pauseDownload(model.id) },
@@ -185,7 +185,7 @@ private fun ImportResultCard(
     outcome: ImportOutcome,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
-    onOpenClassify: () -> Unit,
+    onOpenClassify: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val probe = outcome.probe
@@ -321,7 +321,7 @@ private fun ImportResultCard(
                     }
                 }
                 if (outcome.canOpenClassify && outcome.installed != null) {
-                    Button(onClick = onOpenClassify) {
+                    Button(onClick = { onOpenClassify(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("开始分类")
@@ -354,7 +354,7 @@ private fun InstalledCard(
     model: InstalledModel,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
-    onOpenClassify: () -> Unit,
+    onOpenClassify: (String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -397,7 +397,7 @@ private fun InstalledCard(
                         Text("超分")
                     }
                 } else if (model.task == ModelTask.CLASSIFY) {
-                    Button(onClick = onOpenClassify) {
+                    Button(onClick = { onOpenClassify(model.id) }) {
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("分类")
@@ -460,13 +460,13 @@ private fun SourceChip(text: String, selected: Boolean, enabled: Boolean, onClic
 @Composable
 private fun CatalogCard(
     model: CatalogModel,
-    installed: Boolean,
+    installedId: String?,
     dl: DownloadState?,
     onDownload: (DownloadSource) -> Unit,
     onPause: () -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
-    onOpenClassify: () -> Unit,
+    onOpenClassify: (String?) -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -600,7 +600,7 @@ private fun CatalogCard(
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { onDownload(dl.source) }) { Text("重试 · ${dl.source.label}") }
                 }
-                installed -> {
+                installedId != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("已安装到本机", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
                         if (model.task == ModelTask.CHAT) {
@@ -623,7 +623,7 @@ private fun CatalogCard(
                             }
                         } else if (model.task == ModelTask.CLASSIFY) {
                             Button(
-                                onClick = onOpenClassify,
+                                onClick = { onOpenClassify(installedId) },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             ) {
                                 FernIcon(R.drawable.ic_tab_classify, size = 18.dp)

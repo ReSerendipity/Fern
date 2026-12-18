@@ -4,37 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
+import com.reserendipity.fern.core.engine.classify.ClassifyPostprocess
+import com.reserendipity.fern.core.engine.classify.ClassifyResult
+import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
-
-data class TfliteLoadInfo(
-    val modelPath: String,
-    val inputShape: String,
-    val outputShape: String,
-    val inputWidth: Int,
-    val inputHeight: Int,
-    val outputCount: Int,
-    val threads: Int,
-    val xnnpack: Boolean,
-    val loadMs: Long,
-    val labelsFile: String?,
-    val labelsCount: Int,
-)
-
-data class ClassifyResult(
-    val predictions: List<ClassPrediction>,
-    val preprocessMs: Long,
-    val inferenceMs: Long,
-    val inputWidth: Int,
-    val inputHeight: Int,
-    val outputCount: Int,
-    val labelsSource: String?,
-    val threads: Int,
-)
 
 /**
  * LiteRT（TensorFlow Lite）解释器封装：加载 .tflite，执行 float32 NHWC 图像分类。
@@ -46,17 +25,19 @@ data class ClassifyResult(
  *  - 后处理：对输出 logits 做 softmax，取 Top-5
  *  - 同目录若存在 imagenet_classes.txt / labels.txt / classes.txt，则用作类别名
  */
-class TfliteEngine {
+class TfliteEngine : ImageClassifyEngine {
 
     private val lock = Any()
 
     @Volatile
-    var isLoaded: Boolean = false
+    override var isLoaded: Boolean = false
         private set
 
     @Volatile
-    var loadedModelPath: String? = null
+    override var loadedModelPath: String? = null
         private set
+
+    override val engineName: String = "LiteRT 1.4.2（TFLite 解释器）"
 
     private var interpreter: Interpreter? = null
     private var inputWidth = 0
@@ -68,16 +49,17 @@ class TfliteEngine {
     private var threads = 2
     private var inputBuffer: ByteBuffer? = null
 
-    fun load(modelPath: String, threads: Int = 4): Result<TfliteLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int): Result<ClassifyLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)
             if (!file.exists() || file.length() == 0L) {
                 error("模型文件不存在或为空：$modelPath")
             }
+            val boundedThreads = threads.coerceIn(1, 8)
             val startNs = System.nanoTime()
             val options = Interpreter.Options()
-                .setNumThreads(threads.coerceIn(1, 8))
+                .setNumThreads(boundedThreads)
                 .setUseXNNPACK(true)
             val interp = Interpreter(file, options)
             try {
@@ -114,24 +96,25 @@ class TfliteEngine {
                 outputCount = count
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
-                this.threads = threads.coerceIn(1, 8)
+                this.threads = boundedThreads
                 inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
                     .order(ByteOrder.nativeOrder())
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
-                TfliteLoadInfo(
+                ClassifyLoadInfo(
                     modelPath = file.absolutePath,
                     inputShape = inShape.joinToString("×"),
                     outputShape = outShape.joinToString("×"),
                     inputWidth = w,
                     inputHeight = h,
                     outputCount = count,
-                    threads = this.threads,
-                    xnnpack = true,
+                    threads = boundedThreads,
                     loadMs = elapsedMs,
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
+                    runtime = "LiteRT 1.4.2 · CPU/XNNPACK · $boundedThreads 线程",
+                    inputLayout = "NHWC",
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
@@ -140,8 +123,7 @@ class TfliteEngine {
         }
     }
 
-    /** 同步推理；调用方应放在 IO 线程。 */
-    fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
+    override fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
         val interp = interpreter ?: error("LiteRT 模型尚未加载")
         val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
         val preStart = System.nanoTime()
@@ -184,7 +166,7 @@ class TfliteEngine {
             is Array<*> -> flatten(logits = outputObj, expected = outputCount)
             else -> error("未知输出缓冲区")
         }
-        val predictions = TflitePostprocess.topK(logits, labels, TOP_K)
+        val predictions = ClassifyPostprocess.topK(logits, labels, TOP_K)
         ClassifyResult(
             predictions = predictions,
             preprocessMs = preprocessMs,
@@ -194,10 +176,12 @@ class TfliteEngine {
             outputCount = outputCount,
             labelsSource = labelsFile,
             threads = threads,
+            runtime = "LiteRT 1.4.2 · CPU/XNNPACK · $threads 线程",
+            inputLayout = "NHWC",
         )
     }
 
-    fun unload() {
+    override fun unload() {
         synchronized(lock) { unloadLocked() }
     }
 
@@ -221,7 +205,7 @@ class TfliteEngine {
             val f = File(dir, name)
             if (!f.exists() || f.length() == 0L || f.length() > 4 * 1024 * 1024) continue
             val list = runCatching {
-                TflitePostprocess.parseLabels(f.readText(Charsets.UTF_8)).take(expected)
+                ClassifyPostprocess.parseLabels(f.readText(Charsets.UTF_8)).take(expected)
             }.getOrNull()?.takeIf { it.isNotEmpty() } ?: continue
             return name to list
         }

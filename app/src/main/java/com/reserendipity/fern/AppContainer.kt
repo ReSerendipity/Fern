@@ -6,6 +6,8 @@ import com.reserendipity.fern.core.data.ModelStore
 import com.reserendipity.fern.core.device.AudioRecorder
 import com.reserendipity.fern.core.device.DeviceCapability
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
+import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
+import com.reserendipity.fern.core.engine.executorch.ExecuTorchEngine
 import com.reserendipity.fern.core.engine.litertlm.LitertLmEngine
 import com.reserendipity.fern.core.engine.llama.LlamaEngine
 import com.reserendipity.fern.core.engine.mnn.MnnEngine
@@ -25,6 +27,9 @@ class AppContainer(context: Context) {
     val mnnEngine = MnnEngine()
     val ncnnEngine = NcnnEngine()
     val tfliteEngine = TfliteEngine()
+    val executorchEngine = ExecuTorchEngine()
+    /** 图像分类页可切换的引擎（按模型格式分发） */
+    val classifyEngines: List<ImageClassifyEngine> = listOf(tfliteEngine, executorchEngine)
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
     val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }

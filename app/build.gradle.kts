@@ -91,6 +91,10 @@ dependencies {
     // 选 1.4.2：无额外 Java/Kotlin 传递依赖（litert-api 1.4.2 POM 无 dependencies），class 为 Java 8
     implementation("com.google.ai.edge.litert:litert:1.4.2")
 
+    // ExecuTorch：PyTorch 官方端侧运行时（libexecutorch.so 已内置 XNNPACK，libexecutorch 仅 arm64-v8a/x86_64）
+    // 传递依赖 fbjni 0.7.0（libfbjni.so）、nativeloader 0.10.5（纯 jar）；1.5.1 的 class 为 Java 11
+    implementation("org.pytorch:executorch-android:1.5.1")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

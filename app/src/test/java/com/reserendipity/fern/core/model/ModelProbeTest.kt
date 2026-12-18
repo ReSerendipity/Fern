@@ -285,7 +285,20 @@ class ModelProbeTest {
         assertTrue(r.warnings.any { it.contains(".param") })
     }
 
-    // ------------------------------------------------------------ MNN / ExecuTorch（扩展名）
+    // ------------------------------------------------------------ ExecuTorch
+
+    @Test
+    fun executorch_is_detected_by_et12_at_offset_4() {
+        val f = tmp.newFile("model.pte")
+        f.writeBytes(byteArrayOf(0x3C, 0, 0, 0) + "ET12".toByteArray() + ByteArray(64))
+        val r = ModelProbe.probe(f)
+        assertEquals(ModelFormat.EXECUTORCH, r.format)
+        assertTrue(r.confidence.startsWith("B"))
+        assertEquals("FlatBuffer (ET12)", r.metadata.toMap()["容器"])
+        // ExecuTorch 已接入 executorch-android 1.5.1 + XNNPACK
+        assertTrue(r.canRunNow)
+        assertTrue(r.warnings.any { it.contains("图像分类") })
+    }
 
     @Test
     fun mnn_and_executorch_are_identified_by_extension() {
@@ -301,6 +314,8 @@ class ModelProbeTest {
         val rp = ModelProbe.probe(pte)
         assertEquals(ModelFormat.EXECUTORCH, rp.format)
         assertTrue(rp.confidence.startsWith("C"))
+        assertTrue(rp.canRunNow)
+        assertTrue(rp.warnings.any { it.contains("ET12") })
     }
 
     // ------------------------------------------------------------ 其他
@@ -323,7 +338,8 @@ class ModelProbeTest {
         assertTrue(ModelFormat.MNN.runnableInApp)
         assertTrue(ModelFormat.TFLITE.runnableInApp)
         assertTrue(ModelFormat.NCNN.runnableInApp)
-        assertEquals(2, ModelFormat.allEight.count { !it.runnableInApp })
-        assertEquals(setOf(ModelFormat.EXECUTORCH, ModelFormat.SAFETENSORS), ModelFormat.allEight.filter { !it.runnableInApp }.toSet())
+        assertTrue(ModelFormat.EXECUTORCH.runnableInApp)
+        assertEquals(1, ModelFormat.allEight.count { !it.runnableInApp })
+        assertEquals(setOf(ModelFormat.SAFETENSORS), ModelFormat.allEight.filter { !it.runnableInApp }.toSet())
     }
 }

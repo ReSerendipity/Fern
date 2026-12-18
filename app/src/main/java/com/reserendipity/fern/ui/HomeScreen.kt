@@ -41,7 +41,7 @@ fun HomeScreen(
     onGoLibrary: () -> Unit,
     onGoSpeech: () -> Unit,
     onGoUpscale: () -> Unit,
-    onGoClassify: () -> Unit,
+    onGoClassify: (String?) -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
@@ -75,7 +75,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT 图像分类 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch 图像分类 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -130,9 +130,9 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_classify,
                 title = "图像分类",
-                subtitle = if (classifyModels.isEmpty()) "下载 LiteRT 分类模型" else "${classifyModels.first().name} 已就绪",
+                subtitle = if (classifyModels.isEmpty()) "下载 TFLite / ExecuTorch 分类模型" else "${classifyModels.first().name} 已就绪",
                 modifier = Modifier.weight(1f),
-            ) { onGoClassify() }
+            ) { onGoClassify(null) }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -153,7 +153,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn、TFLite 等模型文件。",
+                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn、TFLite、ExecuTorch 等模型文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -170,7 +170,7 @@ fun HomeScreen(
                             ModelTask.CHAT -> onOpenChat(model.id)
                             ModelTask.ASR, ModelTask.TTS -> onGoSpeech()
                             ModelTask.UPSCALE -> onGoUpscale()
-                            ModelTask.CLASSIFY -> onGoClassify()
+                            ModelTask.CLASSIFY -> onGoClassify(model.id)
                             else -> {}
                         }
                     },

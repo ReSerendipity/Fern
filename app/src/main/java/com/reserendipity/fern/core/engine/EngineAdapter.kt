@@ -11,7 +11,8 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
  *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类）
- * 其余格式以 available=false 的占位适配器存在，格式识别与路由已打通，接入引擎时只需替换实现。
+ *  - ExecuTorch → executorch-android 1.5.1（libexecutorch.so，XNNPACK，图像分类）
+ * 仅 safetensors 以 available=false 的占位适配器存在，只做识别并提示转换。
  */
 interface EngineAdapter {
     val displayName: String
@@ -46,6 +47,9 @@ object EngineRegistry {
         override val note = note
     }
 
+    /** safetensors 不是端侧运行时格式，仅提示转换为 GGUF / ONNX。 */
+    val safetensors = placeholder("需转换（safetensors）", ModelFormat.SAFETENSORS, "原始权重容器，需转换为 GGUF / ONNX 等运行时格式")
+
     val litertLm = object : EngineAdapter {
         override val displayName = "LiteRT-LM（litertlm-android 0.19.1）"
         override val supportedFormats = setOf(ModelFormat.LITERT_LM)
@@ -70,7 +74,12 @@ object EngineRegistry {
         override val available = true
         override val note = "图像超分：加载 .param + .bin 超分网络 → 分块推理（Vulkan GPU 优先，自动回退 CPU）"
     }
-    val executorch = placeholder("ExecuTorch 适配器", ModelFormat.EXECUTORCH, "已预留：识别 .pte，等待接入 ExecuTorch 运行时")
+    val executorch = object : EngineAdapter {
+        override val displayName = "ExecuTorch 1.5.1（XNNPACK）"
+        override val supportedFormats = setOf(ModelFormat.EXECUTORCH)
+        override val available = true
+        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（XNNPACK CPU）"
+    }
 
     val all: List<EngineAdapter> = listOf(
         llamaCpp, sherpaOnnx, litertLm, litert, mnn, ncnn, executorch,
