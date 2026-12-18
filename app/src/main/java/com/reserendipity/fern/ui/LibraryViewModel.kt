@@ -51,6 +51,8 @@ data class ImportOutcome(
             (probe?.format == ModelFormat.GGUF || probe?.format == ModelFormat.LITERT_LM)
     val canOpenUpscale: Boolean
         get() = installed?.task == ModelTask.UPSCALE && probe?.format == ModelFormat.NCNN
+    val canOpenClassify: Boolean
+        get() = installed?.task == ModelTask.CLASSIFY && probe?.format == ModelFormat.TFLITE
 }
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {

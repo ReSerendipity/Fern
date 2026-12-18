@@ -11,11 +11,12 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | sherpa-onnx（编译为 `libsherpa-onnx-jni.so`）及 Kotlin API（`app/src/main/java/com/k2fsa/sherpa/onnx/`，30 个文件） | commit `f33ae9e`（2026-12-18）· https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 | Copyright 2022-2024 Xiaomi Corporation 及贡献者 |
 | ONNX Runtime（静态链接进 `libsherpa-onnx-jni.so`） | 1.28.2 · https://github.com/microsoft/onnxruntime | MIT | Copyright (c) Microsoft Corporation. All rights reserved. |
 | LiteRT-LM Android SDK（`litertlm-android` 0.19.1，含 `liblitertlm_jni.so` 及内置的 LiteRT-LM 原生运行时） | 0.19.1 · https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-android/ | Apache-2.0 | Copyright Google LLC |
+| LiteRT / TFLite Android 运行时（`com.google.ai.edge.litert:litert:1.4.2`，含 `libtensorflowlite_jni.so`；依赖 `litert-api:1.4.2`，含 `org.tensorflow.lite.Interpreter` 等 Java API） | 1.4.2 · https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert/ | Apache-2.0 | Copyright Google LLC |
 | MNN 3.6.2 官方 Android prebuilt：`libllm.so`、`libMNN.so`、`libMNN_Express.so`、`libMNN_CL.so`、`libMNN_Vulkan.so`、`libMNNAudio.so`、`libMNNOpenCV.so`（`app/src/main/jniLibs/arm64-v8a/`）；公共头文件（`third_party/mnn/include/`）；JNI 封装 `app/src/main/cpp/mnn_jni.cpp` | tag `3.6.2`（2026-10-29）· https://github.com/alibaba/MNN/releases/tag/3.6.2 | Apache-2.0 | Copyright 2018-2026 Alibaba Group Holding Limited 及 MNN 贡献者 |
 | ncnn 20261020 官方 Android Vulkan prebuilt（静态链接进 `libfern_ncnn_jni.so`，含 `libncnn.a` 及头文件 `third_party/ncnn/`；JNI 封装 `app/src/main/cpp/ncnn_jni.cpp`） | release `20261020` · https://github.com/Tencent/ncnn/releases/tag/20261020 | BSD-3-Clause | Copyright (C) 2017 Tencent. All rights reserved. |
 | glslang（静态链接进 `libfern_ncnn_jni.so`：`libglslang.a`、`libglslang-default-resource-limits.a` 及 `libSPIRV.a` / `libOSDependent.a` / `libMachineIndependent.a` / `libGenericCodeGen.a`） | 随 ncnn `20261020` Android Vulkan prebuilt 分发 · https://github.com/KhronosGroup/glslang | BSD-3-Clause | Copyright (C) 2015-2020 The Khronos Group Inc.；Copyright (C) 2015-2020 Valve Corporation；Copyright (C) 2015-2020 LunarG, Inc.；Copyright (C) 2015-2020 Google, Inc. 等贡献者 |
 
-> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp`、`mnn_jni.cpp`、`ncnn_jni.cpp` 等自有文件（`ncnn_jni.cpp` 内另含一个按 BSD/LLVM 风格编写的 FNV-1a 64-bit `__hash_memory` 兼容符号，用于衔接 NDK 27 libc++）。MNN 的 `.so` 为官方 release 产物原样打包，未修改；`libc++_shared.so` 使用 Android NDK 版本。
+> 以上第三方源码均以未修改的原样编译；Fern 仅新增 `llama_jni.cpp`、`mnn_jni.cpp`、`ncnn_jni.cpp` 等自有文件（`ncnn_jni.cpp` 内另含一个按 BSD/LLVM 风格编写的 FNV-1a 64-bit `__hash_memory` 兼容符号，用于衔接 NDK 27 libc++）。MNN 的 `.so` 为官方 release 产物原样打包，未修改；`libc++_shared.so` 使用 Android NDK 版本。LiteRT（TFLite）解释器为 Google Maven 官方 AAR 原样打包（`libtensorflowlite_jni.so`），Fern 通过公开的 `org.tensorflow.lite.Interpreter` API 调用，未修改其源码。
 
 ### 静态链接进 `libfern_ncnn_jni.so` 的说明
 
@@ -60,6 +61,7 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |
 | VITS-zh-ll 中文 TTS（`csukuangfj/sherpa-onnx-vits-zh-ll`） | **上游未声明许可证** | 仅适合个人学习使用；商用或上架前请替换为许可证明确的 TTS 模型 |
 | Real-ESRGAN x4plus anime 6B · ncnn（`HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN`：`RealESRGAN_x4plus_anime_6B.param`、`RealESRGAN_x4plus_anime_6B.bin`） | BSD-3-Clause（Real-ESRGAN 原项目为 BSD-3-Clause，HF 镜像仓库 README 声明为 BSD-3-Clause） | Tencent ARC Lab / Real-ESRGAN 作者 Xintao Wang 等；Fern 仅从 hf-mirror 下载该权重，不随 APK 分发 |
+| MobileNetV4 Conv Small · LiteRT（`byoussef/MobileNetV4_Conv_Small_TFLite_224`：`mobilenetv4_conv_small.e2400_r224_in1k_float32.tflite`、`imagenet_classes.txt`） | Apache-2.0（HF 模型卡声明；原权重为 timm `mobilenetv4_conv_small.e2400_r224_in1k`，Apache-2.0） | MobileNetV4 作者 Danfeng Qin 等（Google）；timm 权重 Ross Wightman；TFLite 转换 Youssef Boulaouane；Fern 仅从 hf-mirror 下载该权重与标签，不随 APK 分发 |
 
 ## 4. 界面图标
 

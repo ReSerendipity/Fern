@@ -10,14 +10,15 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(8, ModelCatalog.models.size)
-        assertEquals(8, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(9, ModelCatalog.models.size)
+        assertEquals(9, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
     }
 
     @Test
@@ -52,6 +53,14 @@ class ModelCatalogTest {
             val base = it.entryFile.removeSuffix(".param")
             assertTrue(it.files.any { f -> f.path == "$base.bin" })
             assertEquals(ModelTask.UPSCALE, it.task)
+        }
+        // TFLite 图像分类模型只在 HF 镜像有：入口为 .tflite，同目录附带 imagenet_classes.txt 标签
+        ModelCatalog.models.filter { it.format == ModelFormat.TFLITE }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+            assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
+            assertTrue(it.entryFile.endsWith(".tflite"))
+            assertTrue(it.files.any { f -> f.path == "imagenet_classes.txt" })
+            assertEquals(ModelTask.CLASSIFY, it.task)
         }
     }
 
