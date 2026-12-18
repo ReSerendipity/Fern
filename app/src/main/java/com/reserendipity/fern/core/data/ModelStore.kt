@@ -128,11 +128,13 @@ class ModelStore(context: Context) {
         } else {
             task = when {
                 probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
+                probe.format == ModelFormat.TFLITE -> ModelTask.CLASSIFY
                 else -> ModelTask.GENERIC
             }
             summary = when (probe.format) {
                 ModelFormat.GGUF -> "GGUF 对话模型"
                 ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
+                ModelFormat.TFLITE -> "TFLite / LiteRT 图像分类模型（float32 输入；无配套标签文件时显示类别序号）"
                 ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
                 ModelFormat.ONNX -> "ONNX 单文件导入（语音模型需配套 tokens 等文件，建议用内置下载）"
                 else -> "${probe.format.displayName} 模型"

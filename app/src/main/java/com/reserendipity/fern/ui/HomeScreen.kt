@@ -41,12 +41,14 @@ fun HomeScreen(
     onGoLibrary: () -> Unit,
     onGoSpeech: () -> Unit,
     onGoUpscale: () -> Unit,
+    onGoClassify: () -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
     val asrModels = installed.filter { it.task == ModelTask.ASR }
     val ttsModels = installed.filter { it.task == ModelTask.TTS }
     val upscaleModels = installed.filter { it.task == ModelTask.UPSCALE }
+    val classifyModels = installed.filter { it.task == ModelTask.CLASSIFY }
 
     Column(
         modifier = Modifier
@@ -73,7 +75,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT 图像分类 · 8 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -82,14 +84,19 @@ fun HomeScreen(
                     Pill("已安装 ${installed.size} 个模型", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("可对话 ${chatModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("语音 ${asrModels.size + ttsModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("超分 ${upscaleModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("分类 ${classifyModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("格式识别 8", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        // Quick actions
+        // Quick actions（2×2：后续再加能力时只需新增卡片，不挤压底部导航）
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -108,12 +115,24 @@ fun HomeScreen(
                 subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) "下载 ONNX 语音模型" else "识别 ${asrModels.size} · 合成 ${ttsModels.size}",
                 modifier = Modifier.weight(1f),
             ) { onGoSpeech() }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             QuickActionCard(
                 icon = R.drawable.ic_tab_upscale,
                 title = "图像超分",
                 subtitle = if (upscaleModels.isEmpty()) "下载 ncnn 超分模型" else "${upscaleModels.first().name} 已就绪",
                 modifier = Modifier.weight(1f),
             ) { onGoUpscale() }
+            QuickActionCard(
+                icon = R.drawable.ic_tab_classify,
+                title = "图像分类",
+                subtitle = if (classifyModels.isEmpty()) "下载 LiteRT 分类模型" else "${classifyModels.first().name} 已就绪",
+                modifier = Modifier.weight(1f),
+            ) { onGoClassify() }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -134,7 +153,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn 等模型文件。",
+                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn、TFLite 等模型文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -151,6 +170,7 @@ fun HomeScreen(
                             ModelTask.CHAT -> onOpenChat(model.id)
                             ModelTask.ASR, ModelTask.TTS -> onGoSpeech()
                             ModelTask.UPSCALE -> onGoUpscale()
+                            ModelTask.CLASSIFY -> onGoClassify()
                             else -> {}
                         }
                     },
@@ -235,6 +255,7 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
                         ModelTask.CHAT -> "对话"
                         ModelTask.ASR, ModelTask.TTS -> "语音"
                         ModelTask.UPSCALE -> "超分"
+                        ModelTask.CLASSIFY -> "分类"
                         else -> ""
                     },
                     style = MaterialTheme.typography.labelLarge,

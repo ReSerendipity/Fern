@@ -72,7 +72,7 @@ object ModelProbe {
                 ModelFormat.TFLITE, "B · 文件头特征", "FlatBuffer 标识 TFL3 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (TFL3)"),
                 "TFLite / LiteRT 模型（.tflite/.task）",
-                listOf("首版已识别该格式，推理引擎将在后续版本接入"),
+                listOf("LiteRT 运行时已接入（litert 1.4.2，CPU/XNNPACK）：float32 NHWC 输入（如 1×224×224×3）的 .tflite 图像分类模型可在「图像分类」页加载，同目录 labels.txt / imagenet_classes.txt 可提供类别名；量化或其他输入结构模型仅保存"),
             )
         }
 

@@ -10,6 +10,7 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
+ *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类）
  * 其余格式以 available=false 的占位适配器存在，格式识别与路由已打通，接入引擎时只需替换实现。
  */
 interface EngineAdapter {
@@ -51,7 +52,12 @@ object EngineRegistry {
         override val available = true
         override val note = "对话 LLM：加载 .litertlm → 流式生成（CPU 后端）"
     }
-    val litert = placeholder("LiteRT 适配器", ModelFormat.TFLITE, "已预留：识别 .tflite/.task，等待接入 LiteRT 解释器")
+    val litert = object : EngineAdapter {
+        override val displayName = "LiteRT（TFLite 解释器 1.4.2）"
+        override val supportedFormats = setOf(ModelFormat.TFLITE)
+        override val available = true
+        override val note = "图像分类：加载 float32 NHWC .tflite（如 MobileNetV4 224×224）→ Top-5 结果（CPU/XNNPACK）"
+    }
     val mnn = object : EngineAdapter {
         override val displayName = "MNN（libllm 3.6.2 JNI）"
         override val supportedFormats = setOf(ModelFormat.MNN)

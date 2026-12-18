@@ -9,7 +9,8 @@ package com.reserendipity.fern.core.model
  *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
- *  - 其余 3 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
+ *  - TFLite / LiteRT → LiteRT 1.4.2 解释器（Google Maven 官方 AAR，图像分类）
+ *  - 其余 2 种：本版只做文件识别与路由预留，UI 会明确提示"已识别 · 暂未接入引擎"
  */
 enum class ModelFormat(
     val id: String,
@@ -47,9 +48,9 @@ enum class ModelFormat(
         id = "tflite",
         displayName = "TFLite / LiteRT",
         extensions = listOf("tflite", "task"),
-        engineName = "LiteRT（预留）",
-        runnableInApp = false,
-        note = "端侧小模型格式，首版已识别并预留 EngineAdapter",
+        engineName = "LiteRT 1.4.2（TFLite 解释器）",
+        runnableInApp = true,
+        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 1.4.2 解释器，支持 float32 NHWC .tflite 图像分类（CPU/XNNPACK）",
     ),
     MNN(
         id = "mnn",

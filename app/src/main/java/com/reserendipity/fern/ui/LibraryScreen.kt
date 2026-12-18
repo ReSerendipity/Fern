@@ -61,6 +61,7 @@ fun LibraryScreen(
     vm: LibraryViewModel,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
+    onOpenClassify: () -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -102,6 +103,7 @@ fun LibraryScreen(
                         outcome = outcome,
                         onOpenChat = onOpenChat,
                         onOpenUpscale = onOpenUpscale,
+                        onOpenClassify = onOpenClassify,
                         onDismiss = { vm.clearImportResult() },
                     )
                 }
@@ -116,6 +118,7 @@ fun LibraryScreen(
                         model = m,
                         onOpenChat = onOpenChat,
                         onOpenUpscale = onOpenUpscale,
+                        onOpenClassify = onOpenClassify,
                         onDelete = { vm.deleteModel(m) },
                     )
                 }
@@ -134,6 +137,7 @@ fun LibraryScreen(
                     onPause = { vm.pauseDownload(model.id) },
                     onOpenChat = onOpenChat,
                     onOpenUpscale = onOpenUpscale,
+                    onOpenClassify = onOpenClassify,
                 )
             }
         }
@@ -181,6 +185,7 @@ private fun ImportResultCard(
     outcome: ImportOutcome,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
+    onOpenClassify: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val probe = outcome.probe
@@ -315,6 +320,13 @@ private fun ImportResultCard(
                         Text("开始超分")
                     }
                 }
+                if (outcome.canOpenClassify && outcome.installed != null) {
+                    Button(onClick = onOpenClassify) {
+                        FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始分类")
+                    }
+                }
                 OutlinedButton(onClick = onDismiss) { Text("知道了") }
             }
         }
@@ -342,6 +354,7 @@ private fun InstalledCard(
     model: InstalledModel,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
+    onOpenClassify: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -382,6 +395,12 @@ private fun InstalledCard(
                         FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("超分")
+                    }
+                } else if (model.task == ModelTask.CLASSIFY) {
+                    Button(onClick = onOpenClassify) {
+                        FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("分类")
                     }
                 }
                 TextButton(onClick = { confirm = true }) {
@@ -447,6 +466,7 @@ private fun CatalogCard(
     onPause: () -> Unit,
     onOpenChat: (String) -> Unit,
     onOpenUpscale: () -> Unit,
+    onOpenClassify: () -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -600,6 +620,15 @@ private fun CatalogCard(
                                 FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text("超分")
+                            }
+                        } else if (model.task == ModelTask.CLASSIFY) {
+                            Button(
+                                onClick = onOpenClassify,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) {
+                                FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("分类")
                             }
                         }
                     }

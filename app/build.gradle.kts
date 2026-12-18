@@ -87,6 +87,10 @@ dependencies {
     }
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.2.21")
 
+    // LiteRT（原 TFLite）：Google 官方 .tflite 解释器（libtensorflowlite_jni.so + litert-api）
+    // 选 1.4.2：无额外 Java/Kotlin 传递依赖（litert-api 1.4.2 POM 无 dependencies），class 为 Java 8
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

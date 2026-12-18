@@ -11,6 +11,7 @@ import com.reserendipity.fern.core.engine.llama.LlamaEngine
 import com.reserendipity.fern.core.engine.mnn.MnnEngine
 import com.reserendipity.fern.core.engine.ncnn.NcnnEngine
 import com.reserendipity.fern.core.engine.speech.SpeechEngine
+import com.reserendipity.fern.core.engine.tflite.TfliteEngine
 import java.io.File
 
 /** 应用级依赖容器：全局单例的模型仓库、下载器与引擎。 */
@@ -23,6 +24,7 @@ class AppContainer(context: Context) {
     val litertLmEngine by lazy { LitertLmEngine(File(appContext.cacheDir, "litertlm")) }
     val mnnEngine = MnnEngine()
     val ncnnEngine = NcnnEngine()
+    val tfliteEngine = TfliteEngine()
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
     val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }

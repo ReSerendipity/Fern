@@ -7,6 +7,7 @@ enum class ModelTask(val label: String, val badge: String) {
     ASR("语音识别", "ASR"),
     TTS("语音合成", "TTS"),
     UPSCALE("图像超分", "超分"),
+    CLASSIFY("图像分类", "分类"),
     GENERIC("通用模型", "MODEL"),
 }
 
@@ -65,6 +66,7 @@ object ModelCatalog {
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
+    private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
     private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
 
@@ -170,6 +172,23 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("ncnn", "Real-ESRGAN", "×4 超分"),
             license = "BSD-3-Clause（Real-ESRGAN）",
+        ),
+        CatalogModel(
+            id = "mobilenetv4-tflite",
+            name = "MobileNetV4 Conv Small · LiteRT",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "MobileNetV4 · 1000 类",
+            description = "ImageNet-1k 图像分类模型（timm MobileNetV4 Conv Small，float32，约 14.4 MB），由 LiteRT 1.4.2 解释器在 CPU/XNNPACK 上加载；选择任意图片识别 Top-5 类别，用于验证第 6 种可运行格式。",
+            files = listOf(
+                RemoteFile("mobilenetv4_conv_small.e2400_r224_in1k_float32.tflite", 15_079_718L),
+                RemoteFile("imagenet_classes.txt", 10_472L),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV4_TFLITE),
+            entryFile = "mobilenetv4_conv_small.e2400_r224_in1k_float32.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "MobileNetV4", "ImageNet-1k"),
+            license = "Apache-2.0（MobileNetV4 / timm）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",

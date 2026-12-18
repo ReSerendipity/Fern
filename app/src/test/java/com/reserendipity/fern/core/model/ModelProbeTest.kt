@@ -133,6 +133,9 @@ class ModelProbeTest {
         assertTrue(r.confidence.startsWith("B"))
         assertTrue(r.format.extensions.contains("tflite"))
         assertTrue(r.format.extensions.contains("task"))
+        // TFLite / LiteRT 已接入 litert 1.4.2 解释器
+        assertTrue(r.canRunNow)
+        assertTrue(r.warnings.any { it.contains("图像分类") })
     }
 
     // ------------------------------------------------------------ LiteRT-LM
@@ -318,7 +321,9 @@ class ModelProbeTest {
         assertTrue(ModelFormat.ONNX.runnableInApp)
         assertTrue(ModelFormat.LITERT_LM.runnableInApp)
         assertTrue(ModelFormat.MNN.runnableInApp)
+        assertTrue(ModelFormat.TFLITE.runnableInApp)
         assertTrue(ModelFormat.NCNN.runnableInApp)
-        assertEquals(3, ModelFormat.allEight.count { !it.runnableInApp })
+        assertEquals(2, ModelFormat.allEight.count { !it.runnableInApp })
+        assertEquals(setOf(ModelFormat.EXECUTORCH, ModelFormat.SAFETENSORS), ModelFormat.allEight.filter { !it.runnableInApp }.toSet())
     }
 }
