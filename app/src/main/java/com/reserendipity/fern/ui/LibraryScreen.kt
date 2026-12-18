@@ -467,7 +467,7 @@ private fun CatalogCard(
             Text(
                 text = when {
                     model.sources.size == 1 && source == DownloadSource.HF_MIRROR ->
-                        "仓库 $repo · 该语音模型仅在 HF 镜像提供（ModelScope 无同名仓库）"
+                        "仓库 $repo · 该模型仅在 HF 镜像提供（ModelScope 无同名仓库）"
                     else -> "仓库 $repo @ ${source.label}"
                 },
                 style = MaterialTheme.typography.labelSmall,

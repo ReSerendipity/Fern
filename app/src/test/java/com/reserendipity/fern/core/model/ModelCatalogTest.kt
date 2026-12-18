@@ -10,9 +10,10 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(5, ModelCatalog.models.size)
-        assertEquals(5, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(6, ModelCatalog.models.size)
+        assertEquals(6, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
     }
@@ -26,9 +27,14 @@ class ModelCatalogTest {
                 assertEquals(DownloadSource.HF_MIRROR, m.defaultSource)
             }
         }
-        ModelCatalog.models.filter { it.task == ModelTask.CHAT }.forEach {
+        ModelCatalog.models.filter { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF }.forEach {
             assertTrue(it.sources.containsKey(DownloadSource.MODELSCOPE))
             assertTrue(it.sources.containsKey(DownloadSource.HF_MIRROR))
+        }
+        // LiteRT-LM 官方容器目前只在 HF 镜像有：默认源必须回退到 HF_MIRROR
+        ModelCatalog.models.filter { it.format == ModelFormat.LITERT_LM }.forEach {
+            assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
+            assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
         }
     }
 
