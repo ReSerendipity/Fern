@@ -112,7 +112,7 @@ class ModelProbeTest {
         assertTrue(r.confidence.startsWith("B"))
         assertTrue(r.format.extensions.contains("tflite"))
         assertTrue(r.format.extensions.contains("task"))
-        // TFLite / LiteRT 已接入 litert 1.4.2 解释器
+        // TFLite / LiteRT 已接入 litert 2.5.0 解释器
         assertTrue(r.canRunNow)
         assertTrue(r.warnings.any { it.contains("图像分类") })
     }
@@ -274,7 +274,7 @@ class ModelProbeTest {
         assertEquals(ModelFormat.EXECUTORCH, r.format)
         assertTrue(r.confidence.startsWith("B"))
         assertEquals("FlatBuffer (ET12)", r.metadata.toMap()["容器"])
-        // ExecuTorch 已接入 executorch-android 1.5.1 + XNNPACK
+        // ExecuTorch 已接入 executorch-android-vulkan 1.5.1 + XNNPACK
         assertTrue(r.canRunNow)
         assertTrue(r.warnings.any { it.contains("图像分类") })
     }
