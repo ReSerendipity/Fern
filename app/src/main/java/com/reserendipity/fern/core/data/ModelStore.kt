@@ -71,6 +71,10 @@ class ModelStore(context: Context) {
             sourceLabel = source.label,
             summary = buildString {
                 append(model.paramsLabel).append(" · ").append(model.format.displayName)
+                model.files.firstOrNull { it.path.endsWith(".onnx.data", ignoreCase = true) }
+                    ?.let { File(dir, it.path) }
+                    ?.takeIf { it.exists() && it.length() > 0L }
+                    ?.let { append(externalDataSuffix(it)) }
                 if (missing.isNotEmpty()) append(" · 缺 ").append(missing.size).append(" 个文件")
             },
             fromCatalog = true,
@@ -85,7 +89,7 @@ class ModelStore(context: Context) {
      * 移动到 filesDir/models/imports/ 后登记。同名文件会覆盖旧导入。
      */
     @Synchronized
-    fun registerImport(tempFile: File, probe: ProbeResult): InstalledModel {
+    fun registerImport(tempFile: File, probe: ProbeResult): InstalledModel? {
         val safeName = tempFile.name.ifBlank { "model_${System.currentTimeMillis()}.bin" }
         val target = File(importsDir, safeName)
         if (target.absolutePath != tempFile.absolutePath) {
@@ -94,6 +98,10 @@ class ModelStore(context: Context) {
                 tempFile.copyTo(target, overwrite = true)
                 tempFile.delete()
             }
+        }
+        // ONNX 外置权重（*.onnx.data）：不单独登记为模型，只关联到同名 .onnx 的已导入记录
+        if (safeName.lowercase(Locale.ROOT).endsWith(".onnx.data")) {
+            return registerExternalData(target, safeName)
         }
         val lower = safeName.lowercase(Locale.ROOT)
         val ncnnBase = when {
@@ -137,10 +145,18 @@ class ModelStore(context: Context) {
                 ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
                 ModelFormat.TFLITE -> "TFLite / LiteRT 模型（float32 输入走图像分类，含 Detection_PostProcess 的 4 输出模型走目标检测，单输出 [1,H,W,C] float32 多类掩码模型走图像分割；无配套标签文件时使用内置 COCO / 显示类别序号）"
                 ModelFormat.EXECUTORCH -> "ExecuTorch 图像分类模型（EfficientNetV2-S 1×3×384×384 输入契约；无配套标签文件时显示类别序号）"
-                ModelFormat.ONNX -> "ONNX 图像分类模型（单输入 float32 4 维张量，NCHW/NHWC 自适应、ImageNet 归一化；无配套标签文件时显示类别序号；语音模型请用内置下载）"
+                ModelFormat.ONNX -> "ONNX 图像分类模型（单输入单输出，float32 / float16 / int8 / uint8 量化 4 维张量，NCHW/NHWC 自适应、ImageNet 归一化；量化 I/O 自动解析 scale / zero_point；支持同名 .onnx.data 外置权重；无配套标签文件时显示类别序号；语音模型请用内置下载）"
                 ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
                 else -> "${probe.format.displayName} 模型"
             }
+        }
+        // 导入的 ONNX 模型若同目录已有同名 .onnx.data 外置权重（先导入权重或同时导入），一并计入体积并在摘要中标注
+        val onnxExternalData = if (
+            probe.format == ModelFormat.ONNX && lower.endsWith(".onnx")
+        ) File(importsDir, "$safeName.data").takeIf { it.exists() && it.length() > 0L } else null
+        if (onnxExternalData != null) {
+            size += onnxExternalData.length()
+            summary = summary.substringBefore(" · 含外置权重 ") + externalDataSuffix(onnxExternalData)
         }
         val record = InstalledModel(
             id = id,
@@ -162,6 +178,28 @@ class ModelStore(context: Context) {
         return record
     }
 
+    /**
+     * 关联 ONNX 外置权重（*.onnx.data）：要求 imports/ 下已有同名 `.onnx` 模型记录。
+     * 关联成功后更新该记录的体积（模型 + 权重）与摘要；未找到同名模型时返回 null（权重文件保留在原位，
+     * 之后导入同名 .onnx 时 registerImport 会自动识别并计入）。
+     */
+    private fun registerExternalData(dataFile: File, safeName: String): InstalledModel? {
+        val onnxName = safeName.dropLast(".data".length)
+        val base = File(importsDir, onnxName)
+        if (!base.exists() || base.length() == 0L) return null
+        val existing = readIndex().firstOrNull { it.entryFile == base.absolutePath } ?: return null
+        val updated = existing.copy(
+            sizeBytes = base.length() + dataFile.length(),
+            summary = existing.summary.substringBefore(" · 含外置权重 ") + externalDataSuffix(dataFile),
+        )
+        saveIndex(readIndex().map { if (it.id == existing.id) updated else it })
+        refresh()
+        return updated
+    }
+
+    private fun externalDataSuffix(dataFile: File): String =
+        " · 含外置权重 ${dataFile.name}（${ModelProbe.formatBytes(dataFile.length())}）"
+
     @Synchronized
     fun delete(model: InstalledModel) {
         try {
@@ -175,6 +213,11 @@ class ModelStore(context: Context) {
                     if (model.formatId == ModelFormat.NCNN.id && entry.name.endsWith(".param")) {
                         val bin = File(entry.parentFile, entry.name.removeSuffix(".param") + ".bin")
                         if (bin.exists()) bin.delete()
+                    }
+                    // ONNX 模型同时删除同名外置权重 .onnx.data
+                    if (model.formatId == ModelFormat.ONNX.id) {
+                        val data = File(entry.parentFile, entry.name + ".data")
+                        if (data.exists()) data.delete()
                     }
                 } else if (dir.exists()) {
                     dir.deleteRecursively()

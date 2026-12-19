@@ -72,8 +72,8 @@ fun LibraryScreen(
     val lastImport by vm.lastImport.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importModel(uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importModels(uris)
     }
 
     LaunchedEffect(Unit) {
@@ -165,7 +165,7 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
             Text("导入本地模型", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte / .safetensors 等），自动识别容器格式。",
+                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte / .safetensors 等），自动识别容器格式；支持多选，ONNX 外置权重可同时选择 .onnx 与同名 .onnx.data。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,9 +1,36 @@
 package com.reserendipity.fern.core.engine.onnx
 
+import kotlin.math.round
+
 /** ONNX 分类模型的输入布局：PyTorch 导出的多为 NCHW，部分 TF/Keras 导出的为 NHWC。 */
 enum class OnnxInputLayout(val label: String) {
     NCHW("NCHW"),
     NHWC("NHWC"),
+}
+
+/** ONNX 输入/输出张量允许的数据类型（float32 / float16 / int8 / uint8 量化）。 */
+enum class OnnxIoDtype(val label: String, val byteSize: Int, val isQuantized: Boolean) {
+    FLOAT("float32", 4, false),
+    FLOAT16("float16", 2, false),
+    INT8("int8", 1, true),
+    UINT8("uint8", 1, true),
+    ;
+
+    /** 加载卡片与结果 footer 里展示的类型名，如「float32」「int8（量化）」。 */
+    val displayLabel: String get() = if (isQuantized) "$label（量化）" else label
+}
+
+/**
+ * 线性对称/非对称量化参数：`real = (q - zeroPoint) * scale`。
+ * 量化输入时按 `q = clamp(round(x / scale) + zeroPoint)` 写入。
+ */
+data class OnnxQuantParams(
+    val scale: Float,
+    val zeroPoint: Int,
+) {
+    init {
+        require(scale.isFinite() && scale > 0f) { "ONNX 量化参数无效（scale=$scale）" }
+    }
 }
 
 /**
@@ -15,6 +42,8 @@ data class OnnxInputSpec(
     val layout: OnnxInputLayout,
     val width: Int,
     val height: Int,
+    val dtype: OnnxIoDtype = OnnxIoDtype.FLOAT,
+    val quantization: OnnxQuantParams? = null,
 ) {
     val shape: LongArray
         get() = when (layout) {
@@ -25,11 +54,14 @@ data class OnnxInputSpec(
     val elementCount: Int get() = 3 * width * height
 
     val shapeLabel: String get() = shape.joinToString("×")
+
+    /** 实际输入张量的字节数（float32=4、float16=2、int8/uint8=1）。 */
+    val byteCount: Int get() = elementCount * dtype.byteSize
 }
 
 /**
- * ONNX 图像分类的纯 Kotlin 契约逻辑：输入/输出形状解析与 ImageNet 预处理。
- * 不依赖 Android 与 ONNX Runtime，可直接被纯 JVM 单元测试覆盖。
+ * ONNX 图像分类的纯 Kotlin 契约逻辑：输入/输出形状与 dtype 解析、量化/反量化、float16 编解码
+ * 与 ImageNet 预处理。不依赖 Android 与 ONNX Runtime，可直接被纯 JVM 单元测试覆盖。
  */
 object OnnxClassifyContract {
 
@@ -49,6 +81,20 @@ object OnnxClassifyContract {
     const val STD_R = 0.229f
     const val STD_G = 0.224f
     const val STD_B = 0.225f
+
+    /**
+     * 把 ONNX Runtime 的 `OnnxJavaType.name`（或 ONNX TensorProto 类型名）映射为支持的 I/O 类型。
+     * 不支持的位宽（float64 / int32 / bool / bfloat16 等）抛出带中文说明的异常。
+     */
+    fun resolveIoDtype(typeName: String, role: String): OnnxIoDtype = when (typeName.uppercase()) {
+        "FLOAT", "FLOAT32" -> OnnxIoDtype.FLOAT
+        "FLOAT16" -> OnnxIoDtype.FLOAT16
+        "INT8" -> OnnxIoDtype.INT8
+        "UINT8" -> OnnxIoDtype.UINT8
+        else -> throw IllegalArgumentException(
+            "ONNX 图像分类仅支持 float32 / float16 / int8 / uint8 ${role}张量（当前${role}类型 $typeName）"
+        )
+    }
 
     /**
      * 根据模型输入张量形状解析布局与输入尺寸：
@@ -74,6 +120,23 @@ object OnnxClassifyContract {
         } else {
             OnnxInputSpec(OnnxInputLayout.NHWC, width = resolveSide(dims[2]), height = resolveSide(dims[1]))
         }
+    }
+
+    /**
+     * 为已解析的输入规格补上读写类型与量化参数：
+     *  - float32 / float16 为非量化类型，不允许携带量化参数；
+     *  - int8 / uint8 必须提供模型中的量化参数（scale / zero_point），否则给出明确中文错误。
+     */
+    fun withIo(spec: OnnxInputSpec, dtype: OnnxIoDtype, quantization: OnnxQuantParams?): OnnxInputSpec {
+        if (dtype.isQuantized) {
+            requireNotNull(quantization) {
+                "ONNX 量化输入（${dtype.label}）缺少量化参数：模型图中未找到输入张量的 scale / zero_point" +
+                    "（支持 graph 量化注解，或首层 DequantizeLinear / QLinearConv / QLinearMatMul 等算子引用初始化的 scale 与 zero_point）"
+            }
+        } else {
+            require(quantization == null) { "非量化输入类型 ${dtype.label} 不应携带量化参数" }
+        }
+        return spec.copy(dtype = dtype, quantization = quantization)
     }
 
     private fun resolveSide(dim: Long): Int = when {
@@ -106,6 +169,21 @@ object OnnxClassifyContract {
         }
         require(count in 1L..MAX_OUTPUT_CLASSES) { "ONNX 模型输出元素数无效：${dims.contentToString()}" }
         return count.toInt()
+    }
+
+    /**
+     * 检查量化输出所需的量化参数；float32 / float16 输出不允许携带量化参数。
+     */
+    fun requireOutputQuant(dtype: OnnxIoDtype, quantization: OnnxQuantParams?): OnnxQuantParams? {
+        if (dtype.isQuantized) {
+            requireNotNull(quantization) {
+                "ONNX 量化输出（${dtype.label}）缺少量化参数：模型图中未找到输出张量的 scale / zero_point" +
+                    "（支持 graph 量化注解，或末层 QuantizeLinear / QLinearConv / QLinearMatMul 等算子引用初始化的 scale 与 zero_point）"
+            }
+        } else {
+            require(quantization == null) { "非量化输出类型 ${dtype.label} 不应携带量化参数" }
+        }
+        return quantization
     }
 
     /**
@@ -143,5 +221,118 @@ object OnnxClassifyContract {
                 }
             }
         }
+    }
+
+    /**
+     * 把已按 ImageNet 归一化的 float 数组量化为 int8 / uint8 原始字节：
+     * `q = clamp(round(x / scale) + zeroPoint)`，uint8 范围 0..255，int8 范围 -128..127。
+     * [dst] 长度必须等于 [src] 长度，且 [dtype] 必须是量化类型。
+     */
+    fun quantizeNormalized(
+        src: FloatArray,
+        dtype: OnnxIoDtype,
+        quant: OnnxQuantParams,
+        dst: ByteArray,
+    ) {
+        require(dtype.isQuantized) { "ONNX 输入类型 ${dtype.label} 不是量化类型，无需量化" }
+        require(src.size == dst.size) { "量化缓冲区长度 ${dst.size} 与输入元素数 ${src.size} 不一致" }
+        val min = if (dtype == OnnxIoDtype.UINT8) 0 else -128
+        val max = if (dtype == OnnxIoDtype.UINT8) 255 else 127
+        val invScale = 1f / quant.scale
+        val zp = quant.zeroPoint
+        for (i in src.indices) {
+            val q = round(src[i] * invScale).toInt() + zp
+            dst[i] = q.coerceIn(min, max).toByte()
+        }
+    }
+
+    /**
+     * 把 int8 / uint8 原始字节反量化为 float：`(q - zeroPoint) * scale`。
+     * uint8 按无符号字节读取（0..255），int8 按有符号字节读取（-128..127）。
+     */
+    fun dequantizeToFloat(
+        src: ByteArray,
+        dtype: OnnxIoDtype,
+        quant: OnnxQuantParams,
+        dst: FloatArray,
+    ) {
+        require(dtype.isQuantized) { "ONNX 输出类型 ${dtype.label} 不是量化类型，无需反量化" }
+        require(src.size == dst.size) { "反量化缓冲区长度 ${dst.size} 与输出元素数 ${src.size} 不一致" }
+        val zp = quant.zeroPoint
+        val scale = quant.scale
+        for (i in src.indices) {
+            val q = if (dtype == OnnxIoDtype.UINT8) src[i].toInt() and 0xFF else src[i].toInt()
+            dst[i] = (q - zp) * scale
+        }
+    }
+
+    /** 把 float 数组编码为 IEEE 754 binary16（round-to-nearest-even）位模式。 */
+    fun floatsToFloat16(src: FloatArray, dst: ShortArray) {
+        require(src.size == dst.size) { "float16 缓冲区长度 ${dst.size} 与输入元素数 ${src.size} 不一致" }
+        for (i in src.indices) {
+            dst[i] = floatToFloat16Bits(src[i]).toShort()
+        }
+    }
+
+    /** 把 IEEE 754 binary16 位模式解码为 float 数组。 */
+    fun float16ToFloats(src: ShortArray, dst: FloatArray) {
+        require(src.size == dst.size) { "float 缓冲区长度 ${dst.size} 与 float16 元素数 ${src.size} 不一致" }
+        for (i in src.indices) {
+            dst[i] = float16BitsToFloat(src[i].toInt() and 0xFFFF)
+        }
+    }
+
+    /** float32 → IEEE 754 binary16 位模式（0..0xFFFF），round-to-nearest-even，溢出为 ±Inf，NaN 保持 NaN。 */
+    fun floatToFloat16Bits(value: Float): Int {
+        val bits = java.lang.Float.floatToRawIntBits(value)
+        val sign = (bits ushr 16) and 0x8000
+        val exp = (bits ushr 23) and 0xFF
+        val mant = bits and 0x7FFFFF
+        if (exp == 0xFF) {
+            // Inf 或 NaN（保留高 10 位尾数并将 quiet 位置 1）
+            return if (mant == 0) sign or 0x7C00 else sign or 0x7E00 or (mant ushr 13)
+        }
+        val halfExp = exp - 127 + 15
+        if (halfExp >= 31) return sign or 0x7C00
+        if (halfExp <= 0) {
+            if (halfExp < -10) return sign // 下溢为 ±0
+            // 次正规数：补上隐含位后右移，带 round-to-nearest-even
+            val mm = mant or 0x800000
+            val shift = 14 - halfExp
+            var half = mm ushr shift
+            val rem = mm and ((1 shl shift) - 1)
+            val midway = 1 shl (shift - 1)
+            if (rem > midway || (rem == midway && (half and 1) != 0)) half++
+            return sign or half
+        }
+        var half = (halfExp shl 10) or (mant ushr 13)
+        val rem = mant and 0x1FFF
+        if (rem > 0x1000 || (rem == 0x1000 && (half and 1) != 0)) {
+            half++
+        }
+        return sign or half
+    }
+
+    /** IEEE 754 binary16 位模式（0..0xFFFF）→ float32。 */
+    fun float16BitsToFloat(bits: Int): Float {
+        val sign = (bits and 0x8000) shl 16
+        val exp = (bits ushr 10) and 0x1F
+        val mant = bits and 0x3FF
+        if (exp == 0) {
+            if (mant == 0) return java.lang.Float.intBitsToFloat(sign)
+            // 次正规数规格化
+            var mm = mant
+            var e = 127 - 15 + 1
+            while ((mm and 0x400) == 0) {
+                mm = mm shl 1
+                e--
+            }
+            mm = mm and 0x3FF
+            return java.lang.Float.intBitsToFloat(sign or (e shl 23) or (mm shl 13))
+        }
+        if (exp == 31) {
+            return java.lang.Float.intBitsToFloat(sign or 0x7F800000 or (mant shl 13))
+        }
+        return java.lang.Float.intBitsToFloat(sign or ((exp - 15 + 127) shl 23) or (mant shl 13))
     }
 }

@@ -35,7 +35,7 @@ enum class ModelFormat(
         extensions = listOf("onnx"),
         engineName = "ONNX Runtime（Java）/ sherpa-onnx（JNI）",
         runnableInApp = true,
-        note = "跨框架交换格式；本版用于图像分类（ONNX Runtime 1.20.0）与 ASR / TTS 语音模型（sherpa-onnx）",
+        note = "跨框架交换格式；本版用于图像分类（ONNX Runtime 1.20.0，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）与 ASR / TTS 语音模型（sherpa-onnx）",
     ),
     LITERT_LM(
         id = "litertlm",

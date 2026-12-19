@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 enum class DownloadStatus { RUNNING, PAUSED, SUCCEEDED, FAILED }
 
@@ -126,12 +127,15 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     // ------------------------------------------------------------- 本地导入
 
-    fun importModel(uri: Uri) {
-        if (_importing.value) return
+    fun importModel(uri: Uri) = importModels(listOf(uri))
+
+    /** 支持一次选择多个文件：如 ONNX 模型 + 同名 .onnx.data 外置权重。 */
+    fun importModels(uris: List<Uri>) {
+        if (_importing.value || uris.isEmpty()) return
         _importing.value = true
         viewModelScope.launch {
             try {
-                val outcome = withContext(Dispatchers.IO) { importBlocking(uri) }
+                val outcome = withContext(Dispatchers.IO) { importBlocking(uris) }
                 _lastImport.value = outcome
             } catch (e: CancellationException) {
                 throw e
@@ -143,7 +147,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun importBlocking(uri: Uri): ImportOutcome {
+    private fun copyToTemp(uri: Uri, tmpDir: File): Pair<String, File> {
         val context = container.appContext
         val resolver = context.contentResolver
         var displayName = "model_${System.currentTimeMillis()}.bin"
@@ -156,20 +160,80 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
         val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_").trim().ifBlank { "model_${System.currentTimeMillis()}.bin" }
-
-        val tmpDir = File(container.cacheDir, "import_tmp").apply { mkdirs() }
         val tmpFile = File(tmpDir, safeName)
         if (tmpFile.exists()) tmpFile.delete()
-        val input = resolver.openInputStream(uri) ?: return ImportOutcome(safeName, null, null, "无法读取所选文件")
+        val input = resolver.openInputStream(uri) ?: error("无法读取所选文件：$displayName")
         input.use { ins -> tmpFile.outputStream().use { out -> ins.copyTo(out, 64 * 1024) } }
-        if (tmpFile.length() == 0L) {
-            tmpFile.delete()
-            return ImportOutcome(safeName, null, null, "所选文件为空")
-        }
+        return safeName to tmpFile
+    }
 
-        val probe = ModelProbe.probe(tmpFile)
-        val installed = container.modelStore.registerImport(tmpFile, probe)
-        return ImportOutcome(safeName, probe, installed, null)
+    private fun importBlocking(uris: List<Uri>): ImportOutcome {
+        val tmpDir = File(container.cacheDir, "import_tmp").apply { mkdirs() }
+        // 清理上次失败/取消留下的临时文件，避免旧的 .onnx.data 被误当成本次导入的配套权重
+        tmpDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+
+        val copied = mutableListOf<Pair<String, File>>()
+        for (uri in uris) {
+            val (name, tmp) = copyToTemp(uri, tmpDir)
+            copied += name to tmp
+        }
+        // ONNX 外置权重（*.onnx.data）放到最后处理，确保同名 .onnx 已先登记
+        val dataFiles = copied.filter { it.first.lowercase(Locale.ROOT).endsWith(".onnx.data") }
+        val regularFiles = copied.filterNot { it.first.lowercase(Locale.ROOT).endsWith(".onnx.data") }
+
+        val outcomes = mutableListOf<ImportOutcome>()
+        for ((safeName, tmpFile) in regularFiles) {
+            if (tmpFile.length() == 0L) {
+                tmpFile.delete()
+                outcomes += ImportOutcome(safeName, null, null, "所选文件为空")
+                continue
+            }
+            val probe = ModelProbe.probe(tmpFile)
+            val installed = container.modelStore.registerImport(tmpFile, probe)
+            outcomes += ImportOutcome(safeName, probe, installed, null)
+        }
+        for ((safeName, tmpFile) in dataFiles) {
+            if (tmpFile.length() == 0L) {
+                tmpFile.delete()
+                outcomes += ImportOutcome(safeName, null, null, "所选文件为空")
+                continue
+            }
+            val probe = ModelProbe.probe(tmpFile)
+            val installed = container.modelStore.registerImport(tmpFile, probe)
+            if (installed != null) {
+                val baseProbe = runCatching { ModelProbe.probe(File(installed.entryFile)) }.getOrNull() ?: probe
+                outcomes += ImportOutcome(safeName, baseProbe, installed, null)
+            } else {
+                outcomes += ImportOutcome(
+                    safeName,
+                    null,
+                    null,
+                    "已保存外置权重 $safeName，但未找到同名 .onnx 模型：请把同名的 .onnx 与本文件一起多选导入（或先导入 .onnx 再导入本文件）",
+                )
+            }
+        }
+        if (outcomes.isEmpty()) return ImportOutcome("", null, null, "未选择文件")
+        if (outcomes.size == 1) return outcomes[0]
+
+        // 同一模型（.onnx + .onnx.data）的多个结果合并成一张识别结果卡片
+        val merged = LinkedHashMap<String, ImportOutcome>()
+        for (o in outcomes) {
+            val key = o.installed?.id ?: ("err:" + o.displayName)
+            val prev = merged[key]
+            if (prev == null) {
+                merged[key] = o
+            } else {
+                merged[key] = o.copy(
+                    displayName = listOf(prev.displayName, o.displayName).distinct().joinToString(" + "),
+                    probe = o.probe ?: prev.probe,
+                    error = null,
+                )
+            }
+        }
+        val list = merged.values.toList()
+        if (list.size == 1) return list[0]
+        _events.tryEmit("已导入 ${list.size} 个文件")
+        return list.first().copy(displayName = list.joinToString("、") { it.displayName })
     }
 
     fun clearImportResult() {

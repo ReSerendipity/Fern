@@ -10,6 +10,7 @@ import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
+import com.reserendipity.fern.core.engine.onnx.OnnxExecutionBackend
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
@@ -38,6 +39,8 @@ data class ClassifyUiState(
     val running: Boolean = false,
     val result: ClassifyResult? = null,
     val error: String? = null,
+    /** ONNX 分类模型的执行后端（自动 / CPU / XNNPACK / NNAPI），仅对 .onnx 模型生效 */
+    val onnxBackend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO,
 )
 
 /**
@@ -111,6 +114,17 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
             loadSeq++
             _state.update { it.copy(engineLoading = false, engineInfo = null) }
             unloadAllAsync()
+        }
+    }
+
+    fun selectOnnxBackend(backend: OnnxExecutionBackend) {
+        if (_state.value.running) return
+        if (backend == _state.value.onnxBackend) return
+        _state.update { it.copy(onnxBackend = backend, engineError = null, engineInfo = null, result = null) }
+        val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
+        container.onnxClassifyEngine.backend = backend
+        if (model?.formatId == ModelFormat.ONNX.id) {
+            loadModel(model.id, force = true)
         }
     }
 
@@ -197,6 +211,9 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
             val result = withContext(Dispatchers.IO) {
                 engines.filter { it !== engine }.forEach { runCatching { it.unload() } }
                 if (force) runCatching { engine.unload() }
+                if (model.formatId == ModelFormat.ONNX.id) {
+                    container.onnxClassifyEngine.backend = _state.value.onnxBackend
+                }
                 val r = engine.load(file.absolutePath, threads)
                 // 加载期间用户切换了模型或离开了页面：不要留下过期模型占内存
                 if (token != loadSeq || !visible) {

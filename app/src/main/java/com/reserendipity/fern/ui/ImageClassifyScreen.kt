@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.reserendipity.fern.R
+import com.reserendipity.fern.core.engine.onnx.OnnxExecutionBackend
+import com.reserendipity.fern.core.model.ModelFormat
 
 @Composable
 fun ImageClassifyScreen(
@@ -121,7 +124,10 @@ fun ImageClassifyScreen(
                 } else {
                     val models = state.models
                     if (models.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             models.forEach { m ->
                                 val isSel = m.id == selectedModel?.id
                                 Pill(
@@ -142,6 +148,37 @@ fun ImageClassifyScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (m.formatId == ModelFormat.ONNX.id) {
+                            Spacer(Modifier.height(8.dp))
+                            Column {
+                                Text(
+                                    text = "执行后端",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    OnnxExecutionBackend.entries.forEach { b ->
+                                        val isSel = b == state.onnxBackend
+                                        Pill(
+                                            text = (if (isSel) "● " else "○ ") + b.label,
+                                            container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                            content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.clickable(enabled = !state.running) { vm.selectOnnxBackend(b) },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI 可手动选择（失败同样回退 CPU）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     state.engineError?.let { err ->
                         Spacer(Modifier.height(6.dp))
@@ -342,7 +379,7 @@ fun ImageClassifyScreen(
 
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} float32 ${res.inputLayout} · softmax over ${res.outputCount} 类" +
+                        text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} ${res.inputDtype} ${res.inputLayout} · softmax over ${res.outputCount} 类" +
                             (res.labelsSource?.let { " · 标签 $it" } ?: " · 无标签文件"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

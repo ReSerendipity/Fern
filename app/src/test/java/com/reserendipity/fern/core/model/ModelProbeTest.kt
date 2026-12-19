@@ -318,6 +318,28 @@ class ModelProbeTest {
         assertTrue(rp.warnings.any { it.contains("ET12") })
     }
 
+    @Test
+    fun onnx_external_data_file_is_recognized_and_pairs_with_sibling() {
+        val data = tmp.newFile("mobilenet.onnx.data").apply { writeBytes(ByteArray(48)) }
+        val lone = ModelProbe.probe(data)
+        assertEquals(ModelFormat.ONNX, lone.format)
+        assertTrue(lone.confidence.startsWith("B"))
+        assertEquals("ONNX 外置权重（.onnx.data）", lone.metadata.toMap()["类型"])
+        assertTrue(lone.metadata.toMap()["同名模型"]!!.contains("未找到"))
+        assertTrue(lone.summary.contains("外置权重"))
+        assertTrue(lone.warnings.any { it.contains(".onnx") && it.contains("一起导入") })
+
+        val base = tmp.newFile("mobilenet.onnx").apply { writeBytes(buildOnnxProto()) }
+        val paired = ModelProbe.probe(data)
+        assertTrue(paired.metadata.toMap()["同名模型"]!!.contains("已找到"))
+        assertTrue(paired.metadata.toMap()["同名模型"]!!.contains("mobilenet.onnx"))
+        // 从 .onnx 侧探测也能看到同名 .onnx.data
+        val fromBase = ModelProbe.probe(base)
+        assertTrue(fromBase.canRunNow)
+        assertTrue(fromBase.warnings.any { it.contains("外置权重") && it.contains("mobilenet.onnx.data") })
+        assertTrue(fromBase.warnings.any { it.contains("float16") && it.contains("XNNPACK") && it.contains("NNAPI") })
+    }
+
     // ------------------------------------------------------------ 其他
 
     @Test
