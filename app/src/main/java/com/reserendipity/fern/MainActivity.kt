@@ -43,6 +43,8 @@ import com.reserendipity.fern.ui.SegmentationViewModel
 import com.reserendipity.fern.ui.SettingsScreen
 import com.reserendipity.fern.ui.SpeechScreen
 import com.reserendipity.fern.ui.SpeechViewModel
+import com.reserendipity.fern.ui.T2iScreen
+import com.reserendipity.fern.ui.T2iViewModel
 import com.reserendipity.fern.ui.UpscaleScreen
 import com.reserendipity.fern.ui.UpscaleViewModel
 import com.reserendipity.fern.ui.theme.FernTheme
@@ -59,13 +61,14 @@ class MainActivity : ComponentActivity() {
     private val classifyVm: ImageClassifyViewModel by viewModels { vmFactory }
     private val detectionVm: DetectionViewModel by viewModels { vmFactory }
     private val segmentationVm: SegmentationViewModel by viewModels { vmFactory }
+    private val t2iVm: T2iViewModel by viewModels { vmFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             FernTheme {
-                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm, detectionVm, segmentationVm)
+                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm, detectionVm, segmentationVm, t2iVm)
             }
         }
     }
@@ -73,7 +76,8 @@ class MainActivity : ComponentActivity() {
 
 /**
  * 底部只保留 3 个一级入口（首页 / 模型库 / 设置）；
- * 对话、语音、图像超分、图像分类、目标检测与图像分割是二级页面，从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
+ * 对话、语音、图像超分、图像分类、目标检测、图像分割与外接文生图是二级页面，
+ * 从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
  * 这样后续增加模型类型时不会挤压底部导航空间。
  */
 object FernRoutes {
@@ -82,6 +86,7 @@ object FernRoutes {
     const val SETTINGS = "settings"
     const val SPEECH = "speech"
     const val UPSCALE = "upscale"
+    const val T2I = "t2i"
     const val CLASSIFY = "classify"
     const val CLASSIFY_ARG = "modelId"
     const val CLASSIFY_ROUTE = "classify?$CLASSIFY_ARG={$CLASSIFY_ARG}"
@@ -110,6 +115,7 @@ fun FernNavHost(
     classifyVm: ImageClassifyViewModel,
     detectionVm: DetectionViewModel,
     segmentationVm: SegmentationViewModel,
+    t2iVm: T2iViewModel,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -136,6 +142,7 @@ fun FernNavHost(
     val openChat: (String) -> Unit = { id -> nav.navigate(FernRoutes.chat(id)) }
     val openSpeech: () -> Unit = { nav.navigate(FernRoutes.SPEECH) }
     val openUpscale: () -> Unit = { nav.navigate(FernRoutes.UPSCALE) }
+    val openT2i: () -> Unit = { nav.navigate(FernRoutes.T2I) }
     val openClassify: (String?) -> Unit = { id -> nav.navigate(FernRoutes.classify(id)) }
     val openDetect: (String?) -> Unit = { id -> nav.navigate(FernRoutes.detect(id)) }
     val openSegment: (String?) -> Unit = { id -> nav.navigate(FernRoutes.segment(id)) }
@@ -182,6 +189,7 @@ fun FernNavHost(
                     onGoClassify = openClassify,
                     onGoDetect = openDetect,
                     onGoSegment = openSegment,
+                    onGoT2i = openT2i,
                 )
             }
             composable(FernRoutes.LIBRARY) {
@@ -209,6 +217,12 @@ fun FernNavHost(
                     vm = upscaleVm,
                     onBack = { nav.popBackStack() },
                     onGoLibrary = goLibraryFromSecondary,
+                )
+            }
+            composable(FernRoutes.T2I) {
+                T2iScreen(
+                    vm = t2iVm,
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable(
