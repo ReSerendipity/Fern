@@ -23,6 +23,8 @@ data class ClassifyResult(
     val runtime: String,
     /** 模型输入张量布局：NHWC 或 NCHW */
     val inputLayout: String,
+    /** 输入张量元素类型：float32 / float16 / int8（量化）/ uint8（量化） */
+    val inputDtype: String = "float32",
 )
 
 /** 模型加载完成后的引擎信息，用于分类页「模型与引擎」卡片。 */
@@ -39,9 +41,11 @@ data class ClassifyLoadInfo(
     val labelsCount: Int,
     val runtime: String,
     val inputLayout: String,
+    /** 可选：输入张量元素类型（ONNX 引擎用于展示 float32 / float16 / int8（量化）等） */
+    val inputDtype: String? = null,
 ) {
     val summaryLine: String
-        get() = "$runtime · 输入 $inputShape（$inputLayout）· 输出 $outputShape · 加载 $loadMs ms"
+        get() = "$runtime · 输入 $inputShape（$inputLayout${inputDtype?.let { " · $it" } ?: ""}）· 输出 $outputShape · 加载 $loadMs ms"
 }
 
 /** 图像分类引擎统一接口：LiteRT（TFLite）与 ExecuTorch 各自实现，由分类页按模型格式分发。 */

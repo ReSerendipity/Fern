@@ -17,22 +17,38 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
 import java.util.Collections
 import kotlin.math.max
 
+/** ONNX Runtime 会话使用的执行后端。AUTO 优先尝试 XNNPACK，失败回退 CPU；NNAPI 需手动选择。 */
+enum class OnnxExecutionBackend(val label: String) {
+    AUTO("自动"),
+    CPU("CPU"),
+    XNNPACK("XNNPACK"),
+    NNAPI("NNAPI"),
+}
+
 /**
- * ONNX Runtime 图像分类引擎（com.microsoft.onnxruntime:onnxruntime-android，CPU EP）。
+ * ONNX Runtime 图像分类引擎（com.microsoft.onnxruntime:onnxruntime-android）。
  *
- * 当前支持的模型契约（以 MobileNetV2 Opset17 ONNX 为例）：
- *  - 单输入单输出，均为 float32 张量；
+ * 支持的模型契约（以 MobileNetV2 Opset17 ONNX 为例）：
+ *  - 单输入单输出，输入/输出类型为 float32 / float16 / int8 / uint8（量化）；
  *  - 输入 4 维：NCHW `[1,3,H,W]`（含动态 batch `[-1,3,H,W]`）或 NHWC `[1,H,W,3]`，
  *    H/W 从模型读取，动态维度回退 224×224（见 [OnnxClassifyContract]）；
+ *  - 量化 I/O（int8 / uint8）的 scale / zero_point 从模型 protobuf 的量化注解或首/末层量化算子解析；
  *  - 输出元素数即类别数（秩 1~4，动态 batch 按 1 归一化，如 `[-1,1000]` → 1000 类）；
- *  - 预处理：拉伸缩放到 H×W（Canvas 双线性）→ ImageNet mean/std 归一化；
- *  - 后处理：softmax + Top-5；模型文件目录（及上一级目录）的
+ *  - 预处理：拉伸缩放到 H×W（Canvas 双线性）→ ImageNet mean/std 归一化 → 按输入类型量化 / 转 float16；
+ *  - 执行后端：CPU / XNNPACK / NNAPI 可选（AUTO = XNNPACK → CPU 回退）；
+ *  - 外置权重：同目录 `<模型名>.onnx.data` 会被 ONNX Runtime 自动加载，缺失时给出中文提示；
+ *  - 后处理：量化输出先反量化，再 softmax + Top-5；模型文件目录（及上一级目录）的
  *    imagenet_classes.txt / labels.txt / classes.txt 作为类别名。
  */
 class OnnxClassifyEngine : ImageClassifyEngine {
+
+    /** 期望的执行后端；在 [load] 时读取，不直接改变已加载会话。 */
+    @Volatile
+    var backend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO
 
     private val lock = Any()
 
@@ -52,6 +68,8 @@ class OnnxClassifyEngine : ImageClassifyEngine {
     private var outputName: String = ""
     private var spec: OnnxInputSpec? = null
     private var inputShape: LongArray = LongArray(0)
+    private var outputDtype: OnnxIoDtype = OnnxIoDtype.FLOAT
+    private var outputQuant: OnnxQuantParams? = null
     private var outputCount = 0
     private var labels: List<String> = emptyList()
     private var labelsFile: String? = null
@@ -59,6 +77,9 @@ class OnnxClassifyEngine : ImageClassifyEngine {
     private var inputFloats: FloatArray? = null
     private var directBuffer: ByteBuffer? = null
     private var floatView: FloatBuffer? = null
+    private var shortView: ShortBuffer? = null
+    private var halfScratch: ShortArray? = null
+    private var byteScratch: ByteArray? = null
     private var runtimeLabel: String = ""
 
     override fun load(modelPath: String, threads: Int): Result<ClassifyLoadInfo> = runCatching {
@@ -71,16 +92,8 @@ class OnnxClassifyEngine : ImageClassifyEngine {
             val boundedThreads = threads.coerceIn(1, 8)
             val startNs = System.nanoTime()
             val env = OrtEnvironment.getEnvironment()
-            val options = OrtSession.SessionOptions()
-            val sess: OrtSession
-            try {
-                options.setIntraOpNumThreads(boundedThreads)
-                options.setInterOpNumThreads(1)
-                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                sess = env.createSession(file.absolutePath, options)
-            } finally {
-                runCatching { options.close() }
-            }
+            val chosenBackend = backend
+            val (sess, backendLabel) = openSession(env, file, boundedThreads, chosenBackend)
             try {
                 val inNames = sess.inputNames.toList()
                 require(inNames.size == 1) {
@@ -96,33 +109,54 @@ class OnnxClassifyEngine : ImageClassifyEngine {
                 val inNode = sess.inputInfo[inName] ?: error("无法读取 ONNX 输入张量信息：$inName")
                 val inInfo = inNode.info as? TensorInfo
                     ?: error("ONNX 图像分类仅支持张量输入（当前输入 $inName 不是张量）")
-                require(inInfo.type == OnnxJavaType.FLOAT) {
-                    "ONNX 图像分类仅支持 float32 输入（当前输入类型 ${inInfo.type}）；量化 / float16 模型暂不支持"
-                }
-                val resolved = OnnxClassifyContract.resolveInput(inInfo.shape)
+                val inDtype = OnnxClassifyContract.resolveIoDtype(inInfo.type.name, "输入")
 
                 val outNode = sess.outputInfo[outName] ?: error("无法读取 ONNX 输出张量信息：$outName")
                 val outInfo = outNode.info as? TensorInfo
                     ?: error("ONNX 图像分类仅支持张量输出（当前输出 $outName 不是张量）")
-                require(outInfo.type == OnnxJavaType.FLOAT) {
-                    "ONNX 图像分类仅支持 float32 输出（当前输出类型 ${outInfo.type}）"
-                }
+                val outDtype = OnnxClassifyContract.resolveIoDtype(outInfo.type.name, "输出")
+
+                val resolvedShape = OnnxClassifyContract.resolveInput(inInfo.shape)
                 val outDims = outInfo.shape
                 val count = OnnxClassifyContract.resolveOutputCount(outDims)
+
+                // 仅当 I/O 为 int8 / uint8 时才读取模型 protobuf 中的量化参数；解析失败按缺失处理并给出明确中文错误
+                val quantPair = if (inDtype.isQuantized || outDtype.isQuantized) {
+                    runCatching { OnnxQuantParamReader.read(file, inName, outName) }
+                        .getOrDefault(OnnxIoQuantParams(null, null))
+                } else {
+                    OnnxIoQuantParams(null, null)
+                }
+                val resolved = OnnxClassifyContract.withIo(
+                    resolvedShape,
+                    inDtype,
+                    if (inDtype.isQuantized) quantPair.input else null,
+                )
+                val outQuant = OnnxClassifyContract.requireOutputQuant(
+                    outDtype,
+                    if (outDtype.isQuantized) quantPair.output else null,
+                )
+                validateQuantRange(inDtype, resolved.quantization, "输入")
+                validateQuantRange(outDtype, outQuant, "输出")
+
                 val displayDims = outDims.copyOf()
                 if (displayDims[0] <= 0L) displayDims[0] = 1L
 
                 val labelInfo = loadLabels(file.parentFile, count)
                 val elapsedMs = max(0L, (System.nanoTime() - startNs) / 1_000_000)
-                val runtime = "ONNX Runtime ${runCatching { env.version }.getOrDefault(RUNTIME_VERSION)} · CPU · $boundedThreads 线程"
+                val runtime = "ONNX Runtime ${runCatching { env.version }.getOrDefault(RUNTIME_VERSION)} · " +
+                    "$backendLabel · $boundedThreads 线程"
 
-                val direct = ByteBuffer.allocateDirect(resolved.elementCount * 4).order(ByteOrder.nativeOrder())
+                // 输入缓冲区按元素类型分配：float32=4 字节、float16=2 字节、int8/uint8=1 字节
+                val direct = ByteBuffer.allocateDirect(resolved.byteCount).order(ByteOrder.nativeOrder())
                 environment = env
                 session = sess
                 inputName = inName
                 outputName = outName
                 spec = resolved
                 inputShape = resolved.shape
+                outputDtype = outDtype
+                outputQuant = outQuant
                 outputCount = count
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
@@ -130,7 +164,16 @@ class OnnxClassifyEngine : ImageClassifyEngine {
                 runtimeLabel = runtime
                 inputFloats = FloatArray(resolved.elementCount)
                 directBuffer = direct
-                floatView = direct.asFloatBuffer()
+                when (inDtype) {
+                    OnnxIoDtype.FLOAT -> floatView = direct.asFloatBuffer()
+                    OnnxIoDtype.FLOAT16 -> {
+                        shortView = direct.asShortBuffer()
+                        halfScratch = ShortArray(resolved.elementCount)
+                    }
+                    OnnxIoDtype.INT8, OnnxIoDtype.UINT8 -> {
+                        byteScratch = ByteArray(resolved.elementCount)
+                    }
+                }
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
@@ -147,6 +190,7 @@ class OnnxClassifyEngine : ImageClassifyEngine {
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
                     runtime = runtime,
                     inputLayout = resolved.layout.label,
+                    inputDtype = resolved.dtype.displayLabel,
                 )
             } catch (t: Throwable) {
                 runCatching { sess.close() }
@@ -159,7 +203,6 @@ class OnnxClassifyEngine : ImageClassifyEngine {
         val env = environment ?: error("ONNX Runtime 模型尚未加载")
         val sess = session ?: error("ONNX Runtime 模型尚未加载")
         val curSpec = spec ?: error("ONNX Runtime 输入规格尚未初始化")
-        val floats = floatView ?: error("ONNX Runtime 输入缓冲区尚未初始化")
         val dst = inputFloats ?: error("ONNX Runtime 输入缓冲区尚未初始化")
 
         val preStart = System.nanoTime()
@@ -174,22 +217,44 @@ class OnnxClassifyEngine : ImageClassifyEngine {
             runCatching { scaled.recycle() }
         }
         OnnxClassifyContract.fillImageNet(pixels, curSpec.width, curSpec.height, curSpec.layout, dst)
-        floats.clear()
-        floats.put(dst)
-        floats.flip()
+        val tensor: OnnxTensor = when (curSpec.dtype) {
+            OnnxIoDtype.FLOAT -> {
+                val floats = floatView ?: error("ONNX Runtime 输入缓冲区尚未初始化")
+                floats.clear()
+                floats.put(dst)
+                floats.flip()
+                OnnxTensor.createTensor(env, floats, inputShape)
+            }
+            OnnxIoDtype.FLOAT16 -> {
+                val shorts = shortView ?: error("ONNX Runtime 输入缓冲区尚未初始化")
+                val scratch = halfScratch ?: error("ONNX Runtime 输入缓冲区尚未初始化")
+                OnnxClassifyContract.floatsToFloat16(dst, scratch)
+                shorts.clear()
+                shorts.put(scratch)
+                shorts.flip()
+                OnnxTensor.createTensor(env, shorts, inputShape, OnnxJavaType.FLOAT16)
+            }
+            OnnxIoDtype.INT8, OnnxIoDtype.UINT8 -> {
+                val buffer = directBuffer ?: error("ONNX Runtime 输入缓冲区尚未初始化")
+                val scratch = byteScratch ?: error("ONNX Runtime 输入缓冲区尚未初始化")
+                val quant = curSpec.quantization ?: error("ONNX 量化输入缺少量化参数")
+                OnnxClassifyContract.quantizeNormalized(dst, curSpec.dtype, quant, scratch)
+                buffer.clear()
+                buffer.put(scratch)
+                buffer.flip()
+                val javaType = if (curSpec.dtype == OnnxIoDtype.INT8) OnnxJavaType.INT8 else OnnxJavaType.UINT8
+                OnnxTensor.createTensor(env, buffer, inputShape, javaType)
+            }
+        }
         val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
 
         val inferStart = System.nanoTime()
-        var logits: FloatArray? = null
-        val tensor = OnnxTensor.createTensor(env, floats, inputShape)
+        val logits: FloatArray
         try {
             val results = sess.run(Collections.singletonMap(inputName, tensor))
             try {
                 val out = results.get(0) as? OnnxTensor ?: error("ONNX 模型输出不是张量")
-                val fb = out.floatBuffer
-                val n = fb.remaining()
-                require(n == outputCount) { "ONNX 输出元素数（$n）与加载时的类别数（$outputCount）不一致" }
-                logits = FloatArray(n).also { fb.get(it) }
+                logits = readOutputLogits(out)
             } finally {
                 runCatching { results.close() }
             }
@@ -198,8 +263,7 @@ class OnnxClassifyEngine : ImageClassifyEngine {
         }
         val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
 
-        val outLogits = logits ?: error("ONNX 模型没有返回输出")
-        val predictions = ClassifyPostprocess.topK(outLogits, labels, TOP_K)
+        val predictions = ClassifyPostprocess.topK(logits, labels, TOP_K)
         ClassifyResult(
             predictions = predictions,
             preprocessMs = preprocessMs,
@@ -211,7 +275,37 @@ class OnnxClassifyEngine : ImageClassifyEngine {
             threads = threads,
             runtime = runtimeLabel,
             inputLayout = curSpec.layout.label,
+            inputDtype = curSpec.dtype.displayLabel,
         )
+    }
+
+    /** 按输出张量类型读出 float32 logits：float32 直读，float16 解码，int8/uint8 反量化。 */
+    private fun readOutputLogits(out: OnnxTensor): FloatArray = when (outputDtype) {
+        OnnxIoDtype.FLOAT -> {
+            val fb = out.floatBuffer
+            val n = fb.remaining()
+            require(n == outputCount) { "ONNX 输出元素数（$n）与加载时的类别数（$outputCount）不一致" }
+            FloatArray(n).also { fb.get(it) }
+        }
+        OnnxIoDtype.FLOAT16 -> {
+            val sb = out.shortBuffer
+            val n = sb.remaining()
+            require(n == outputCount) { "ONNX 输出元素数（$n）与加载时的类别数（$outputCount）不一致" }
+            val raw = ShortArray(n).also { sb.get(it) }
+            val outFloats = FloatArray(n)
+            OnnxClassifyContract.float16ToFloats(raw, outFloats)
+            outFloats
+        }
+        OnnxIoDtype.INT8, OnnxIoDtype.UINT8 -> {
+            val bb = out.byteBuffer
+            val n = bb.remaining()
+            require(n == outputCount) { "ONNX 输出元素数（$n）与加载时的类别数（$outputCount）不一致" }
+            val raw = ByteArray(n).also { bb.get(it) }
+            val quant = outputQuant ?: error("ONNX 量化输出缺少量化参数")
+            val outFloats = FloatArray(n)
+            OnnxClassifyContract.dequantizeToFloat(raw, outputDtype, quant, outFloats)
+            outFloats
+        }
     }
 
     override fun unload() {
@@ -227,6 +321,8 @@ class OnnxClassifyEngine : ImageClassifyEngine {
         outputName = ""
         spec = null
         inputShape = LongArray(0)
+        outputDtype = OnnxIoDtype.FLOAT
+        outputQuant = null
         outputCount = 0
         labels = emptyList()
         labelsFile = null
@@ -234,9 +330,115 @@ class OnnxClassifyEngine : ImageClassifyEngine {
         inputFloats = null
         directBuffer = null
         floatView = null
+        shortView = null
+        halfScratch = null
+        byteScratch = null
         runtimeLabel = ""
         loadedModelPath = null
         isLoaded = false
+    }
+
+    // ------------------------------------------------------------------ 会话创建（EP + 回退）
+
+    private fun buildOptions(
+        threads: Int,
+        mode: OnnxExecutionBackend,
+    ): OrtSession.SessionOptions {
+        val options = OrtSession.SessionOptions()
+        try {
+            options.setIntraOpNumThreads(threads)
+            options.setInterOpNumThreads(1)
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            when (mode) {
+                OnnxExecutionBackend.CPU, OnnxExecutionBackend.AUTO -> Unit
+                OnnxExecutionBackend.XNNPACK -> options.addXnnpack(emptyMap())
+                OnnxExecutionBackend.NNAPI -> options.addNnapi()
+            }
+        } catch (t: Throwable) {
+            runCatching { options.close() }
+            throw t
+        }
+        return options
+    }
+
+    /**
+     * 按 [chosen] 创建会话并返回（会话, 实际后端标签）。
+     *  - AUTO / XNNPACK：先加 XNNPACK EP，创建失败回退 CPU；
+     *  - NNAPI：先加 NNAPI EP，创建失败回退 CPU；
+     *  - CPU：只用 CPU EP。
+     */
+    private fun openSession(
+        env: OrtEnvironment,
+        file: File,
+        threads: Int,
+        chosen: OnnxExecutionBackend,
+    ): Pair<OrtSession, String> {
+        data class Attempt(val mode: OnnxExecutionBackend, val label: String)
+
+        val attempts: List<Attempt> = when (chosen) {
+            OnnxExecutionBackend.CPU -> listOf(Attempt(OnnxExecutionBackend.CPU, "CPU"))
+            OnnxExecutionBackend.AUTO -> listOf(
+                Attempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
+                Attempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
+            )
+            OnnxExecutionBackend.XNNPACK -> listOf(
+                Attempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
+                Attempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
+            )
+            OnnxExecutionBackend.NNAPI -> listOf(
+                Attempt(OnnxExecutionBackend.NNAPI, "NNAPI+CPU"),
+                Attempt(OnnxExecutionBackend.CPU, "CPU（NNAPI 回退）"),
+            )
+        }
+        var lastError: Throwable? = null
+        var externalDataError: Throwable? = null
+        for (attempt in attempts) {
+            val options = try {
+                buildOptions(threads, attempt.mode)
+            } catch (t: Throwable) {
+                lastError = t
+                if (isExternalDataError(t)) externalDataError = t
+                continue
+            }
+            try {
+                val sess = env.createSession(file.absolutePath, options)
+                return sess to attempt.label
+            } catch (t: Throwable) {
+                lastError = t
+                if (isExternalDataError(t)) externalDataError = t
+            } finally {
+                runCatching { options.close() }
+            }
+        }
+        val root = lastError ?: error("ONNX Runtime 会话创建失败（未知错误）")
+        if (externalDataError != null) {
+            throw IllegalStateException(
+                "ONNX 模型缺少外置权重文件（.onnx.data）：请将同名 .onnx.data 与 .onnx 一起导入（放在同一目录）；" +
+                    "原始错误：${friendlyRaw(root)}",
+                root,
+            )
+        }
+        throw root
+    }
+
+    private fun isExternalDataError(t: Throwable): Boolean {
+        val msg = generateSequence(t) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+        return msg.contains("external data", ignoreCase = true) ||
+            msg.contains("external_data", ignoreCase = true) ||
+            msg.contains(".onnx.data", ignoreCase = true)
+    }
+
+    private fun friendlyRaw(t: Throwable): String {
+        val msg = (t.message ?: t.javaClass.simpleName).lineSequence().firstOrNull().orEmpty().trim()
+        return if (msg.length > 240) msg.take(240) + "…" else msg
+    }
+
+    private fun validateQuantRange(dtype: OnnxIoDtype, quant: OnnxQuantParams?, role: String) {
+        if (!dtype.isQuantized || quant == null) return
+        val range = if (dtype == OnnxIoDtype.UINT8) 0..255 else -128..127
+        require(quant.zeroPoint in range) {
+            "ONNX ${role}量化参数 zeroPoint=${quant.zeroPoint} 超出 ${dtype.label} 合法范围 $range"
+        }
     }
 
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {

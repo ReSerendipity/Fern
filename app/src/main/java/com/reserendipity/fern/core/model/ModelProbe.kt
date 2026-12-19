@@ -41,6 +41,28 @@ object ModelProbe {
         val ext = name.substringAfterLast('.', "").lowercase()
         val header = readHeader(file, HEADER_READ)
 
+        // 0) ONNX 外置权重文件：*.onnx.data（需与同名 .onnx 模型一起使用）
+        if (name.lowercase().endsWith(".onnx.data")) {
+            val onnxName = name.dropLast(".data".length)
+            val base = File(file.parentFile, onnxName)
+            val hasBase = base.exists() && base.length() > 0L
+            return ProbeResult(
+                format = ModelFormat.ONNX,
+                confidence = "B · .onnx.data 命名",
+                detector = "文件名后缀 *.onnx.data + 同名模型检查",
+                sizeBytes = size,
+                metadata = listOf(
+                    "类型" to "ONNX 外置权重（.onnx.data）",
+                    "同名模型" to if (hasBase) "已找到（$onnxName，${formatBytes(base.length())}）" else "未找到（需同时导入同名 $onnxName）",
+                ),
+                summary = "ONNX 外置权重文件（.onnx.data）",
+                warnings = listOf(
+                    "这是 ONNX 外置权重文件，不能单独运行：需与同名 $onnxName 一起导入并放在同一目录，" +
+                        "分类页加载时会由 ONNX Runtime 自动关联",
+                ),
+            )
+        }
+
         // 1) GGUF
         if (header.size >= 4 && header[0] == 'G'.code.toByte() && header[1] == 'G'.code.toByte() &&
             header[2] == 'U'.code.toByte() && header[3] == 'F'.code.toByte()
@@ -116,9 +138,10 @@ object ModelProbe {
                 },
                 warnings = buildList {
                     if (ext != "onnx") add("扩展名不是 .onnx，但内容符合 ONNX ModelProto 结构")
-                    add("ONNX 运行时已接入：单输入 float32 4 维张量（NCHW/NHWC）图像分类模型可在「图像分类」页加载（ONNX Runtime 1.20.0），同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；语音模型（SenseVoice / VITS，sherpa-onnx）请使用内置下载")
-                    if (File(file.path + ".data").exists() || File(file.path + ".data").length() > 0) {
-                        add("检测到外置权重文件 .data，请一并保留")
+                    add("ONNX 运行时已接入（ONNX Runtime 1.20.0）：单输入单输出 float32 / float16 / int8 / uint8 图像分类模型可在「图像分类」页加载（NCHW/NHWC 自适应，可选 CPU / XNNPACK / NNAPI 后端，量化 I/O 自动解析 scale/zero_point）；带外置权重的模型请把同名 .onnx.data 与 .onnx 一起导入；同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；语音模型（SenseVoice / VITS，sherpa-onnx）请使用内置下载")
+                    val dataFile = File(file.path + ".data")
+                    if (dataFile.exists() && dataFile.length() > 0L) {
+                        add("检测到外置权重文件 ${dataFile.name}（${formatBytes(dataFile.length())}），请一并保留")
                     }
                 },
             )
