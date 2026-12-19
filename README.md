@@ -260,7 +260,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 
 ### 硬件加速调研与接入（2026-12-19 · 真机实测 · 不发布新版本）
 
-先逐个格式调研现成的 GPU / NPU 方案并采集前后对比，再把质量/功能优先、验证通过的方案接入 Fern；APK 体积优化留作可选项。详细表格、口径与复现命令见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md)。核心结果：
+先逐个格式调研现成的 GPU / NPU 方案并采集前后对比，再把质量/功能优先、验证通过的方案接入 Fern；随后完成适配性加固与 APK 体积优化（见下）。详细表格、口径与复现命令见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md)。核心结果：
 
 | 格式 | 方案 | 启用前 → 启用后 | 接入状态 |
 | --- | --- | --- | --- |
@@ -272,7 +272,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 | ncnn | 既有 Vulkan 后端（补充 512² 大图） | 256²：1624 → 1329 ms；512²：6432 → 4655 ms（约 +28%）；load +1.2 s | ✅ 原 UI 已默认 Vulkan 优先、失败回退 CPU |
 | ONNX | `onnxruntime-android-qnn:1.29.0` + `qnn-runtime:2.43.0` + QNN HTP | CPU load 17–18 ms / infer 1–2 ms / Top-1 0.805 → QNN HTP load 475 ms / infer 1 ms / Top-1 0.849（静态 QDQ 图） | ✅ 已接入手动可选「QNN NPU」；qnn-runtime 升级到 2.43.0 后回归通过；动态 batch 图静默回退 CPU，XNNPACK/NNAPI 显示 CPU 回退 |
 
-最终 Debug APK 为 171,935,999 B（约 164.0 MiB，arm64-v8a；QNN 19 个厂商库等原生库仍全部保留，未按单一机型裁剪）。62 项 JVM 单测通过（0 失败）；最终 APK 在 RMX5010 上通过 `benchmarkImageModels`、`GpuPageVerificationInstrumentedTest`、`benchmarkExecuTorchQnn`（QNN NPU 7 ms）、`benchmarkGgufHtp`（HTP0 103.5–106.2 tok/s）、`benchmarkLitertLmGpu`（GPU 84 tok/s）以及适配性降级回归 `AdaptabilityFallbackInstrumentedTest`（5 项全过）。本轮未创建 tag / Release。
+最终 Debug APK 为 **163,573,224 B（约 156.0 MiB，arm64-v8a，53 个 `.so`）**：原生库压缩后约 128.5 MB、`classes*.dex` 约 34.5 MB、其余资源约 0.53 MB。62 项 JVM 单测通过（0 失败）；最终 APK 在 RMX5010 上通过 `benchmarkImageModels`（含 ONNX QNN `QNN HTP+CPU` 1 ms / Top-1 0.849）、`GpuPageVerificationInstrumentedTest`（3 项）、`benchmarkExecuTorchQnn`（QNN NPU 7 ms）、`benchmarkGgufHtp`（HTP0 105.0–106.2 tok/s，load 666 ms）以及适配性降级回归 `AdaptabilityFallbackInstrumentedTest`（5 项全过），启动应用无崩溃。本轮未创建 tag / Release。
 
 
 ### 适配性矩阵与降级行为（2026-12-19）
@@ -292,6 +292,20 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - 适配性边界：APK 仅打包 `arm64-v8a`（`minSdk 28`），32 位或 x86 设备无法安装；QNN `.pte` / context binary 与导出 SoC、HTP 架构绑定，SM8750 导出物不保证其他骁龙机型可用；`OpenCL` 探测仅作 UI 提示，最终以引擎运行时回退为准。
 
 详细记录与测试日志见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md) 的「适配性审计与降级回归」一节。
+
+
+### APK 体积优化（2026-12-19 · 保留全部适配性）
+
+在优先保证多设备适配性的前提下，对 Debug APK 做了安全裁剪和重新打包；没有按单一机型删除任何 QNN HTP Skel 或 GGUF HTP 运行时：
+
+| 调整 | 体积影响 | 处理与依据 |
+| --- | --- | --- |
+| 排除 `libQnnGpu.so` | 6.11 MiB 未压缩 / 2.25 MiB 压缩 | Fern 的 QNN 只接 HTP（ONNX QNN EP / ExecuTorch QNN）与 CPU 回退，无 QNN GPU 路径；真机回归 ONNX QNN 仍为 `QNN HTP+CPU`、ExecuTorch QNN 仍走 NPU |
+| 移除 Debug 期 `androidx.compose.ui:ui-tooling` | `classes*.dex` 37.03 → 34.50 MiB（约 2.53 MiB） | 仅 Android Studio 布局预览需要，运行时不需要；需要预览时可临时恢复该依赖 |
+| 保留 `libQnnHtpPrepare.so` | 80.09 MiB 未压缩 / 37.17 MiB 压缩 | 实验剔除后 ExecuTorch QNN 仍正常，但 ONNX QNN 会回退为 `CPU（QNN 回退）`，证明在线 prepare 必需，因此保留 |
+| 清理增量打包空洞 | 旧 APK 约 3.6 MiB 未引用空间 | 从干净输出重新打包后基线 168,355,496 B；最终 **163,573,224 B（约 156.0 MiB）**，相对干净基线减少 4,782,272 B（-2.84%），相对此前记录 171,935,999 B 减少 8,362,775 B（-4.86%） |
+
+保留全部 `QNN HTP V68/V69/V73/V75/V79/V81` Skel、`ggml-htp v73/v75/v79/v81/v85`、Snapdragon OpenCL、LiteRT GPU、MNN / ncnn / sherpa / LiteRT-LM 等运行库，`minSdk 28` + 仅 `arm64-v8a` 不变。后续若要进一步大幅缩减，需要走动态特性模块 / 骁龙增强包按需下发，属于独立发布链路改造，当前未做。
 
 
 ## 已知限制与后续

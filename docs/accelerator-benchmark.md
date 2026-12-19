@@ -232,9 +232,42 @@ JVM 单测新增 `DeviceCapabilityTest` 9 项（SoC 厂商识别、arm64 + Qualc
 
 > 适配性边界：`QNN` context binary 与导出时的 SoC / HTP 架构绑定，本仓库验证的 SM8750 导出物不保证在其他骁龙机型上直接运行；`GGUF Snapdragon 运行时` 仅打包 arm64-v8a，非 Qualcomm 或非 arm64 设备无法使用其 OpenCL / HTP 路径。完整设备矩阵见 README「适配性矩阵与降级行为」。
 
+## APK 体积优化（2026-12-19）
+
+优化原则：只移除「确认不走的运行时路径」和「仅开发期工具」，保留全部跨设备加速库（各版本 QNN HTP Skel、ggml HTP v73–v85、Snapdragon OpenCL、LiteRT GPU 等）。
+
+### 体积审计
+
+- 优化前干净 Debug APK：**168,355,496 B（160.6 MiB）**；此前记录的 171,935,999 B 含约 3.6 MiB 增量打包空洞，删除旧 APK 后重新打包即可消除。
+- 构成：原生库压缩后 130.75 MB（约 79%）、`classes*.dex` 37.03 MB、其余资源约 0.53 MB；54 个 arm64 `.so`。
+- 最大单项是 `libQnnHtpPrepare.so`（80.09 MiB 未压缩 / 37.17 MiB 压缩）。
+
+### 实验与结果
+
+| 候选 | 结果 | 结论 |
+| --- | --- | --- |
+| 剔除 `libQnnHtpPrepare.so` | ExecuTorch QNN 仍 7 ms 走 HTP；但 ONNX QNN 从 `QNN HTP+CPU` 回退为 `CPU（QNN 回退）`（ONNX 图在线 prepare 需要） | ❌ 不可删除，保留 |
+| 剔除 `libQnnGpu.so`（6.11 MiB / 2.25 MiB 压缩） | Fern 的 QNN 只接 HTP 与 CPU 回退，没有 QNN GPU 路径；回归 ONNX QNN `load=369 ms inferMedian=1 ms top=golden retriever 0.849`（`QNN HTP+CPU`），ExecuTorch QNN 7 ms（`QNN（Hexagon NPU）`） | ✅ 已排除 |
+| 移除 `debugImplementation("androidx.compose.ui:ui-tooling")` | `classes*.dex` 37.03 → 34.50 MB（-2.53 MB）；Compose 运行时不受影响，应用启动与页面测试正常 | ✅ 已移除（需要本地布局预览时临时恢复） |
+| 保留 QNN HTP V68/V69/V73/V75/V79/V81、ggml-htp v73/75/79/81/85 | 多档位 HTP 覆盖跨骁龙机型 | ✅ 全部保留 |
+
+### 最终结果与回归
+
+- 最终 Debug APK：**163,573,224 B（约 156.0 MiB）**，53 个 arm64 `.so`；相对干净基线减少 **4,782,272 B（-2.84%）**，相对优化前记录减少 **8,362,775 B（-4.86%）**。
+- `testDebugUnitTest`：62 项 0 失败。
+- `AdaptabilityFallbackInstrumentedTest`：5 项全过（日志同前）。
+- `benchmarkExecuTorchQnn`：`load=8 ms inferMedian=7 ms`，`ExecuTorch 1.5.1 · QNN（Hexagon NPU）`。
+- `benchmarkGgufHtp`：`load=666 ms`，三轮 **105.00 / 106.24 / 106.24 tok/s**（`backend=HTP0`）。
+- `benchmarkImageModels`：ONNX QNN `load=369 ms inferMedian=1 ms`（`QNN HTP+CPU`，Top-1 0.849）；LiteRT 检测/分割/分类正常。
+- `GpuPageVerificationInstrumentedTest`：3 项全过（LiteRT 三页 CPU/GPU 对比）；最终 APK 安装后启动 `MainActivity` 无崩溃。
+
+### 后续可选
+
+进一步显著缩减（把 `libQnnHtpPrepare.so` / QNN 运行时 / Snapdragon 运行时拆成「骁龙增强包」或动态特性模块按需下发）需要改发布链路（App Bundle / Play Feature Delivery 或独立增强包安装流程），本期未做；在不引入动态下发的条件下，继续保留 HTP 多档位库是适配性优先的合理取舍。
+
 ## 结论与建议
 
 1. **已把收益最大的加速接入 APK**：GGUF → Hexagon HTP0（应用内 decode 约 2.2×，`llama-bench` 2.8× / prefill 10.9×）；ExecuTorch QNN → Hexagon NPU（同模型 fp32 14.3×，且模型体积减半）；LiteRT 2.5 CompiledModel GPU（页面分类 9×、分割 26×、检测 1.7×）；ONNX QNN（静态 QDQ 图 1 ms，界面可手动选 NPU，默认 AUTO 仍保守走 CPU）；LiteRT-LM GPU（decode +45–65%，代价是加载 2.9–4.3 s，对话页开关默认关）。
 2. **默认值策略**：GGUF 默认 `自动`（HTP0 优先，失败回退 OpenCL/CPU）；LiteRT-LM 默认 CPU；LiteRT 三页默认 CPU/XNNPACK；MNN 保持 CPU 不暴露 UI；ncnn 维持 Vulkan 优先；ONNX 默认 AUTO（QNN 需手动选）。
 3. **已知限制**：ExecuTorch QNN AAR 与 Vulkan AAR 互斥（同名 `libexecutorch.so`），切换后失去 Vulkan Delegate；QNN context binary 必须与 `qnn-runtime` 版本匹配（当前 2.43.0）；检测模型 GPU 路径 1 个节点回退 CPU 导致候选框数量与次高分数略有差异；ExecuTorch 当前仅支持 EfficientNetV2-S 分类契约，QNN 模型需外部导出后导入；MNN OpenCL 对 0.6B 模型无稳定收益。
-4. **可选优化（未做）**：APK 约 164 MiB / 安装占用偏大，后续可考虑动态特性模块 / 骁龙增强包按需下发 GGUF 与 QNN 运行时、裁剪确认无引用的冗余 Stub；**不以适配性为代价**——不按单一机型直接删除多档位 HTP Skel，保留跨设备可用性。
+4. **体积优化（本轮已完成安全部分）**：最终 Debug APK 约 156.0 MiB（163,573,224 B，较干净基线 -4.78 MB），移除了未使用的 `libQnnGpu.so` 与 Debug 期 `ui-tooling`，保留全部多档位 HTP Skel 与 `libQnnHtpPrepare.so`；进一步大幅缩减需要动态特性模块 / 骁龙增强包按需下发，后续单独立项。

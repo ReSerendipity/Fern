@@ -63,6 +63,8 @@ android {
             // QNN HTP 的 Skel/Stub 需要真实文件路径（FASTrpc 把 Skel 推到 DSP），
             // 不能用 APK 内直读的 uncompressed 布局，因此提取 native 库到 lib 目录
             useLegacyPackaging = true
+            // 体积优化：libQnnGpu.so 仅 QNN GPU 后端用；Fern 的 QNN 只接 HTP（ONNX QNN EP / ExecuTorch QNN）与 CPU 回退
+            excludes += "**/libQnnGpu.so"
         }
     }
 
@@ -114,5 +116,7 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    // 体积优化：Debug APK 不再打包 Compose 预览工具（ui-tooling，仅 Android Studio 布局预览需要），
+    // 运行时不需要；需要本地预览时可临时恢复此行。
+    // debugImplementation("androidx.compose.ui:ui-tooling")
 }
