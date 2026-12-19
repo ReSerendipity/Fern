@@ -65,7 +65,7 @@ interface ImageSegmentationEngine {
     val loadedModelPath: String?
     val engineName: String
 
-    fun load(modelPath: String, threads: Int = 4): Result<SegmentationLoadInfo>
+    fun load(modelPath: String, threads: Int = 4, preferGpu: Boolean = false): Result<SegmentationLoadInfo>
 
     /** 同步推理；调用方应放在 IO 线程。 */
     fun segment(bitmap: Bitmap): SegmentResult

@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -9,6 +10,7 @@ import com.reserendipity.fern.core.engine.litertlm.LitertLmEngine
 import com.reserendipity.fern.core.engine.llama.ChatTurn
 import com.reserendipity.fern.core.engine.llama.GenParams
 import com.reserendipity.fern.core.engine.llama.GenStats
+import com.reserendipity.fern.core.engine.llama.GgufBackend
 import com.reserendipity.fern.core.engine.llama.LlamaEngine
 import com.reserendipity.fern.core.engine.llama.LlamaModelInfo
 import com.reserendipity.fern.core.engine.mnn.MnnEngine
@@ -67,6 +69,8 @@ data class ChatUiState(
     val loadError: String? = null,
     val modelInfo: LlamaModelInfo? = null,
     val nThreads: Int = 4,
+    val ggufBackend: GgufBackend = GgufBackend.AUTO,
+    val litertLmGpu: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val isGenerating: Boolean = false,
 )
@@ -76,9 +80,47 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
+    private val prefs = container.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private var loadJob: Job? = null
     private var genJob: Job? = null
     private var nextId = 1L
+
+    init {
+        _state.update {
+            it.copy(
+                ggufBackend = GgufBackend.fromKey(prefs.getString(KEY_GGUF_BACKEND, null)),
+                litertLmGpu = prefs.getBoolean(KEY_LITERTLM_GPU, false),
+            )
+        }
+    }
+
+    /** 切换 GGUF 后端；持久化并在当前为 GGUF 模型时自动重新加载。 */
+    fun setGgufBackend(backend: GgufBackend) {
+        val s = _state.value
+        if (s.isGenerating || s.ggufBackend == backend) return
+        prefs.edit().putString(KEY_GGUF_BACKEND, backend.storageKey).apply()
+        _state.update { it.copy(ggufBackend = backend) }
+        val id = s.modelId
+        if (s.formatId == ModelFormat.GGUF.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
+            container.llamaEngine.unload()
+            _state.update { it.copy(loadStatus = LoadStatus.IDLE, modelInfo = null, messages = emptyList()) }
+            ensureModel(id)
+        }
+    }
+
+    /** 切换 LiteRT-LM GPU 开关；持久化并在当前为 LiteRT-LM 模型时自动重新加载。 */
+    fun setLitertLmGpu(enabled: Boolean) {
+        val s = _state.value
+        if (s.isGenerating || s.litertLmGpu == enabled) return
+        prefs.edit().putBoolean(KEY_LITERTLM_GPU, enabled).apply()
+        _state.update { it.copy(litertLmGpu = enabled) }
+        val id = s.modelId
+        if (s.formatId == ModelFormat.LITERT_LM.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
+            container.litertLmEngine.unload()
+            _state.update { it.copy(loadStatus = LoadStatus.IDLE, modelInfo = null, messages = emptyList()) }
+            ensureModel(id)
+        }
+    }
     /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
     fun openModel(modelId: String) = ensureModel(modelId)
 
@@ -119,6 +161,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = ChatUiState(
             modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
             formatId = inst.formatId, loadStatus = LoadStatus.LOADING, nThreads = threads,
+            ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
         )
         loadJob = viewModelScope.launch {
             stopGenerationAndWait()
@@ -132,6 +175,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         nThreads = threads,
                         systemPrompt = LitertLmEngine.DEFAULT_SYSTEM_PROMPT,
                         maxNumTokens = LitertLmEngine.DEFAULT_MAX_NUM_TOKENS,
+                        preferGpu = cur.litertLmGpu,
                     ).map {
                         LlamaModelInfo(
                             desc = "LiteRT-LM 运行时 · ${inst.summary}",
@@ -139,6 +183,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             nCtxTrain = 0,
                             nVocab = 0,
                             hasTemplate = true,
+                            backend = container.litertLmEngine.actualBackend,
                         )
                     }
                     ModelFormat.MNN -> container.mnnEngine.load(
@@ -154,7 +199,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             hasTemplate = true,
                         )
                     }
-                    else -> container.llamaEngine.load(inst.entryFile, threads, LlamaEngine.DEFAULT_CONTEXT, 512)
+                    else -> container.llamaEngine.load(
+                        path = inst.entryFile,
+                        nThreads = threads,
+                        nCtx = LlamaEngine.DEFAULT_CONTEXT,
+                        nBatch = 512,
+                        backend = cur.ggufBackend,
+                    )
                 }
             }
             val now = _state.value
@@ -378,6 +429,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val desc = info.desc.trim()
         return buildString {
             append("你好，我是 Fern。模型「").append(name).append("」已加载到本机，可以开始对话了。")
+            val backend = info.backendDisplay
+            if (backend.isNotBlank() && backend != "CPU") append("\n运行后端：").append(backend)
             if (desc.isNotEmpty()) append("\n模型信息：").append(desc)
         }
     }
@@ -395,5 +448,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     companion object {
         /** 上下文里最多带入的历史消息条数（不含当前提问与系统提示词） */
         private const val MAX_HISTORY_MESSAGES = 12
+        private const val PREFS_NAME = "fern_chat_prefs"
+        private const val KEY_GGUF_BACKEND = "gguf_backend"
+        private const val KEY_LITERTLM_GPU = "litertlm_gpu"
     }
 }

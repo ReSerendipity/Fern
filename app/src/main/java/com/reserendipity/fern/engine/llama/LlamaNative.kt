@@ -1,14 +1,15 @@
 package com.reserendipity.fern.engine.llama
 
 /**
- * llama.cpp（JNI）绑定声明，与 app/src/main/cpp/llama_jni.cpp 中的
+ * llama.cpp（JNI）静态 CPU 绑定声明，与 app/src/main/cpp/llama_jni.cpp 中的
  * Java_com_reserendipity_fern_engine_llama_LlamaNative_* 一一对应。
+ * Snapdragon 动态链接版见 [com.reserendipity.fern.engine.llama.sd.LlamaNativeSd]。
  */
 object LlamaNative {
 
     init {
         System.loadLibrary("c++_shared")
-        System.loadLibrary("fern_llama")
+        System.loadLibrary("fern_llama_cpu")
     }
 
     /** 流式 token 回调（UTF-8 完整字符字节块，由 C++ 侧按完整 UTF-8 边界切块） */
@@ -21,7 +22,15 @@ object LlamaNative {
      * 失败返回 0，lastError() 给出原因。
      */
     @JvmStatic
-    external fun loadModel(path: String, nThreads: Int, nCtx: Int, nBatch: Int, gpuLayers: Int): Long
+    external fun loadModel(
+        path: String,
+        nThreads: Int,
+        nCtx: Int,
+        nBatch: Int,
+        nUbatch: Int,
+        gpuLayers: Int,
+        device: String,
+    ): Long
 
     @JvmStatic
     external fun freeModel(handle: Long)

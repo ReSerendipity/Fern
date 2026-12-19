@@ -10,7 +10,7 @@ package com.reserendipity.fern.core.model
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
  *  - TFLite / LiteRT → LiteRT 2.5.0 解释器（Google Maven 官方 AAR，图像分类 / 目标检测 / 图像分割；litert-gpu 加速器已随包）
- *  - ExecuTorch → executorch-android-vulkan 1.5.1（PyTorch 官方 AAR，XNNPACK / Vulkan Delegate，图像分类）
+ *  - ExecuTorch → executorch-android-qnn 1.5.1（PyTorch 官方 AAR，XNNPACK CPU / QNN Hexagon NPU，图像分类）
  */
 enum class ModelFormat(
     val id: String,
@@ -72,9 +72,9 @@ enum class ModelFormat(
         id = "pte",
         displayName = "ExecuTorch",
         extensions = listOf("pte"),
-        engineName = "ExecuTorch 1.5.1（XNNPACK / Vulkan）",
+        engineName = "ExecuTorch 1.5.1（XNNPACK / QNN）",
         runnableInApp = true,
-        note = "PyTorch 端侧格式；已接入 executorch-android-vulkan 1.5.1（内置 int8 模型走 XNNPACK CPU，运行时含 Vulkan Delegate），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
+        note = "PyTorch 端侧格式；已接入 executorch-android-qnn 1.5.1（XNNPACK int8 模型走 CPU，QNN 导出的 .pte 自动走 Hexagon NPU），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
     ),
     UNKNOWN(
         id = "unknown",

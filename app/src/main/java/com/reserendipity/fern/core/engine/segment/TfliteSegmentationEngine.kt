@@ -1,9 +1,12 @@
 package com.reserendipity.fern.core.engine.segment
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.util.Log
+import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -22,7 +25,7 @@ import kotlin.math.max
  *  - 模型共 175 个算子，全部为内置算子（含 TRANSPOSE_CONV / RESIZE_BILINEAR / RESIZE_NEAREST_NEIGHBOR），无自定义 op
  *  - 输入/输出形状仍从模型读取而非写死：要求输入 [1,H,W,3] float32、单输出 [1,H,W,C] float32 且 H/W 与输入一致
  */
-class TfliteSegmentationEngine : ImageSegmentationEngine {
+class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegmentationEngine {
 
     private val lock = Any()
 
@@ -37,6 +40,8 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     override val engineName: String = "LiteRT 2.5.0（TFLite 分割）"
 
     private var interpreter: Interpreter? = null
+    private var gpu: LiteRtGpuSession? = null
+    private var runtimeLabel: String = RUNTIME_LABEL
     private var inputWidth = 0
     private var inputHeight = 0
     private var classes = 0
@@ -45,7 +50,7 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     private var inputBuffer: ByteBuffer? = null
     private var outputBuffer: ByteBuffer? = null
 
-    override fun load(modelPath: String, threads: Int): Result<SegmentationLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<SegmentationLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)
@@ -87,16 +92,37 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
                 val c = outShape[3]
                 require(c in 2..64) { "分割模型输出类别数无效：${outShape.contentToString()}" }
 
+                var gpuSession: LiteRtGpuSession? = null
+                var label = RUNTIME_LABEL
+                if (preferGpu) {
+                    val attempt = runCatching { LiteRtGpuSession(context, file.absolutePath) }
+                    gpuSession = attempt.getOrNull()
+                    if (gpuSession != null) {
+                        label = gpuSession.runtimeLabel
+                    } else {
+                        label = "$RUNTIME_LABEL（GPU 不可用回退）"
+                        Log.w(TAG, "LiteRT segmentation GPU init failed, fallback CPU: ${attempt.exceptionOrNull()?.message}")
+                    }
+                }
                 val elapsedMs = max(0L, (System.nanoTime() - startNs) / 1_000_000)
-                interpreter = interp
+                if (gpuSession != null) {
+                    runCatching { interp.close() }
+                    gpu = gpuSession
+                    interpreter = null
+                    inputBuffer = null
+                    outputBuffer = null
+                } else {
+                    interpreter = interp
+                    inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
+                        .order(ByteOrder.nativeOrder())
+                    outputBuffer = ByteBuffer.allocateDirect(1 * h * w * c * 4)
+                        .order(ByteOrder.nativeOrder())
+                }
                 inputWidth = w
                 inputHeight = h
                 classes = c
                 this.threads = boundedThreads
-                inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
-                    .order(ByteOrder.nativeOrder())
-                outputBuffer = ByteBuffer.allocateDirect(1 * h * w * c * 4)
-                    .order(ByteOrder.nativeOrder())
+                runtimeLabel = label
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
@@ -109,20 +135,18 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
                     classes = c,
                     threads = boundedThreads,
                     loadMs = elapsedMs,
-                    runtime = RUNTIME_LABEL,
+                    runtime = label,
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
+                gpu?.let { runCatching { it.close() } }
+                gpu = null
                 throw t
             }
         }
     }
 
     override fun segment(bitmap: Bitmap): SegmentResult = synchronized(lock) {
-        val interp = interpreter ?: error("LiteRT 分割模型尚未加载")
-        val input = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
-        val output = outputBuffer ?: error("LiteRT 输出缓冲区尚未初始化")
-
         val preStart = System.nanoTime()
         val scaled = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(inputWidth * inputHeight)
@@ -134,6 +158,41 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
         } finally {
             runCatching { scaled.recycle() }
         }
+        val gpuSession = gpu
+        if (gpuSession != null) {
+            val floats = FloatArray(pixels.size * 3)
+            var idx = 0
+            for (p in pixels) {
+                floats[idx++] = ((p shr 16) and 0xFF) / 255f
+                floats[idx++] = ((p shr 8) and 0xFF) / 255f
+                floats[idx++] = (p and 0xFF) / 255f
+            }
+            val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
+            val inferStart = System.nanoTime()
+            gpuSession.inputs[0].writeFloat(floats)
+            gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
+            val logits = gpuSession.outputs[0].readFloat()
+            val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
+            val mask = SegmentationPostprocess.argmaxMask(logits, inputWidth * inputHeight, classes)
+            val shares = SegmentationPostprocess.shares(mask, classes)
+            return SegmentResult(
+                shares = shares,
+                mask = mask,
+                maskWidth = inputWidth,
+                maskHeight = inputHeight,
+                preprocessMs = preprocessMs,
+                inferenceMs = inferenceMs,
+                inputWidth = inputWidth,
+                inputHeight = inputHeight,
+                inputDtype = "float32",
+                inputLayout = "NHWC",
+                classes = classes,
+                runtime = runtimeLabel,
+            )
+        }
+        val interp = interpreter ?: error("LiteRT 分割模型尚未加载")
+        val input = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
+        val output = outputBuffer ?: error("LiteRT 输出缓冲区尚未初始化")
         input.rewind()
         val floats = input.asFloatBuffer()
         for (p in pixels) {
@@ -169,7 +228,7 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
             inputDtype = "float32",
             inputLayout = "NHWC",
             classes = classes,
-            runtime = RUNTIME_LABEL,
+            runtime = runtimeLabel,
         )
     }
 
@@ -180,6 +239,9 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     private fun unloadLocked() {
         runCatching { interpreter?.close() }
         interpreter = null
+        gpu?.let { runCatching { it.close() } }
+        gpu = null
+        runtimeLabel = RUNTIME_LABEL
         inputBuffer = null
         outputBuffer = null
         inputWidth = 0
@@ -190,6 +252,7 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     }
 
     companion object {
+        private const val TAG = "TfliteSegmentationEngine"
         const val RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
     }
 }

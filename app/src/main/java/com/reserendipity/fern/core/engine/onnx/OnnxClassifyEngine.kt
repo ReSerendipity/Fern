@@ -83,7 +83,7 @@ class OnnxClassifyEngine : ImageClassifyEngine {
     private var byteScratch: ByteArray? = null
     private var runtimeLabel: String = ""
 
-    override fun load(modelPath: String, threads: Int): Result<ClassifyLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<ClassifyLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)

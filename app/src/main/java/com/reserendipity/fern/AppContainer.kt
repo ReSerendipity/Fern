@@ -29,9 +29,9 @@ class AppContainer(context: Context) {
     val litertLmEngine by lazy { LitertLmEngine(File(appContext.cacheDir, "litertlm")) }
     val mnnEngine = MnnEngine()
     val ncnnEngine = NcnnEngine()
-    val tfliteEngine = TfliteEngine()
-    val tfliteDetectionEngine = TfliteDetectionEngine()
-    val tfliteSegmentationEngine = TfliteSegmentationEngine()
+    val tfliteEngine = TfliteEngine(appContext)
+    val tfliteDetectionEngine = TfliteDetectionEngine(appContext)
+    val tfliteSegmentationEngine = TfliteSegmentationEngine(appContext)
     val executorchEngine = ExecuTorchEngine()
     val onnxClassifyEngine = OnnxClassifyEngine()
     /** 图像分类页可切换的引擎（按模型格式分发） */

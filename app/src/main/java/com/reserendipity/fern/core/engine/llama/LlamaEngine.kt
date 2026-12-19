@@ -2,6 +2,7 @@ package com.reserendipity.fern.core.engine.llama
 
 import android.util.Log
 import com.reserendipity.fern.engine.llama.LlamaNative
+import com.reserendipity.fern.engine.llama.sd.LlamaNativeSd
 import org.json.JSONObject
 import java.io.File
 
@@ -20,7 +21,31 @@ data class LlamaModelInfo(
     val nCtxTrain: Int,
     val nVocab: Int,
     val hasTemplate: Boolean,
-)
+    /** 实际后端标识：CPU / GPUOpenCL / HTP0（来自原生侧） */
+    val backend: String = "",
+) {
+    val backendDisplay: String
+        get() = when {
+            backend.startsWith("HTP", ignoreCase = true) -> "Hexagon NPU"
+            backend.equals("GPUOpenCL", ignoreCase = true) -> "OpenCL GPU"
+            backend.equals("GPU", ignoreCase = true) -> "GPU（OpenCL）"
+            backend.isBlank() || backend.equals("CPU", ignoreCase = true) -> "CPU"
+            else -> backend
+        }
+}
+
+/** GGUF 推理后端选项；Auto 在骁龙设备上按 HTP → OpenCL → CPU 逐级尝试并自动回退。 */
+enum class GgufBackend(val storageKey: String, val label: String) {
+    AUTO("auto", "自动"),
+    CPU("cpu", "CPU"),
+    OPENCL("opencl", "OpenCL GPU"),
+    HTP("htp", "Hexagon NPU");
+
+    companion object {
+        fun fromKey(key: String?): GgufBackend =
+            entries.firstOrNull { it.storageKey == key } ?: AUTO
+    }
+}
 
 data class GenStats(
     val promptTokens: Int,
@@ -36,12 +61,25 @@ data class GenStats(
 data class ChatTurn(val role: String, val content: String)
 
 /**
- * GGUF 对话引擎：薄封装 libfern_llama.so（llama.cpp，静态编入）。
+ * GGUF 对话引擎：优先使用 Snapdragon 动态运行时（libfern_llama_sd.so，支持
+ * CPU / OpenCL GPU / Hexagon NPU），不可用或设备加载失败时回退到静态 CPU 版
+ * libfern_llama_cpu.so（llama.cpp，静态编入）。
  * generate() 会阻塞当前线程（放在 Dispatchers.IO），onToken 在生成线程回调。
  */
 class LlamaEngine {
 
+    private enum class NativeKind { CPU, SD }
+
+    private data class Attempt(
+        val kind: NativeKind,
+        val device: String,
+        val gpuLayers: Int,
+        val nUbatch: Int,
+    )
+
     private var handle: Long = 0L
+    private var nativeKind: NativeKind = NativeKind.CPU
+    private var loadedBackendChoice: GgufBackend = GgufBackend.AUTO
 
     @Volatile
     private var loadedPath: String? = null
@@ -52,31 +90,97 @@ class LlamaEngine {
     val isLoaded: Boolean get() = handle != 0L
     val loadedModelPath: String? get() = loadedPath
     val info: LlamaModelInfo? get() = modelInfo
+    val activeNativeLabel: String get() = if (nativeKind == NativeKind.SD) "Snapdragon" else "CPU 静态"
+
+    /** Snapdragon 动态运行时是否可加载（非骁龙设备或缺少厂商库时为 false）。 */
+    private val sdAvailable: Boolean by lazy {
+        runCatching {
+            LlamaNativeSd.backendVersion()
+            true
+        }.getOrElse {
+            Log.i(TAG, "Snapdragon llama runtime unavailable: ${it.message}")
+            false
+        }
+    }
 
     @Synchronized
-    fun load(path: String, nThreads: Int, nCtx: Int = 4096, nBatch: Int = 512, gpuLayers: Int = 0): Result<LlamaModelInfo> {
+    fun load(
+        path: String,
+        nThreads: Int,
+        nCtx: Int = 4096,
+        nBatch: Int = 512,
+        backend: GgufBackend = GgufBackend.AUTO,
+    ): Result<LlamaModelInfo> {
         return try {
             val f = File(path)
             if (!f.exists() || f.length() == 0L) return Result.failure(IllegalStateException("模型文件不存在或为空：$path"))
-            if (handle != 0L && loadedPath == path) {
+            if (handle != 0L && loadedPath == path && loadedBackendChoice == backend) {
                 return Result.success(modelInfo ?: LlamaModelInfo("", nCtx, 0, 0, false))
             }
             freeLocked()
             val t0 = System.currentTimeMillis()
-            val h = LlamaNative.loadModel(path, nThreads.coerceIn(1, 8), nCtx, nBatch, gpuLayers)
-            if (h == 0L) {
-                val err = runCatching { LlamaNative.lastError() }.getOrDefault("")
-                return Result.failure(IllegalStateException(err.ifBlank { "llama.cpp 加载模型失败" }))
+            val threads = nThreads.coerceIn(1, 8)
+            val errors = mutableListOf<String>()
+            for (attempt in attemptsFor(backend, nBatch)) {
+                val h: Long
+                val err: String
+                try {
+                    when (attempt.kind) {
+                        NativeKind.CPU -> {
+                            h = LlamaNative.loadModel(path, threads, nCtx, nBatch, attempt.nUbatch, 0, attempt.device)
+                            err = runCatching { LlamaNative.lastError() }.getOrDefault("")
+                        }
+                        NativeKind.SD -> {
+                            h = LlamaNativeSd.loadModel(path, threads, nCtx, nBatch, attempt.nUbatch, attempt.gpuLayers, attempt.device)
+                            err = runCatching { LlamaNativeSd.lastError() }.getOrDefault("")
+                        }
+                    }
+                } catch (t: Throwable) {
+                    val msg = t.message ?: t.javaClass.simpleName
+                    errors += "${attempt.device}: $msg"
+                    Log.w(TAG, "load attempt ${attempt.device} failed: $msg")
+                    continue
+                }
+                if (h == 0L) {
+                    errors += "${attempt.device}: ${err.ifBlank { "llama.cpp 加载模型失败" }}"
+                    Log.w(TAG, "load attempt ${attempt.device} returned 0: $err")
+                    continue
+                }
+                handle = h
+                nativeKind = attempt.kind
+                loadedPath = path
+                loadedBackendChoice = backend
+                val rawInfo = when (attempt.kind) {
+                    NativeKind.CPU -> LlamaNative.modelInfo(h)
+                    NativeKind.SD -> LlamaNativeSd.modelInfo(h)
+                }
+                val parsed = runCatching { parseInfo(rawInfo) }
+                    .getOrElse { LlamaModelInfo("", nCtx, 0, 0, false, attempt.device) }
+                    .let { if (it.backend.isBlank()) it.copy(backend = attempt.device) else it }
+                modelInfo = parsed
+                Log.i(
+                    TAG,
+                    "model loaded in ${System.currentTimeMillis() - t0} ms: ${parsed.desc} backend=${parsed.backend} native=$nativeKind",
+                )
+                return Result.success(parsed)
             }
-            handle = h
-            loadedPath = path
-            val parsed = runCatching { parseInfo(LlamaNative.modelInfo(h)) }
-                .getOrElse { LlamaModelInfo("", nCtx, 0, 0, false) }
-            modelInfo = parsed
-            Log.i(TAG, "model loaded in ${System.currentTimeMillis() - t0} ms: ${parsed.desc}")
-            Result.success(parsed)
+            Result.failure(IllegalStateException(errors.joinToString("；").ifBlank { "llama.cpp 加载模型失败" }))
         } catch (t: Throwable) {
             Result.failure(t)
+        }
+    }
+
+    private fun attemptsFor(backend: GgufBackend, nBatch: Int): List<Attempt> {
+        val sd = sdAvailable
+        val sdOpenCl = Attempt(NativeKind.SD, "GPUOpenCL", 99, nBatch)
+        val sdHtp = Attempt(NativeKind.SD, "HTP0", 99, 1024)
+        val cpu = Attempt(NativeKind.CPU, "CPU", 0, nBatch)
+        if (!sd) return listOf(cpu)
+        return when (backend) {
+            GgufBackend.AUTO -> listOf(sdHtp, sdOpenCl, cpu)
+            GgufBackend.CPU -> listOf(cpu)
+            GgufBackend.OPENCL -> listOf(sdOpenCl, cpu)
+            GgufBackend.HTP -> listOf(sdHtp, cpu)
         }
     }
 
@@ -87,12 +191,18 @@ class LlamaEngine {
 
     private fun freeLocked() {
         val h = handle
+        val kind = nativeKind
         handle = 0L
+        nativeKind = NativeKind.CPU
         loadedPath = null
         modelInfo = null
         if (h != 0L) {
-            runCatching { LlamaNative.freeModel(h) }
-                .onFailure { Log.w(TAG, "freeModel failed", it) }
+            runCatching {
+                when (kind) {
+                    NativeKind.CPU -> LlamaNative.freeModel(h)
+                    NativeKind.SD -> LlamaNativeSd.freeModel(h)
+                }
+            }.onFailure { Log.w(TAG, "freeModel failed", it) }
         }
     }
 
@@ -102,13 +212,23 @@ class LlamaEngine {
         check(h != 0L) { "模型未加载" }
         val roles = Array(messages.size) { messages[it].role }
         val contents = Array(messages.size) { messages[it].content }
-        return LlamaNative.buildPrompt(h, roles, contents)
+        return when (nativeKind) {
+            NativeKind.CPU -> LlamaNative.buildPrompt(h, roles, contents)
+            NativeKind.SD -> LlamaNativeSd.buildPrompt(h, roles, contents)
+        }
     }
 
     /** 请求中止当前生成（可从其他线程调用）。 */
     fun cancel() {
         val h = handle
-        if (h != 0L) runCatching { LlamaNative.cancel(h) }
+        if (h != 0L) {
+            runCatching {
+                when (nativeKind) {
+                    NativeKind.CPU -> LlamaNative.cancel(h)
+                    NativeKind.SD -> LlamaNativeSd.cancel(h)
+                }
+            }
+        }
     }
 
     /**
@@ -117,11 +237,22 @@ class LlamaEngine {
     fun generate(prompt: String, params: GenParams, onToken: (String) -> Unit): GenStats {
         val h = handle
         check(h != 0L) { "模型未加载" }
-        val sink = LlamaNative.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
-        val json = LlamaNative.generate(
-            h, prompt, params.maxTokens.coerceIn(16, 8192),
-            params.temperature, params.topP, params.topK.coerceAtLeast(0), params.repeatPenalty, sink,
-        )
+        val json = when (nativeKind) {
+            NativeKind.CPU -> {
+                val sink = LlamaNative.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
+                LlamaNative.generate(
+                    h, prompt, params.maxTokens.coerceIn(16, 8192),
+                    params.temperature, params.topP, params.topK.coerceAtLeast(0), params.repeatPenalty, sink,
+                )
+            }
+            NativeKind.SD -> {
+                val sink = LlamaNativeSd.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
+                LlamaNativeSd.generate(
+                    h, prompt, params.maxTokens.coerceIn(16, 8192),
+                    params.temperature, params.topP, params.topK.coerceAtLeast(0), params.repeatPenalty, sink,
+                )
+            }
+        }
         return parseStats(json)
     }
 
@@ -141,6 +272,7 @@ class LlamaEngine {
             nCtxTrain = o.optInt("nCtxTrain"),
             nVocab = o.optInt("nVocab"),
             hasTemplate = o.optBoolean("hasTemplate"),
+            backend = o.optString("backend"),
         )
     }
 

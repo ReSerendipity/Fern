@@ -1,5 +1,7 @@
 package com.reserendipity.fern.ui
 
+import android.content.Context
+
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -53,6 +55,8 @@ data class DetectionUiState(
     val hasCustomLabels: Boolean = false,
     val labelsNote: String? = null,
     val labelsError: String? = null,
+    /** 是否优先使用 LiteRT 2.5 GPU（OpenCL CompiledModel）；失败自动回退 CPU */
+    val liteRtGpu: Boolean = false,
 ) {
     /** 按当前阈值过滤后的检测框（结果里保存的是模型返回的全部候选）。 */
     val visibleObjects get() = result?.objects?.filter { it.score >= threshold }.orEmpty()
@@ -70,6 +74,19 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(DetectionUiState())
     val state: StateFlow<DetectionUiState> = _state.asStateFlow()
+    private val prefs = app.getSharedPreferences("fern_litert_prefs", Context.MODE_PRIVATE)
+
+    init {
+        _state.update { it.copy(liteRtGpu = prefs.getBoolean("gpu_enabled", false)) }
+    }
+
+    fun selectLiteRtGpu(enabled: Boolean) {
+        val s = _state.value
+        if (s.running || s.engineLoading || s.liteRtGpu == enabled) return
+        prefs.edit().putBoolean("gpu_enabled", enabled).apply()
+        _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null) }
+        s.selectedModelId?.let { loadModel(it, force = true) }
+    }
 
     @Volatile
     private var visible = false
@@ -206,7 +223,7 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             val result = withContext(Dispatchers.IO) {
                 if (force) runCatching { engine.unload() }
-                val r = engine.load(file.absolutePath, threads)
+                val r = engine.load(file.absolutePath, threads, preferGpu = _state.value.liteRtGpu)
                 if (token != loadSeq || !visible) runCatching { engine.unload() }
                 r
             }
