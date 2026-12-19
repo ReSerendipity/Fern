@@ -67,7 +67,7 @@ object EngineRegistry {
         override val displayName = "ExecuTorch 1.5.1（XNNPACK / QNN）"
         override val supportedFormats = setOf(ModelFormat.EXECUTORCH)
         override val available = true
-        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（普通 XNNPACK 模型走 CPU；QNN 导出的 .pte 自动走 Hexagon NPU）"
+        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（普通 XNNPACK 模型走 CPU；QNN 导出的 .pte 仅在 Qualcomm Snapdragon arm64 设备上走 Hexagon NPU，其他设备会明确提示改用 XNNPACK 版）"
     }
 
     val all: List<EngineAdapter> = listOf(

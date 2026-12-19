@@ -103,7 +103,7 @@ object ModelProbe {
                 ModelFormat.EXECUTORCH, "B · 文件头特征", "FlatBuffer 标识 ET12 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (ET12)"),
                 "ExecuTorch 程序（.pte）",
-                listOf("ExecuTorch 运行时已接入（executorch-android-qnn 1.5.1，XNNPACK CPU + QNN Hexagon NPU）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，QNN 导出的 .pte 自动使用 Hexagon NPU，同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
+                listOf("ExecuTorch 运行时已接入（executorch-android-qnn 1.5.1，XNNPACK CPU + QNN Hexagon NPU）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，QNN 导出的 .pte 在 Qualcomm Snapdragon 设备上使用 Hexagon NPU（非 Qualcomm 设备会明确提示并请改用 XNNPACK 版 .pte），同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
             )
         }
 
@@ -209,7 +209,7 @@ object ModelProbe {
                 "ExecuTorch 模型（.pte）",
                 listOf(
                     "未检测到 FlatBuffer 标识 ET12，文件可能不是有效的 ExecuTorch 程序或版本标识不同；此结果按扩展名给出",
-                    "ExecuTorch 运行时已接入（executorch-android-qnn 1.5.1，XNNPACK CPU + QNN Hexagon NPU）：输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约可在「图像分类」页尝试加载，QNN 导出的 .pte 自动使用 Hexagon NPU",
+                    "ExecuTorch 运行时已接入（executorch-android-qnn 1.5.1，XNNPACK CPU + QNN Hexagon NPU）：输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约可在「图像分类」页尝试加载，QNN 导出的 .pte 在 Qualcomm 设备上使用 Hexagon NPU（非 Qualcomm 设备会提示改用 XNNPACK 版）",
                 ),
             )
         }

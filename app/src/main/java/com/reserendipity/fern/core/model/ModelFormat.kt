@@ -74,7 +74,7 @@ enum class ModelFormat(
         extensions = listOf("pte"),
         engineName = "ExecuTorch 1.5.1（XNNPACK / QNN）",
         runnableInApp = true,
-        note = "PyTorch 端侧格式；已接入 executorch-android-qnn 1.5.1（XNNPACK int8 模型走 CPU，QNN 导出的 .pte 自动走 Hexagon NPU），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
+        note = "PyTorch 端侧格式；已接入 executorch-android-qnn 1.5.1（XNNPACK int8 模型走 CPU；QNN 导出的 .pte 在 Qualcomm Snapdragon arm64 设备上走 Hexagon NPU，非 Qualcomm 设备会明确提示并请改用 XNNPACK 版），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
     ),
     UNKNOWN(
         id = "unknown",

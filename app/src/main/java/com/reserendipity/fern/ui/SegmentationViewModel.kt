@@ -60,6 +60,9 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<SegmentationUiState> = _state.asStateFlow()
     private val prefs = app.getSharedPreferences("fern_litert_prefs", Context.MODE_PRIVATE)
 
+    /** 设备是否探测到 OpenCL 厂商库（仅 UI 提示，实际加载失败由引擎回退 CPU） */
+    val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
+
     init {
         _state.update { it.copy(liteRtGpu = prefs.getBoolean("gpu_enabled", false)) }
     }

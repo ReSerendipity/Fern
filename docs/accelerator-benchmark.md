@@ -198,9 +198,43 @@ build_executorch_binary(model, cfg, "efficientnet_v2_s_qnn_fp16", [(torch.randn(
 - **LiteRT-LM 对话**：GPU 开关默认关（标题 CPU），打开后标题变「LiteRT-LM · GPU（OpenCL）· 4 线程 · max tokens 2048」；发送 `hi` 实际生成 13 tokens、92.2 tok/s（预填充 0.36 s）。
 - 同步修正首页格式说明与模型目录中仍写「CPU/XNNPACK / CPU 对话推理」的过时文案。
 
+## 适配性审计与降级回归（2026-12-19）
+
+为避免把「在 RMX5010 上可用」等同于「所有安卓设备可用」，本轮对全部加速后端做了平台前提门控、失败回退与真机模拟回归，并且不做按单一机型裁剪 HTP 库的体积优化。
+
+### 平台能力探测（`DeviceCapabilityDetector` / `DeviceCapability`）
+
+- `SocVendor.fromHints` 只根据 SoC 相关线索（`Build.SOC_MANUFACTURER` / `SOC_MODEL` / `HARDWARE` / `BOARD` 与 `/proc/cpuinfo` 的 Hardware / model name）做保守分类，不用手机品牌推断芯片厂商。
+- 新增能力字段：`socVendor`、`isArm64`、`supportsOpenCl`（`System.loadLibrary("OpenCL")` 探测，仅作前置提示）、`supportsVulkan`（系统声明 `FEATURE_VULKAN_HARDWARE_LEVEL` / `VERSION`）。
+- 派生平台前提：`supportsQnnNpu = isArm64 && socVendor == QUALCOMM`；`supportsSnapdragonLlamaRuntime = isArm64 && socVendor == QUALCOMM`。
+- 设置页新增「加速适配」卡片：显示 SoC 厂商 / arm64、OpenCL、Vulkan、GGUF / LiteRT / LiteRT-LM / ONNX / ExecuTorch 在该设备上的可用路径与降级行为。
+
+### 各后端适配与降级策略
+
+| 后端 | 平台前提 | 不满足 / 加载失败时的行为 |
+| --- | --- | --- |
+| GGUF Snapdragon 运行时 | Qualcomm arm64 | 非 Qualcomm 直接跳过 SD 运行时（不尝试加载 Adreno / Hexagon 库），`ggufBackendPlan` 对所有选项只返回 CPU 静态库；Qualcomm 上 AUTO 仍按 HTP0 → OpenCL → CPU 逐级尝试 |
+| LiteRT 2.5 GPU（三页） | OpenCL 厂商库（尽力探测） | 未探测到 OpenCL 时 UI 提示；真正创建 GPU 会话失败由引擎捕获并回退 legacy CPU/XNNPACK，标签标注「GPU 不可用回退」 |
+| LiteRT-LM GPU | OpenCL 厂商库（尽力探测） | GPU 初始化失败释放资源后用 CPU 重试，`actualBackend` 标「CPU（GPU 加载失败回退）」 |
+| ONNX QNN | Qualcomm arm64 | 非 Qualcomm 时 `planOnnxAttempts(QNN)` 直接走 CPU，标签「CPU（非 Qualcomm 设备，QNN 不可用回退）」；Qualcomm 上 QNN EP 创建失败仍回退 CPU |
+| ExecuTorch QNN `.pte` | Qualcomm arm64 + 匹配 HTP | 非 Qualcomm 在 `Module.load` 之前拒绝并给出中文提示（改用 XNNPACK 版 `.pte`）；Qualcomm 上加载失败会提示 context binary 与导出 SoC / HTP 绑定；XNNPACK `.pte` 不受影响 |
+| LiteRT / ncnn GPU 通用 | OpenCL / Vulkan | 均保持原有失败回退 CPU；非目标平台不阻止用户尝试，但 UI 会提示未探测到 OpenCL |
+
+### 真机降级回归（`AdaptabilityFallbackInstrumentedTest`，RMX5010，5 tests OK）
+
+- 设备探测日志：`socVendor=QUALCOMM soc=QTI SM8750 hardware=qcom isArm64=true openCl=true vulkan=true qnn=true snapdragonLlama=true`。
+- 注入「非 Qualcomm」策略（`LlamaEngine(snapdragonRuntimeAllowed=false)`）加载 Qwen3-0.6B GGUF：`backend=CPU native=CPU 静态`，未触发 Snapdragon 运行时。
+- 模拟 LiteRT GPU 初始化失败（`TfliteEngine(null)` + `preferGpu=true`）：成功加载并显示 `LiteRT 2.5.0 · CPU/XNNPACK · 4 线程（GPU 不可用回退）`。
+- 注入非 Qualcomm 策略 + 选择 ONNX QNN：加载成功并显示 `ONNX Runtime 1.29.0 · CPU（非 Qualcomm 设备，QNN 不可用回退） · 4 线程`。
+- 非 Qualcomm 策略加载 QNN `.pte`：在原生加载前失败并提示 `仅支持 Qualcomm Snapdragon arm64 设备…请改用 XNNPACK 导出的 .pte`；同一策略下 XNNPACK int8 `.pte` 正常加载为 `ExecuTorch 1.5.1 · XNNPACK（CPU）`。
+
+JVM 单测新增 `DeviceCapabilityTest` 9 项（SoC 厂商识别、arm64 + Qualcomm 平台前提、GGUF / ONNX / ExecuTorch 纯策略与提示文案），全量 62 项 0 失败。最终构建默认路径回归：`benchmarkExecuTorchQnn` OK（QNN 7 ms，`ExecuTorch 1.5.1 · QNN（Hexagon NPU）`），`benchmarkGgufHtp` OK（load 566 ms，HTP0 103.48 / 105.52 / 106.20 tok/s）；设置页「加速适配」卡片真机截图确认显示正常。
+
+> 适配性边界：`QNN` context binary 与导出时的 SoC / HTP 架构绑定，本仓库验证的 SM8750 导出物不保证在其他骁龙机型上直接运行；`GGUF Snapdragon 运行时` 仅打包 arm64-v8a，非 Qualcomm 或非 arm64 设备无法使用其 OpenCL / HTP 路径。完整设备矩阵见 README「适配性矩阵与降级行为」。
+
 ## 结论与建议
 
 1. **已把收益最大的加速接入 APK**：GGUF → Hexagon HTP0（应用内 decode 约 2.2×，`llama-bench` 2.8× / prefill 10.9×）；ExecuTorch QNN → Hexagon NPU（同模型 fp32 14.3×，且模型体积减半）；LiteRT 2.5 CompiledModel GPU（页面分类 9×、分割 26×、检测 1.7×）；ONNX QNN（静态 QDQ 图 1 ms，界面可手动选 NPU，默认 AUTO 仍保守走 CPU）；LiteRT-LM GPU（decode +45–65%，代价是加载 2.9–4.3 s，对话页开关默认关）。
 2. **默认值策略**：GGUF 默认 `自动`（HTP0 优先，失败回退 OpenCL/CPU）；LiteRT-LM 默认 CPU；LiteRT 三页默认 CPU/XNNPACK；MNN 保持 CPU 不暴露 UI；ncnn 维持 Vulkan 优先；ONNX 默认 AUTO（QNN 需手动选）。
 3. **已知限制**：ExecuTorch QNN AAR 与 Vulkan AAR 互斥（同名 `libexecutorch.so`），切换后失去 Vulkan Delegate；QNN context binary 必须与 `qnn-runtime` 版本匹配（当前 2.43.0）；检测模型 GPU 路径 1 个节点回退 CPU 导致候选框数量与次高分数略有差异；ExecuTorch 当前仅支持 EfficientNetV2-S 分类契约，QNN 模型需外部导出后导入；MNN OpenCL 对 0.6B 模型无稳定收益。
-4. **可选优化（未做）**：APK 173 MB / 安装占用偏大，后续可考虑动态特性模块按需下发 GGUF、仅保留目标设备 HTP Skel、裁剪 QNN 非必要 Stub、只打包 arm64-v8a（当前已是）等。
+4. **可选优化（未做）**：APK 约 164 MiB / 安装占用偏大，后续可考虑动态特性模块 / 骁龙增强包按需下发 GGUF 与 QNN 运行时、裁剪确认无引用的冗余 Stub；**不以适配性为代价**——不按单一机型直接删除多档位 HTP Skel，保留跨设备可用性。

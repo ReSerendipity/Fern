@@ -61,6 +61,12 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     val state: StateFlow<ClassifyUiState> = _state.asStateFlow()
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /** 设备是否具备 QNN NPU 平台前提（非 Qualcomm 设备 QNN 选项直接回退 CPU） */
+    val supportsQnnNpu: Boolean get() = container.deviceCapability.supportsQnnNpu
+
+    /** 设备是否探测到 OpenCL 厂商库（仅 UI 提示，实际加载失败由引擎回退 CPU） */
+    val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
+
     init {
         _state.update { it.copy(liteRtGpu = prefs.getBoolean(KEY_LITERT_GPU, false)) }
     }

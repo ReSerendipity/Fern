@@ -208,7 +208,7 @@ object ModelCatalog {
             task = ModelTask.CLASSIFY,
             format = ModelFormat.EXECUTORCH,
             paramsLabel = "EfficientNetV2-S · 1000 类",
-            description = "ImageNet-1k 图像分类模型（torchvision EfficientNetV2-S，XNNPACK 后端 int8 量化，约 32 MB），由 ExecuTorch 1.5.1 运行时在 CPU 上加载（XNNPACK 后端；导入 QNN 导出的 .pte 可自动改用 Hexagon NPU）；输入 1×3×384×384，选择任意图片识别 Top-5 类别，用于验证第 7 种可运行格式。",
+            description = "ImageNet-1k 图像分类模型（torchvision EfficientNetV2-S，XNNPACK 后端 int8 量化，约 32 MB），由 ExecuTorch 1.5.1 运行时在 CPU 上加载（XNNPACK 后端；在 Qualcomm 设备上导入 QNN 导出的 .pte 可自动改用 Hexagon NPU，非 Qualcomm 设备请使用 XNNPACK 版 .pte）；输入 1×3×384×384，选择任意图片识别 Top-5 类别，用于验证第 7 种可运行格式。",
             files = listOf(
                 RemoteFile("xnnpack/efficientnet_v2_s_xnnpack_int8.pte", 33_572_128L),
                 RemoteFile("imagenet_classes.txt", 10_472L, overrideRepo = REPO_MOBILENETV4_TFLITE),
@@ -225,7 +225,7 @@ object ModelCatalog {
             task = ModelTask.CLASSIFY,
             format = ModelFormat.ONNX,
             paramsLabel = "MobileNetV2 · 1000 类",
-            description = "ImageNet-1k 图像分类模型（torchvision MobileNetV2，float32，约 14 MB，单文件 .onnx，IR 8 / opset 17，输入 1×3×224×224 NCHW、输出 1×1000），由 ONNX Runtime 1.29.0 在 CPU 上加载（可选 QNN HTP NPU 后端）；选择任意图片识别 Top-5 类别，用于验证 ONNX 图像分类链路。",
+            description = "ImageNet-1k 图像分类模型（torchvision MobileNetV2，float32，约 14 MB，单文件 .onnx，IR 8 / opset 17，输入 1×3×224×224 NCHW、输出 1×1000），由 ONNX Runtime 1.29.0 在 CPU 上加载（Qualcomm 设备可选 QNN HTP NPU 后端，其他设备选择 QNN 会回退 CPU）；选择任意图片识别 Top-5 类别，用于验证 ONNX 图像分类链路。",
             files = listOf(
                 RemoteFile("mobilenet_v2_Opset17.onnx", 13_992_248L),
                 RemoteFile("imagenet_classes.txt", 10_472L, overrideRepo = REPO_MOBILENETV4_TFLITE),

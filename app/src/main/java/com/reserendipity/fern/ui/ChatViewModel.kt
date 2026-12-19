@@ -81,6 +81,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private val prefs = container.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** 设备是否具备 Qualcomm arm64 平台前提（非 Qualcomm 时 GGUF 的 GPU/NPU 选项会直接回退 CPU） */
+    val supportsSnapdragonRuntime: Boolean get() = container.deviceCapability.supportsSnapdragonLlamaRuntime
+
+    /** 设备是否探测到 OpenCL 厂商库（仅用于 UI 提示，真正加载失败时仍由引擎回退 CPU） */
+    val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
     private var loadJob: Job? = null
     private var genJob: Job? = null
     private var nextId = 1L
