@@ -1,6 +1,5 @@
 package com.reserendipity.fern.core.model
 
-import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.min
@@ -19,7 +18,7 @@ data class ProbeResult(
 }
 
 /**
- * 8 种端侧模型格式的探测器。
+ * 7 种端侧模型格式的探测器。
  *
  * 优先级：确定性 magic / 结构解析（A、B 级）> 扩展名推断（C 级）。
  * ONNX / MNN / ExecuTorch 没有公开的 4 字节 magic，因此分别采用
@@ -70,7 +69,7 @@ object ModelProbe {
             return probeGguf(file, size)
         }
 
-        // 2) 旧版 GGML（不在 8 种格式内，给出转换提示）
+        // 2) 旧版 GGML（不在支持格式内，给出转换提示）
         if (header.size >= 4 && header[0] == 'G'.code.toByte() && header[1] == 'G'.code.toByte() &&
             header[2] == 'M'.code.toByte() && header[3] == 'L'.code.toByte()
         ) {
@@ -82,10 +81,7 @@ object ModelProbe {
             )
         }
 
-        // 3) safetensors：前 8 字节为 header 长度（小端 u64），随后是 JSON
-        probeSafetensors(file, size, header)?.let { return it }
-
-        // 4) TFLite / LiteRT：FlatBuffer 偏移 4 字节处为 "TFL3"
+        // 3) TFLite / LiteRT：FlatBuffer 偏移 4 字节处为 "TFL3"
         if (header.size >= 8 &&
             header[4] == 'T'.code.toByte() && header[5] == 'F'.code.toByte() &&
             header[6] == 'L'.code.toByte() && header[7] == '3'.code.toByte()
@@ -227,8 +223,8 @@ object ModelProbe {
 
         return ProbeResult(
             ModelFormat.UNKNOWN, "—", "无匹配特征", size, emptyList(),
-            "未识别为 8 种端侧模型格式之一",
-            listOf("支持识别：GGUF / LiteRT-LM / TFLite / ONNX / MNN / ncnn / ExecuTorch / safetensors"),
+            "未识别为 ${ModelFormat.all.size} 种端侧模型格式之一",
+            listOf("支持识别：" + ModelFormat.all.joinToString(" / ") { it.displayName }),
         )
     }
 
@@ -269,61 +265,6 @@ object ModelProbe {
             ModelFormat.GGUF, "A · 文件头 magic + 元数据解析", "GGUF v${meta.version} 头 + KV 元数据", size,
             rows, summary, warnings,
         )
-    }
-
-    private fun probeSafetensors(file: File, size: Long, header: ByteArray): ProbeResult? {
-        if (size < 16) return null
-        try {
-            RandomAccessFile(file, "r").use { raf ->
-                val lenBytes = ByteArray(8)
-                raf.readFully(lenBytes)
-                val headerLen = leLong(lenBytes)
-                if (headerLen < 2 || headerLen > size - 8 || headerLen > 512L * 1024 * 1024) return null
-
-                val readLen = min(headerLen, 1024L * 1024).toInt()
-                val jsonBytes = ByteArray(readLen)
-                raf.readFully(jsonBytes)
-                val jsonText = String(jsonBytes, Charsets.UTF_8)
-                val looksJson = jsonText.trimStart().startsWith("{") &&
-                    jsonText.contains("\"dtype\"") && jsonText.contains("\"data_offsets\"")
-                if (!looksJson) return null
-
-                val meta = mutableListOf<Pair<String, String>>()
-                meta += "header 长度" to "$headerLen 字节"
-                var tensorCount = 0
-                val dtypes = sortedSetOf<String>()
-                if (headerLen <= 8L * 1024 * 1024) {
-                    try {
-                        val obj = JSONObject(jsonText)
-                        val keys = obj.keys()
-                        while (keys.hasNext()) {
-                            val k = keys.next()
-                            if (k == "__metadata__") continue
-                            val t = obj.optJSONObject(k) ?: continue
-                            tensorCount++
-                            t.optString("dtype").takeIf { it.isNotBlank() }?.let { dtypes.add(it) }
-                        }
-                        val md = obj.optJSONObject("__metadata__")
-                        if (md != null) {
-                            meta += "__metadata__ 键数" to md.length().toString()
-                            md.keys().asSequence().take(4).forEach { k -> meta += "meta.$k" to md.optString(k).take(48) }
-                        }
-                    } catch (_: Exception) {
-                        // 解析失败时退回特征匹配
-                    }
-                }
-                meta += "张量数" to if (tensorCount > 0) tensorCount.toString() else "（header 未完整解析）"
-                if (dtypes.isNotEmpty()) meta += "dtype" to dtypes.joinToString(", ")
-                meta += "数据区大小" to formatBytes(size - 8 - headerLen)
-                return ProbeResult(
-                    ModelFormat.SAFETENSORS, "B · header 长度 + JSON 结构", "safetensors JSON header", size, meta,
-                    "safetensors 原始权重（$tensorCount 个张量）",
-                    listOf("safetensors 是权重容器，不能直接在端侧推理；请转换为 GGUF（llama.cpp）或 ONNX（onnxruntime/sherpa-onnx）"),
-                )
-            }
-        } catch (_: Exception) {
-            return null
-        }
     }
 
     private fun probeLitertLm(file: File, size: Long, header: ByteArray, ext: String): ProbeResult? {
@@ -522,12 +463,6 @@ object ModelProbe {
             }
         }
         return out
-    }
-
-    private fun leLong(b: ByteArray): Long {
-        var v = 0L
-        for (i in 0 until 8) v = v or ((b[i].toLong() and 0xFF) shl (8 * i))
-        return v
     }
 
     fun formatBytes(bytes: Long): String {

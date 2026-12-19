@@ -147,7 +147,6 @@ fun TaskBadge(task: ModelTask, modifier: Modifier = Modifier) {
 fun FormatBadge(format: ModelFormat, modifier: Modifier = Modifier) {
     val (bg, fg) = when {
         format.runnableInApp -> Color(0xFFCDE9D6) to Color(0xFF0F3D25)
-        format == ModelFormat.SAFETENSORS -> Color(0xFFF8DFD8) to Color(0xFF6E2B18)
         format == ModelFormat.UNKNOWN -> Color(0xFFE7E7E2) to Color(0xFF44463F)
         else -> Color(0xFFE3E9F4) to Color(0xFF2B3F63)
     }

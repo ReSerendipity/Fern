@@ -12,7 +12,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 纯 JVM 单元测试：用合成文件验证 8 种端侧模型格式识别与 GGUF 元数据解析。
+ * 纯 JVM 单元测试：用合成文件验证 7 种端侧模型格式识别与 GGUF 元数据解析。
  */
 class ModelProbeTest {
 
@@ -99,27 +99,6 @@ class ModelProbeTest {
         assertEquals(ModelFormat.UNKNOWN, r.format)
         assertTrue(r.summary.contains("GGML"))
         assertTrue(r.warnings.first().contains("GGUF"))
-    }
-
-    // ------------------------------------------------------------ safetensors
-
-    @Test
-    fun safetensors_header_json_is_parsed() {
-        val header = """{"__metadata__":{"format":"pt"},"model.embed.weight":{"dtype":"F16","shape":[2,2],"data_offsets":[0,8]},"model.norm.weight":{"dtype":"F32","shape":[2],"data_offsets":[8,16]}}"""
-        val headerBytes = header.toByteArray(Charsets.UTF_8)
-        val len = headerBytes.size.toLong()
-        val le = ByteArray(8) { i -> ((len ushr (8 * i)) and 0xFF).toByte() }
-        val f = tmp.newFile("model.safetensors")
-        f.writeBytes(le + headerBytes + ByteArray(16))
-
-        val r = ModelProbe.probe(f)
-        assertEquals(ModelFormat.SAFETENSORS, r.format)
-        assertTrue(r.confidence.startsWith("B"))
-        val meta = r.metadata.toMap()
-        assertEquals("2", meta["张量数"])
-        assertTrue(meta["dtype"]!!.contains("F16"))
-        assertTrue(meta["dtype"]!!.contains("F32"))
-        assertTrue(r.warnings.first().contains("转换"))
     }
 
     // ------------------------------------------------------------ TFLite
@@ -351,9 +330,9 @@ class ModelProbeTest {
     }
 
     @Test
-    fun all_eight_formats_are_declared() {
-        assertEquals(8, ModelFormat.allEight.size)
-        assertEquals(8, ModelFormat.allEight.map { it.id }.toSet().size)
+    fun all_seven_formats_are_declared_and_runnable() {
+        assertEquals(7, ModelFormat.all.size)
+        assertEquals(7, ModelFormat.all.map { it.id }.toSet().size)
         assertTrue(ModelFormat.GGUF.runnableInApp)
         assertTrue(ModelFormat.ONNX.runnableInApp)
         assertTrue(ModelFormat.LITERT_LM.runnableInApp)
@@ -361,7 +340,15 @@ class ModelProbeTest {
         assertTrue(ModelFormat.TFLITE.runnableInApp)
         assertTrue(ModelFormat.NCNN.runnableInApp)
         assertTrue(ModelFormat.EXECUTORCH.runnableInApp)
-        assertEquals(1, ModelFormat.allEight.count { !it.runnableInApp })
-        assertEquals(setOf(ModelFormat.SAFETENSORS), ModelFormat.allEight.filter { !it.runnableInApp }.toSet())
+        assertTrue(ModelFormat.all.all { it.runnableInApp })
+    }
+
+    @Test
+    fun unknown_file_lists_only_supported_formats() {
+        val f = tmp.newFile("archive.unknown").apply { writeText("not a model") }
+        val r = ModelProbe.probe(f)
+        assertEquals(ModelFormat.UNKNOWN, r.format)
+        assertTrue(r.summary.contains("7 种端侧模型格式"))
+        assertTrue(r.warnings.joinToString().contains("ExecuTorch"))
     }
 }

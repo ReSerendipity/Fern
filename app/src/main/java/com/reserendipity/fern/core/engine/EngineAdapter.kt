@@ -12,7 +12,6 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
  *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类 + 目标检测 + 图像分割）
  *  - ExecuTorch → executorch-android 1.5.1（libexecutorch.so，XNNPACK，图像分类）
- * 仅 safetensors 以 available=false 的占位适配器存在，只做识别并提示转换。
  */
 interface EngineAdapter {
     val displayName: String
@@ -39,16 +38,6 @@ object EngineRegistry {
         override val available = true
         override val note = "语音：SenseVoice 离线识别 + VITS 离线合成"
     }
-
-    private fun placeholder(name: String, format: ModelFormat, note: String) = object : EngineAdapter {
-        override val displayName = name
-        override val supportedFormats = setOf(format)
-        override val available = false
-        override val note = note
-    }
-
-    /** safetensors 不是端侧运行时格式，仅提示转换为 GGUF / ONNX。 */
-    val safetensors = placeholder("需转换（safetensors）", ModelFormat.SAFETENSORS, "原始权重容器，需转换为 GGUF / ONNX 等运行时格式")
 
     val litertLm = object : EngineAdapter {
         override val displayName = "LiteRT-LM（litertlm-android 0.19.1）"

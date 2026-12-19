@@ -79,7 +79,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 8 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · ${ModelFormat.all.size} 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -98,7 +98,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("分割 ${segmentModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("格式识别 8", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("格式识别 ${ModelFormat.all.size}", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
@@ -204,7 +204,7 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        SectionTitle("支持的 8 种端侧模型格式")
+        SectionTitle("支持的 ${ModelFormat.all.size} 种端侧模型格式")
         FormatMatrixCard(Modifier.padding(horizontal = 20.dp))
 
         Spacer(Modifier.height(28.dp))
@@ -338,7 +338,7 @@ fun FormatMatrixCard(modifier: Modifier = Modifier) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            ModelFormat.allEight.forEach { f ->
+            ModelFormat.all.forEach { f ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -356,7 +356,6 @@ fun FormatMatrixCard(modifier: Modifier = Modifier) {
                     Spacer(Modifier.width(6.dp))
                     when {
                         f.runnableInApp -> Pill("可用", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
-                        f == ModelFormat.SAFETENSORS -> Pill("需转换", Color(0xFFF8DFD8), Color(0xFF6E2B18))
                         else -> Pill("预留", Color(0xFFE3E9F4), Color(0xFF2B3F63))
                     }
                 }

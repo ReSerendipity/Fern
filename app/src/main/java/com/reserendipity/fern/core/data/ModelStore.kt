@@ -90,6 +90,11 @@ class ModelStore(context: Context) {
      */
     @Synchronized
     fun registerImport(tempFile: File, probe: ProbeResult): InstalledModel? {
+        // 未识别的文件不落盘、不登记为模型
+        if (probe.format == ModelFormat.UNKNOWN) {
+            tempFile.delete()
+            return null
+        }
         val safeName = tempFile.name.ifBlank { "model_${System.currentTimeMillis()}.bin" }
         val target = File(importsDir, safeName)
         if (target.absolutePath != tempFile.absolutePath) {
