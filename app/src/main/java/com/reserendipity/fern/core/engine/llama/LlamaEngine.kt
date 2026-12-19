@@ -54,7 +54,7 @@ class LlamaEngine {
     val info: LlamaModelInfo? get() = modelInfo
 
     @Synchronized
-    fun load(path: String, nThreads: Int, nCtx: Int = 4096, nBatch: Int = 512): Result<LlamaModelInfo> {
+    fun load(path: String, nThreads: Int, nCtx: Int = 4096, nBatch: Int = 512, gpuLayers: Int = 0): Result<LlamaModelInfo> {
         return try {
             val f = File(path)
             if (!f.exists() || f.length() == 0L) return Result.failure(IllegalStateException("模型文件不存在或为空：$path"))
@@ -63,7 +63,7 @@ class LlamaEngine {
             }
             freeLocked()
             val t0 = System.currentTimeMillis()
-            val h = LlamaNative.loadModel(path, nThreads.coerceIn(1, 8), nCtx, nBatch)
+            val h = LlamaNative.loadModel(path, nThreads.coerceIn(1, 8), nCtx, nBatch, gpuLayers)
             if (h == 0L) {
                 val err = runCatching { LlamaNative.lastError() }.getOrDefault("")
                 return Result.failure(IllegalStateException(err.ifBlank { "llama.cpp 加载模型失败" }))

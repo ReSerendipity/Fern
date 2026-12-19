@@ -39,7 +39,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     override var loadedModelPath: String? = null
         private set
 
-    override val engineName: String = "LiteRT 1.4.2（TFLite 检测）"
+    override val engineName: String = "LiteRT 2.5.0（TFLite 检测）"
 
     private var interpreter: Interpreter? = null
     private var inputWidth = 0
@@ -321,7 +321,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     }
 
     companion object {
-        const val RUNTIME_LABEL = "LiteRT 1.4.2 · CPU/XNNPACK"
+        const val RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
 
         // 自定义 labels.txt 优先；其次兼容模型仓库自带的 coco_labels.txt / classes.txt
         private val LABEL_CANDIDATES = listOf(

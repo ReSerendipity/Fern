@@ -90,7 +90,7 @@ object ModelProbe {
                 ModelFormat.TFLITE, "B · 文件头特征", "FlatBuffer 标识 TFL3 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (TFL3)"),
                 "TFLite / LiteRT 模型（.tflite/.task）",
-                listOf("LiteRT 运行时已接入（litert 1.4.2，CPU/XNNPACK）：float32 NHWC 输入的 .tflite 图像分类模型可在「图像分类」页加载，带 Detection_PostProcess 的 4 输出检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，单输出 [1,H,W,C] float32 多类掩码模型（如 MediaPipe Selfie Multiclass 256×256 → 6 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
+                listOf("LiteRT 运行时已接入（litert 2.5.0 + litert-gpu，页面走 CPU/XNNPACK）：float32 NHWC 输入的 .tflite 图像分类模型可在「图像分类」页加载，带 Detection_PostProcess 的 4 输出检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，单输出 [1,H,W,C] float32 多类掩码模型（如 MediaPipe Selfie Multiclass 256×256 → 6 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
             )
         }
 
@@ -103,7 +103,7 @@ object ModelProbe {
                 ModelFormat.EXECUTORCH, "B · 文件头特征", "FlatBuffer 标识 ET12 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (ET12)"),
                 "ExecuTorch 程序（.pte）",
-                listOf("ExecuTorch 运行时已接入（executorch-android 1.5.1 + XNNPACK）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
+                listOf("ExecuTorch 运行时已接入（executorch-android-vulkan 1.5.1，XNNPACK + Vulkan Delegate）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
             )
         }
 
@@ -134,7 +134,7 @@ object ModelProbe {
                 },
                 warnings = buildList {
                     if (ext != "onnx") add("扩展名不是 .onnx，但内容符合 ONNX ModelProto 结构")
-                    add("ONNX 运行时已接入（ONNX Runtime 1.20.0）：单输入单输出 float32 / float16 / int8 / uint8 图像分类模型可在「图像分类」页加载（NCHW/NHWC 自适应，可选 CPU / XNNPACK / NNAPI 后端，量化 I/O 自动解析 scale/zero_point）；带外置权重的模型请把同名 .onnx.data 与 .onnx 一起导入；同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；语音模型（SenseVoice / VITS，sherpa-onnx）请使用内置下载")
+                    add("ONNX 运行时已接入（ONNX Runtime 1.29.0）：单输入单输出 float32 / float16 / int8 / uint8 图像分类模型可在「图像分类」页加载（NCHW/NHWC 自适应，可选 CPU / XNNPACK / NNAPI / QNN NPU 后端，量化 I/O 自动解析 scale/zero_point）；带外置权重的模型请把同名 .onnx.data 与 .onnx 一起导入；同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；语音模型（SenseVoice / VITS，sherpa-onnx）请使用内置下载")
                     val dataFile = File(file.path + ".data")
                     if (dataFile.exists() && dataFile.length() > 0L) {
                         add("检测到外置权重文件 ${dataFile.name}（${formatBytes(dataFile.length())}），请一并保留")
@@ -209,7 +209,7 @@ object ModelProbe {
                 "ExecuTorch 模型（.pte）",
                 listOf(
                     "未检测到 FlatBuffer 标识 ET12，文件可能不是有效的 ExecuTorch 程序或版本标识不同；此结果按扩展名给出",
-                    "ExecuTorch 运行时已接入（1.5.1 + XNNPACK）：输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约可在「图像分类」页尝试加载",
+                    "ExecuTorch 运行时已接入（executorch-android-vulkan 1.5.1，XNNPACK + Vulkan Delegate）：输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约可在「图像分类」页尝试加载",
                 ),
             )
         }

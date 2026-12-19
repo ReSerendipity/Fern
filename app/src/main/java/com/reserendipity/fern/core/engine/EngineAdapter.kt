@@ -10,8 +10,8 @@ import com.reserendipity.fern.core.model.ModelFormat
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
- *  - TFLite   → LiteRT 1.4.2 解释器（libtensorflowlite_jni.so，图像分类 + 目标检测 + 图像分割）
- *  - ExecuTorch → executorch-android 1.5.1（libexecutorch.so，XNNPACK，图像分类）
+ *  - TFLite   → LiteRT 2.5.0 解释器（libLiteRt.so + liblitert_jni.so，图像分类 + 目标检测 + 图像分割；litert-gpu 加速器已随包）
+ *  - ExecuTorch → executorch-android-vulkan 1.5.1（libexecutorch.so，XNNPACK / Vulkan Delegate，图像分类）
  */
 interface EngineAdapter {
     val displayName: String
@@ -43,19 +43,19 @@ object EngineRegistry {
         override val displayName = "LiteRT-LM（litertlm-android 0.19.1）"
         override val supportedFormats = setOf(ModelFormat.LITERT_LM)
         override val available = true
-        override val note = "对话 LLM：加载 .litertlm → 流式生成（CPU 后端）"
+        override val note = "对话 LLM：加载 .litertlm → 流式生成（默认 CPU 后端，基准测试可切 GPU）"
     }
     val litert = object : EngineAdapter {
-        override val displayName = "LiteRT（TFLite 解释器 1.4.2）"
+        override val displayName = "LiteRT（TFLite 解释器 2.5.0）"
         override val supportedFormats = setOf(ModelFormat.TFLITE)
         override val available = true
-        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie Multiclass 256×256 → 6 类掩码）→ Top-5、画框或彩色半透明掩码叠加（CPU/XNNPACK）"
+        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie Multiclass 256×256 → 6 类掩码）→ Top-5、画框或彩色半透明掩码叠加（当前页面走 CPU/XNNPACK）"
     }
     val mnn = object : EngineAdapter {
         override val displayName = "MNN（libllm 3.6.2 JNI）"
         override val supportedFormats = setOf(ModelFormat.MNN)
         override val available = true
-        override val note = "对话 LLM：加载 MNN 目录模型（config.json + llm.mnn + 权重 + tokenizer）→ 流式生成（CPU）"
+        override val note = "对话 LLM：加载 MNN 目录模型（config.json + llm.mnn + 权重 + tokenizer）→ 流式生成（默认 CPU，基准测试可切 OpenCL）"
     }
     val ncnn = object : EngineAdapter {
         override val displayName = "ncnn（Vulkan/CPU 20261020 JNI）"
@@ -64,10 +64,10 @@ object EngineRegistry {
         override val note = "图像超分：加载 .param + .bin 超分网络 → 分块推理（Vulkan GPU 优先，自动回退 CPU）"
     }
     val executorch = object : EngineAdapter {
-        override val displayName = "ExecuTorch 1.5.1（XNNPACK）"
+        override val displayName = "ExecuTorch 1.5.1（XNNPACK / Vulkan）"
         override val supportedFormats = setOf(ModelFormat.EXECUTORCH)
         override val available = true
-        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（XNNPACK CPU）"
+        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（内置 int8 模型走 XNNPACK CPU；运行时同时内置 Vulkan Delegate）"
     }
 
     val all: List<EngineAdapter> = listOf(

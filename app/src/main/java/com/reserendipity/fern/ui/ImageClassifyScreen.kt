@@ -174,7 +174,7 @@ fun ImageClassifyScreen(
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                text = "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI 可手动选择（失败同样回退 CPU）",
+                                text = "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI / QNN NPU 可手动选择（失败同样回退 CPU；QNN AAR 未内置 XNNPACK / NNAPI EP，选它们会显示 CPU 回退；动态 batch 模型会被 QNN 静默回退 CPU）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

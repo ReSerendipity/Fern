@@ -17,7 +17,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * ExecuTorch 1.5.1 图像分类引擎（org.pytorch:executorch-android，XNNPACK CPU 后端）。
+ * ExecuTorch 1.5.1 图像分类引擎（org.pytorch:executorch-android-vulkan，内置 int8 模型走 XNNPACK CPU 后端；
+ * 运行时同时提供 Vulkan Delegate，可按导出时分区选择 GPU）。
  *
  * 当前支持的模型契约（以 EfficientNetV2-S XNNPACK 导出为例）：
  *  - 入口方法：`forward`（Module.getMethods() 必须包含）

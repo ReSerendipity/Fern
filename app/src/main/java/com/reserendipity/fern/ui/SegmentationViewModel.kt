@@ -300,8 +300,8 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
     private fun friendlyMessage(t: Throwable): String {
         val raw = t.message ?: t.javaClass.simpleName
         return when {
-            raw.contains("libtensorflowlite_jni", ignoreCase = true) ->
-                "找不到 LiteRT 原生库（libtensorflowlite_jni.so）：$raw"
+            raw.contains("libLiteRt", ignoreCase = true) || raw.contains("liblitert_jni", ignoreCase = true) ->
+                "找不到 LiteRT 原生库（libLiteRt.so / liblitert_jni.so）：$raw"
             raw.contains("unresolved custom op", ignoreCase = true) ->
                 "该 .tflite 使用了 LiteRT 运行时未注册的自定义算子（$raw），无法在端侧执行"
             raw.contains("libc++_shared", ignoreCase = true) ->

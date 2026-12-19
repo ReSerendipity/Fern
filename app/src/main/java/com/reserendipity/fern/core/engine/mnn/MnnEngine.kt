@@ -44,6 +44,7 @@ class MnnEngine {
         configPath: String,
         nThreads: Int,
         maxTokens: Int = DEFAULT_MAX_TOKENS,
+        preferOpenCl: Boolean = false,
     ): Result<LlamaModelInfo> {
         return try {
             val f = File(configPath)
@@ -68,8 +69,9 @@ class MnnEngine {
 
             val limit = maxTokens.coerceIn(64, 4096)
             val override = JSONObject().apply {
-                put("thread_num", nThreads.coerceIn(1, 8))
-                put("backend_type", "cpu")
+                // MNN 文档：OpenCL（Adreno GPU）推理时 thread_num 固定使用 68
+                put("thread_num", if (preferOpenCl) 68 else nThreads.coerceIn(1, 8))
+                put("backend_type", if (preferOpenCl) "opencl" else "cpu")
                 put("max_new_tokens", limit)
                 // 无状态全量预填充：每轮由完整历史重新拼模板，取消后无需回滚 KV
                 put("reuse_kv", false)
@@ -90,7 +92,7 @@ class MnnEngine {
             loadedPath = configPath
             this.maxNewTokens = limit
             val parsed = LlamaModelInfo(
-                desc = "MNN 3.6.2 运行时 · ${dir.name} · max tokens $limit",
+                desc = "MNN 3.6.2 运行时 · ${dir.name} · ${if (preferOpenCl) "OpenCL GPU" else "CPU"} · max tokens $limit",
                 nCtx = limit,
                 nCtxTrain = 0,
                 nVocab = 0,

@@ -39,7 +39,7 @@ data class ClassifyUiState(
     val running: Boolean = false,
     val result: ClassifyResult? = null,
     val error: String? = null,
-    /** ONNX 分类模型的执行后端（自动 / CPU / XNNPACK / NNAPI），仅对 .onnx 模型生效 */
+    /** ONNX 分类模型的执行后端（自动 / CPU / XNNPACK / NNAPI / QNN NPU），仅对 .onnx 模型生效 */
     val onnxBackend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO,
 )
 
@@ -339,8 +339,8 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     private fun friendlyMessage(t: Throwable): String {
         val raw = t.message ?: t.javaClass.simpleName
         return when {
-            raw.contains("libtensorflowlite_jni", ignoreCase = true) ->
-                "找不到 LiteRT 原生库（libtensorflowlite_jni.so）：$raw"
+            raw.contains("libLiteRt", ignoreCase = true) || raw.contains("liblitert_jni", ignoreCase = true) ->
+                "找不到 LiteRT 原生库（libLiteRt.so / liblitert_jni.so）：$raw"
             raw.contains("libexecutorch", ignoreCase = true) ->
                 "找不到 ExecuTorch 原生库（libexecutorch.so）：$raw"
             raw.contains("libonnxruntime", ignoreCase = true) ->

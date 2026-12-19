@@ -21,7 +21,7 @@ object LlamaNative {
      * 失败返回 0，lastError() 给出原因。
      */
     @JvmStatic
-    external fun loadModel(path: String, nThreads: Int, nCtx: Int, nBatch: Int): Long
+    external fun loadModel(path: String, nThreads: Int, nCtx: Int, nBatch: Int, gpuLayers: Int): Long
 
     @JvmStatic
     external fun freeModel(handle: Long)

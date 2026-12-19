@@ -157,7 +157,7 @@ extern "C" {
 
 JNIEXPORT jlong JNICALL
 Java_com_reserendipity_fern_engine_llama_LlamaNative_loadModel(
-        JNIEnv * env, jobject /*thiz*/, jstring j_path, jint n_threads, jint n_ctx, jint n_batch) {
+        JNIEnv * env, jobject /*thiz*/, jstring j_path, jint n_threads, jint n_ctx, jint n_batch, jint gpu_layers) {
     std::call_once(g_backend_once, []() {
         llama_backend_init();
         llama_log_set([](enum ggml_log_level level, const char * text, void * /*user*/) {
@@ -167,13 +167,13 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_loadModel(
 
     set_last_error("");
     std::string path = jstring_to_std(env, j_path);
-    LOGI("loadModel path=%s threads=%d n_ctx=%d n_batch=%d", path.c_str(), n_threads, n_ctx, n_batch);
+    LOGI("loadModel path=%s threads=%d n_ctx=%d n_batch=%d gpu_layers=%d", path.c_str(), n_threads, n_ctx, n_batch, gpu_layers);
 
     auto * session = new LlamaSession();
     session->n_ctx = n_ctx;
 
     llama_model_params model_params = llama_model_default_params();
-    model_params.n_gpu_layers = 0;  // CPU-only 构建
+    model_params.n_gpu_layers = gpu_layers;
 
     llama_model * model = llama_model_load_from_file(path.c_str(), model_params);
     if (model == nullptr) {
