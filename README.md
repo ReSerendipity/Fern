@@ -328,6 +328,20 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - 结论：**4B-Instruct-2507 是当前质量/速度/内存最均衡的选择**（HTP0 约 20.7 tok/s，约为 1.7B 的一半速度但正确性明显提升）；**8B 是 16GB 手机的可用上限档**（HTP0/OpenCL 约 11 tok/s，CPU 约 3.8 tok/s）。已将这两个模型加入内置模型目录（数量 13 → 15，均带真实 SHA-256、ModelScope + hf-mirror 双源，Apache-2.0），同时提供 4B-Instruct-2507 与 8B 的下载卡片；4B 思考版（Qwen3-4B）因 `/no_think` 效果差且无优势未加入目录。
 
 
+### MoE 架构 GGUF 实测（2026-12-19 · RMX5010）
+
+在同一台 RMX5010 上用相同对话系统提示（非 Qwen3，不加 `/no_think`）实测两个可在 16GB 内存档安全通过 `ModelMemoryGuard` 的 MoE 模型（固定 n_ctx=2048、n_batch=512、threads=4、maxTokens=128，`P1`/`P2` 同上）：
+
+| 模型（Q4_K_M） | 文件大小 | 架构 / 专家数 | 可探测元数据 | CPU 实测 | OpenCL GPU | Hexagon HTP0 | 中文与推理表现 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Granite-3.1-3B-A800M-Instruct | 1.88 GiB | `granitemoe` / 40 总 8 激活 | 32 层、嵌入 1536、ctx 131072 | 加载 0.19–1.02 s；单问 30.6–32.8 tok/s（pp 58–64）；**同一引擎连续第二轮生成会随机卡死**（线程睡眠、CPU tick 冻结，threads=1 也复现，需强停） | **加载阶段卡死**（常亮屏幕下 >150 s 无响应，`loadModel` 不返回） | 加载 2.36–2.54 s；**65.4–67.1 tok/s**；P1/P2 连续双问稳定完成 | 中文流畅（「我是一个智能助手…」）；数学弱，P2 把 9.11 与 9.9 按位数比较后误判 9.11 更大 |
+| OLMoE-1B-7B-0924-Instruct | 3.92 GiB | `olmoe` / 64 总 8 激活 | 16 层、嵌入 2048、ctx 4096 | 加载 0.36–1.50 s；单问 29.3–33.4 tok/s（pp 47–51）；**连续第二轮 P2 卡死**；加载后 PSS 3.81–4.38 GB，卸载回落约 368 MB | **加载阶段卡死**（>75 s 无响应） | 加载 4.47–5.36 s；短回复 57.4–58.0 tok/s，但较长生成/连续第二轮会随机卡死（常亮且可用内存 9 GB 时仍复现） | 中文可读但偏翻译腔（自报 Fern）；P2 把小数当成日期解释，答错 |
+
+- 内存：Granite 在 HTP0 下加载前系统可用约 9.0 GB，加载后约 6.9 GB（权重搬到 DSP 侧，系统可用下降约 2.0 GB），应用 PSS 约 178–276 MB，卸载后回升至约 8.9 GB；CPU 路径加载后 PSS 约 2.1 GB（mmap 文件页可回收）。OLMoE 在 HTP0 下可用内存由约 8.5 GB 降至约 3.9 GB（约 −2.8 GB），卸载后回落到约 8.3 GB；HTP 测试前需确保后台内存已释放，可用内存仅约 4.3 GB 时曾出现加载 45–60 s 不返回、`am kill-all` 后 4.5 s 成功。
+- 稳定性结论：两个 MoE 模型在 CPU 上都会在同进程**第二轮生成时随机休眠卡住**（`kill -3` 可把卡住的 native 生成唤醒继续，符合 ggml futex/唤醒丢失特征；未拿到 native 栈）；OpenCL 路径均在加载阶段挂起；OLMoE 的 HTP0 也会在较长生成长度中卡住，Granite 的 HTP0 在双问测试中稳定。`ModelProbe` 已能正确识别并展示 `granitemoe` / `olmoe` 架构与总/激活专家数，无需额外探测改动。
+- 结论：**不把这 2 个 MoE 模型加入内置模型目录**。Granite 的 HTP0 速度（约 66 tok/s）和 1.88 GiB 体积有亮点，但只在 Snapdragon HTP0 短对话下稳定，CPU/OpenCL 均存在卡死风险，且数学题答错；OLMoE 体积更大、CPU/HTP0 都会卡死且质量无优势。相比已内置的 Qwen3-4B-Instruct-2507 / Qwen3-8B（HTP0 约 20.7 / 11.4 tok/s，且 P2 正确），MoE 候选在适配性和质量上都不达标；用户仍可尝试本地导入 GGUF 体验，但不在内置目录承诺可用性。
+
+
 ### APK 体积优化（2026-12-19 · 保留全部适配性）
 
 在优先保证多设备适配性的前提下，对 Debug APK 做了安全裁剪和重新打包；没有按单一机型删除任何 QNN HTP Skel 或 GGUF HTP 运行时：
@@ -358,6 +372,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - LiteRT-LM 对话页提供「GPU 加速（OpenCL）」开关（默认关，持久化到 `fern_chat_prefs/litertlm_gpu`）：0.19.1 的 `Backend.GPU()` 已验证 decode +45–65%，但 load 从 0.77 s 增至 2.9–4.35 s，且 SDK 日志有 KV cache buffer edge case 警告，GPU 加载失败会自动释放并以 CPU 重试并在 `actualBackend` 标注。其生成的统计为近似值：首字延迟记为「预填充」，生成 token 数取流式增量文本块数，输入 token 数 = 会话 `tokenCount` 增量 − 生成块数。多轮历史由 SDK 内部保存，取消/清空重建会话时只回填最近 ≤12 条已完成消息。0.6B 动态 int4 模型质量有限（如会原样复述用户句子），属模型本身能力。
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；对话页「GGUF 后端」可选 自动 / CPU / OpenCL GPU / Hexagon NPU（持久化到 `fern_chat_prefs/gguf_backend`）：自动依次尝试 Snapdragon HTP0（ubatch 1024）→ OpenCL GPU → CPU 静态库，手动选择的后端失败也会回退 CPU；OpenCL 首次加载约 29.6 s（kernel 编译），HTP 加载约 0.6 s，CPU 静态库加载约 0.2 s；`libfern_llama_sd.so` 仅支持 Snapdragon 工具链对应的 arm64 设备，非 Snapdragon 设备自动回退 CPU 静态库。LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 对话模型加载前会经 `ModelMemoryGuard` 使用 `ActivityManager.MemoryInfo.availMem` 做门槛检查：GGUF / LiteRT-LM / MNN 要求可用内存 ≥ 模型大小 + max(512 MiB, 模型大小/3)，非对话模型预留 256 MiB；不足时直接以中文错误提示关闭后台应用或换小模型，不触发原生 OOM（纯函数规则，JVM 单测覆盖）。
+- GGUF 的 MoE 架构（`granitemoe` / `olmoe`）可以导入和探测，但当前 llama.cpp 运行时在这两个模型上不稳定：CPU 连续第二轮生成、OLMoE HTP0 较长生成长度会随机卡死，OpenCL 在加载阶段挂起；因此内置目录未收录 MoE 模型（实测数据见「MoE 架构 GGUF 实测」）。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）；下载/登记完整性：每个目录文件校验大小与 SHA-256，206 续传校验 `Content-Range`，已有文件必须大小和哈希都匹配才跳过；`ModelStore` 登记目录模型时严格校验全部文件，`refresh()` 对缺失配套（目录文件、ncnn .bin、ONNX .data）自动隐藏；索引原子替换，损坏索引备份为 `installed.json.corrupt`，删除操作只作用于本仓库目录/imports 内的文件。
 - 内置目录中对话模型有 GGUF（5 档：Qwen3-0.6B / Qwen3-1.7B / Qwen2.5-1.5B / Qwen3-4B-Instruct-2507 / Qwen3-8B）、LiteRT-LM（Qwen3-0.6B）与 MNN（Qwen3-0.6B），语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite、ExecuTorch 与 ONNX，目标检测为 TFLite（EfficientDet-Lite0），图像分割为 TFLite（MediaPipe Selfie Multiclass）；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单、字节数与 SHA-256）。
 
