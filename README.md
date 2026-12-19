@@ -342,6 +342,21 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - 结论：**不把这 2 个 MoE 模型加入内置模型目录**。Granite 的 HTP0 速度（约 66 tok/s）和 1.88 GiB 体积有亮点，但只在 Snapdragon HTP0 短对话下稳定，CPU/OpenCL 均存在卡死风险，且数学题答错；OLMoE 体积更大、CPU/HTP0 都会卡死且质量无优势。相比已内置的 Qwen3-4B-Instruct-2507 / Qwen3-8B（HTP0 约 20.7 / 11.4 tok/s，且 P2 正确），MoE 候选在适配性和质量上都不达标；用户仍可尝试本地导入 GGUF 体验，但不在内置目录承诺可用性。
 
 
+### MiniCPM5-15B-A2.5B 实测（2026-12-19 · RMX5010）
+
+OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minicpm5_moe`，160 路由专家激活 16 + 1 共享专家，28 层，嵌入 2048，训练上下文 524288，Apache-2.0）。官方仓库本体为约 30 GB safetensors；官方 GGUF 仓库只有 Q4_K_M（9.12 GB）、Q8_0（15.97 GB）与 BF16（30.03 GB），其中最小的 Q4_K_M 通过 `ModelMemoryGuard` 需要 9.12 + 3.04 ≈ 12.15 GB 可用内存，超过 RMX5010 实际可用 9.0–9.5 GB，会被直接拦截。因此本轮实测选用 bartowski 的 **MiniCPM5-15B-A2.5B-IQ2_S**（5,289,284,896 B / 4.93 GiB / 2.5 bpw，SHA-256 `b6cba7ba0131a7aaab72d463a6ef2ca1c57ceb99f6ba805bd3f9b829147f6d5c` 已校验；门槛 5.29 + 1.76 ≈ 7.05 GB，可通过），固定 n_ctx=2048、n_batch=512、threads=4、默认采样 0.7 / 0.8 / topK 40 / repeat 1.1：
+
+| 后端 | 加载 | 生成速度 | 连续双问 | 内存（RMX5010） | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| CPU 静态库 | 0.63–1.06 s | P1 10.1 tok/s（pp 15.8）；P2 7.7 tok/s（pp 15.5） | 稳定完成 | 加载后 PSS 5.20–5.40 GB；卸载后可用内存恢复 | 2.5 bpw 下 prefill 也只有约 15 tok/s，属于内存带宽/专家路由受限 |
+| OpenCL GPU | 6.5–7.8 s | P1 8.0–8.3 tok/s；P2 8.0 tok/s（pp 10.7–20.3） | 稳定完成 | 加载前可用 9.48 GB → 加载后 3.86 GB，PSS 4.56 GB；卸载后进程退出前可用仍约 3.8 GB，杀进程后回到 9.75 GB | 速度没有优势，且驻留显存/内存明显 |
+| Hexagon HTP0 | 4.07–4.77 s | P1 9.9–10.1 tok/s（pp 21.9）；P2 10.1 tok/s（pp 22.8）；P3 9.9 tok/s | 稳定完成 | 加载前可用 9.4–9.5 GB → 加载后 4.1–4.2 GB，PSS 4.30 GB；卸载后进程退出前可用约 4.45 GB，进程退出后恢复 | 三后端都可用，未复现 Granite/OLMoE 的随机卡死 |
+
+- 回答质量与模式：默认开启思考模式，输出 `<think>...</think>` 后再给正文；应用已有 `splitThink` 会拆分思考段，但思考常占 150–300+ tokens，端侧等待明显。实测：P2「9.11 和 9.9 哪个大」在 CPU 上完整答出 **9.9 > 9.11**（把 9.9 化为 9.90，比较十分位，并提醒不要按版本号/手机时间比较；prompt 74 tokens / 4.77 s，生成 309 tokens / 40.1 s，总 44.9 s，其中含思考）；P3「鸡兔同笼 35 只、94 只脚」在 HTP0 上正确列出方程并给出 **鸡 23 只、兔 12 只**（prompt 89 tokens / 3.97 s，生成 493 tokens / 49.8 s，总 53.8 s，含验证）。P1 自报身份在「Fern，运行在手机本地的 AI 助手」与「MiniCPM 系列模型，由面壁智能和 OpenBMB 开源社区开发」之间摇摆，但均能正常中文回答。
+- 采样与模板：模型自带 Jinja 模板支持 `enable_thinking=false` 关闭思考，但 Fern 的 `llama_chat_apply_template` 识别为 ChatML 后不会传该变量，实际按默认思考模式运行；若后续接入，建议同时增加非思考模式入口或显式控制模板参数。
+- 结论：**MiniCPM5-15B-A2.5B（IQ2_S 量化）是首个在 RMX5010 上 CPU / OpenCL / HTP0 三后端都能稳定跑通、且 P2/P3 质量明显优于 Granite/OLMoE 的 MoE GGUF**；但速度约 8–10 tok/s（不如 Qwen3-4B-Instruct-2507 HTP0 的约 20.7 tok/s，与 Qwen3-8B HTP0 约 11.4 tok/s 接近），加载后内存占用约 4.3–5.4 GB，且官方 Q4_K_M 在 16GB 机上会被内存门槛拦截。本轮**暂未加入内置模型目录**，可作为需要更强推理的 16GB 机型实验性候选；如要加入，需决定是收录社区 IQ2_S（5.29 GB）还是放宽/调整大模型门槛并明确 16GB 限制。
+
+
 ### APK 体积优化（2026-12-19 · 保留全部适配性）
 
 在优先保证多设备适配性的前提下，对 Debug APK 做了安全裁剪和重新打包；没有按单一机型删除任何 QNN HTP Skel 或 GGUF HTP 运行时：
@@ -372,7 +387,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - LiteRT-LM 对话页提供「GPU 加速（OpenCL）」开关（默认关，持久化到 `fern_chat_prefs/litertlm_gpu`）：0.19.1 的 `Backend.GPU()` 已验证 decode +45–65%，但 load 从 0.77 s 增至 2.9–4.35 s，且 SDK 日志有 KV cache buffer edge case 警告，GPU 加载失败会自动释放并以 CPU 重试并在 `actualBackend` 标注。其生成的统计为近似值：首字延迟记为「预填充」，生成 token 数取流式增量文本块数，输入 token 数 = 会话 `tokenCount` 增量 − 生成块数。多轮历史由 SDK 内部保存，取消/清空重建会话时只回填最近 ≤12 条已完成消息。0.6B 动态 int4 模型质量有限（如会原样复述用户句子），属模型本身能力。
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；对话页「GGUF 后端」可选 自动 / CPU / OpenCL GPU / Hexagon NPU（持久化到 `fern_chat_prefs/gguf_backend`）：自动依次尝试 Snapdragon HTP0（ubatch 1024）→ OpenCL GPU → CPU 静态库，手动选择的后端失败也会回退 CPU；OpenCL 首次加载约 29.6 s（kernel 编译），HTP 加载约 0.6 s，CPU 静态库加载约 0.2 s；`libfern_llama_sd.so` 仅支持 Snapdragon 工具链对应的 arm64 设备，非 Snapdragon 设备自动回退 CPU 静态库。LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 对话模型加载前会经 `ModelMemoryGuard` 使用 `ActivityManager.MemoryInfo.availMem` 做门槛检查：GGUF / LiteRT-LM / MNN 要求可用内存 ≥ 模型大小 + max(512 MiB, 模型大小/3)，非对话模型预留 256 MiB；不足时直接以中文错误提示关闭后台应用或换小模型，不触发原生 OOM（纯函数规则，JVM 单测覆盖）。
-- GGUF 的 MoE 架构（`granitemoe` / `olmoe`）可以导入和探测，但当前 llama.cpp 运行时在这两个模型上不稳定：CPU 连续第二轮生成、OLMoE HTP0 较长生成长度会随机卡死，OpenCL 在加载阶段挂起；因此内置目录未收录 MoE 模型（实测数据见「MoE 架构 GGUF 实测」）。
+- GGUF 的 MoE 架构（`granitemoe` / `olmoe`）可以导入和探测，但当前 llama.cpp 运行时在这两个模型上不稳定：CPU 连续第二轮生成、OLMoE HTP0 较长生成长度会随机卡死，OpenCL 在加载阶段挂起；因此内置目录未收录 MoE 模型（实测数据见「MoE 架构 GGUF 实测」）。`minicpm5_moe`（MiniCPM5-15B-A2.5B）在 IQ2_S 上三后端可稳定运行，但官方 Q4_K_M 在 16GB 机被内存门槛拦截，也暂未加入目录（见「MiniCPM5-15B-A2.5B 实测」）。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）；下载/登记完整性：每个目录文件校验大小与 SHA-256，206 续传校验 `Content-Range`，已有文件必须大小和哈希都匹配才跳过；`ModelStore` 登记目录模型时严格校验全部文件，`refresh()` 对缺失配套（目录文件、ncnn .bin、ONNX .data）自动隐藏；索引原子替换，损坏索引备份为 `installed.json.corrupt`，删除操作只作用于本仓库目录/imports 内的文件。
 - 内置目录中对话模型有 GGUF（5 档：Qwen3-0.6B / Qwen3-1.7B / Qwen2.5-1.5B / Qwen3-4B-Instruct-2507 / Qwen3-8B）、LiteRT-LM（Qwen3-0.6B）与 MNN（Qwen3-0.6B），语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite、ExecuTorch 与 ONNX，目标检测为 TFLite（EfficientDet-Lite0），图像分割为 TFLite（MediaPipe Selfie Multiclass）；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单、字节数与 SHA-256）。
 
