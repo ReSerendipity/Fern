@@ -39,6 +39,11 @@ enum class LoadStatus { IDLE, LOADING, READY, FAILED }
 internal fun splitThink(raw: String): Pair<String, String> {
     val open = raw.indexOf("<think>")
     if (open < 0) {
+        // MiniCPM5 等模板会把开启的 <think> 放在 prompt 末尾，模型输出里只有结束标签
+        val closeOnly = raw.indexOf("</think>")
+        if (closeOnly >= 0) {
+            return raw.substring(0, closeOnly) to raw.substring(closeOnly + 8)
+        }
         val tailStart = raw.lastIndexOf('<')
         if (tailStart >= 0 && tailStart >= raw.length - 8 && "<think>".startsWith(raw.substring(tailStart))) {
             return "" to raw.substring(0, tailStart)
@@ -73,6 +78,10 @@ data class ChatUiState(
     val nThreads: Int = 4,
     val ggufBackend: GgufBackend = GgufBackend.AUTO,
     val litertLmGpu: Boolean = false,
+    /** GGUF 是否关闭思考过程（Qwen3 用 /no_think，MiniCPM5 用模板 enable_thinking=false） */
+    val ggufDisableThinking: Boolean = true,
+    /** 当前已加载的 GGUF 模型是否支持“关闭思考”开关 */
+    val thinkingToggleAvailable: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val isGenerating: Boolean = false,
 )
@@ -98,6 +107,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 ggufBackend = GgufBackend.fromKey(prefs.getString(KEY_GGUF_BACKEND, null)),
                 litertLmGpu = prefs.getBoolean(KEY_LITERTLM_GPU, false),
+                ggufDisableThinking = prefs.getBoolean(KEY_GGUF_DISABLE_THINKING, true),
             )
         }
     }
@@ -129,6 +139,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             ensureModel(id)
         }
     }
+
+    /** 切换 GGUF 非思考模式；持久化并在下一次发送时生效（无需重新加载模型）。 */
+    fun setGgufDisableThinking(enabled: Boolean) {
+        val s = _state.value
+        if (s.isGenerating || s.ggufDisableThinking == enabled) return
+        prefs.edit().putBoolean(KEY_GGUF_DISABLE_THINKING, enabled).apply()
+        _state.update { it.copy(ggufDisableThinking = enabled) }
+    }
     /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
     fun openModel(modelId: String) = ensureModel(modelId)
 
@@ -143,6 +161,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = ChatUiState(
                 modelId = modelId, modelName = modelId, loadStatus = LoadStatus.FAILED,
                 loadError = "模型未安装或已被删除，请返回模型库重新下载或导入",
+                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+                ggufDisableThinking = cur.ggufDisableThinking,
             )
             return
         }
@@ -153,6 +173,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 modelId = modelId, modelName = inst.name, loadStatus = LoadStatus.FAILED,
                 formatId = inst.formatId,
                 loadError = "「${inst.name}」不是可对话模型（当前支持 GGUF、LiteRT-LM 与 MNN；${ModelTask.entries.firstOrNull { it.name == inst.task.name }?.label ?: inst.task.label}），无法在对话页加载",
+                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+                ggufDisableThinking = cur.ggufDisableThinking,
             )
             return
         }
@@ -177,7 +199,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = ChatUiState(
                 modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
                 formatId = inst.formatId, loadStatus = LoadStatus.FAILED, nThreads = threads,
-                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu, loadError = memoryError,
+                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+                ggufDisableThinking = cur.ggufDisableThinking, loadError = memoryError,
             )
             return
         }
@@ -185,6 +208,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
             formatId = inst.formatId, loadStatus = LoadStatus.LOADING, nThreads = threads,
             ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+            ggufDisableThinking = cur.ggufDisableThinking,
         )
         loadJob = viewModelScope.launch {
             stopGenerationAndWait()
@@ -239,6 +263,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         loadStatus = LoadStatus.READY,
                         modelInfo = info,
                         loadError = null,
+                        thinkingToggleAvailable = fmt == ModelFormat.GGUF && container.llamaEngine.supportsThinkingToggle(),
                         messages = listOf(ChatMessage(0, "assistant", welcomeText(inst.name, info))),
                     )
                 }
@@ -318,11 +343,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         }
                         else -> {
                             val turns = buildList {
-                                val sys = if (container.llamaEngine.isQwen3()) LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK else LlamaEngine.SYSTEM_PROMPT_ZH
+                                val sys = if (container.llamaEngine.isQwen3() && s.ggufDisableThinking) {
+                                    LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK
+                                } else {
+                                    LlamaEngine.SYSTEM_PROMPT_ZH
+                                }
                                 add(ChatTurn("system", sys))
                                 addAll(history)
                             }
-                            val prompt = container.llamaEngine.buildPrompt(turns)
+                            val prompt = container.llamaEngine.buildPrompt(turns, disableThinking = s.ggufDisableThinking)
                             container.llamaEngine.generate(prompt, GenParams(maxTokens = LlamaEngine.DEFAULT_MAX_TOKENS), onPiece)
                         }
                     }
@@ -474,5 +503,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         private const val PREFS_NAME = "fern_chat_prefs"
         private const val KEY_GGUF_BACKEND = "gguf_backend"
         private const val KEY_LITERTLM_GPU = "litertlm_gpu"
+        private const val KEY_GGUF_DISABLE_THINKING = "gguf_disable_thinking"
     }
 }

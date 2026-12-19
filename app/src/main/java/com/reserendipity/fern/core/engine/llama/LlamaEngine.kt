@@ -225,10 +225,15 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         }
     }
 
-    /** 用模型自带 chat template 拼 prompt；无模板时原生侧用 ChatML 兜底。 */
-    fun buildPrompt(messages: List<ChatTurn>): String {
+    /**
+     * 用模型自带 chat template 拼 prompt；无模板时原生侧用 ChatML 兜底。
+     * MiniCPM5 系列改由 [buildMiniCpm5Prompt] 按官方模板拼装并支持 [disableThinking]；
+     * 其余模型忽略该参数（Qwen3 的 `/no_think` 由调用方写入系统提示词）。
+     */
+    fun buildPrompt(messages: List<ChatTurn>, disableThinking: Boolean = false): String {
         val h = handle
         check(h != 0L) { "模型未加载" }
+        if (isMiniCpm5()) return buildMiniCpm5Prompt(messages, disableThinking)
         val roles = Array(messages.size) { messages[it].role }
         val contents = Array(messages.size) { messages[it].content }
         return when (nativeKind) {
@@ -282,6 +287,15 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         val path = loadedPath.orEmpty()
         return desc.contains("Qwen3", ignoreCase = true) || path.contains("qwen3", ignoreCase = true)
     }
+
+    /** MiniCPM5 系列（minicpm5_moe）支持 enable_thinking 模板参数。 */
+    fun isMiniCpm5(): Boolean {
+        val info = modelInfo
+        return isMiniCpm5Model(info?.desc.orEmpty(), loadedPath.orEmpty())
+    }
+
+    /** 当前 GGUF 模型是否支持“关闭思考”开关（Qwen3 / MiniCPM5 系列）。 */
+    fun supportsThinkingToggle(): Boolean = isQwen3() || isMiniCpm5()
 
     private fun parseInfo(json: String): LlamaModelInfo {
         val o = JSONObject(json)

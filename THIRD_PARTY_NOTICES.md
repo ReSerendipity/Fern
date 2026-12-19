@@ -60,7 +60,10 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | 模型 | 许可证 | 说明 |
 | --- | --- | --- |
 | Qwen3-0.6B Q4_K_M、Qwen3-1.7B Q4_K_M（`unsloth/Qwen3-*-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
+| Qwen3-4B-Instruct-2507 Q4_K_M（`unsloth/Qwen3-4B-Instruct-2507-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
+| Qwen3-8B Q4_K_M（`Qwen/Qwen3-8B-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
 | Qwen2.5-1.5B-Instruct Q4_K_M（`Qwen/Qwen2.5-1.5B-Instruct-GGUF`） | Apache-2.0 | 可商用 |
+| MiniCPM5-15B-A2.5B IQ2_S（`bartowski/MiniCPM5-15B-A2.5B-GGUF`） | Apache-2.0 | 量化衍生品沿用 OpenBMB/MiniCPM5-15B-A2.5B 许可 |
 | Qwen3-0.6B · LiteRT-LM 动态 int4（`litert-community/Qwen3-0.6B`，`Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`） | Apache-2.0 | Google LiteRT 社区转换的官方容器版本，沿用 Qwen3 许可 |
 | Qwen3-0.6B · MNN HQQ 4-bit（ModelScope `MNN/Qwen3-0.6B-MNN`：`config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight`、`tokenizer.mtok`） | Apache-2.0 | 阿里 MNN 官方导出的量化版本，仓库 LICENSE 为 Apache License 2.0，沿用 Qwen3 许可 |
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |

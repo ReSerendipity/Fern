@@ -178,50 +178,80 @@ fun ChatScreen(
         if (state.formatId == ModelFormat.GGUF.id || state.formatId == ModelFormat.LITERT_LM.id) {
             Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
                 if (state.formatId == ModelFormat.GGUF.id) {
-                    var backendMenu by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (vm.supportsSnapdragonRuntime) "GGUF 后端" else "GGUF 后端（非 Qualcomm：仅 CPU）",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box {
-                            TextButton(
-                                onClick = { backendMenu = true },
-                                enabled = !state.isGenerating,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                val suffix = if (state.loadStatus == LoadStatus.READY) {
-                                    state.modelInfo?.backendDisplay?.let { "（当前 $it）" }.orEmpty()
-                                } else ""
-                                Text("${state.ggufBackend.label}$suffix", style = MaterialTheme.typography.labelMedium)
-                                FernIcon(
-                                    R.drawable.ic_arrow_drop_down,
-                                    size = 18.dp,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            DropdownMenu(expanded = backendMenu, onDismissRequest = { backendMenu = false }) {
-                                GgufBackend.entries.forEach { b ->
-                                    val unavailable = !vm.supportsSnapdragonRuntime && b != GgufBackend.AUTO && b != GgufBackend.CPU
-                                    val suffix = when {
-                                        b == state.ggufBackend && unavailable -> "（已选，当前设备不可用）"
-                                        b == state.ggufBackend -> "（已选）"
-                                        unavailable -> "（当前设备不可用，将回退 CPU）"
-                                        else -> ""
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("${b.label}$suffix") },
-                                        onClick = {
-                                            backendMenu = false
-                                            vm.setGgufBackend(b)
-                                        },
+                    Column {
+                        var backendMenu by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (vm.supportsSnapdragonRuntime) "GGUF 后端" else "GGUF 后端（非 Qualcomm：仅 CPU）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box {
+                                TextButton(
+                                    onClick = { backendMenu = true },
+                                    enabled = !state.isGenerating,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    val suffix = if (state.loadStatus == LoadStatus.READY) {
+                                        state.modelInfo?.backendDisplay?.let { "（当前 $it）" }.orEmpty()
+                                    } else ""
+                                    Text("${state.ggufBackend.label}$suffix", style = MaterialTheme.typography.labelMedium)
+                                    FernIcon(
+                                        R.drawable.ic_arrow_drop_down,
+                                        size = 18.dp,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                DropdownMenu(expanded = backendMenu, onDismissRequest = { backendMenu = false }) {
+                                    GgufBackend.entries.forEach { b ->
+                                        val unavailable = !vm.supportsSnapdragonRuntime && b != GgufBackend.AUTO && b != GgufBackend.CPU
+                                        val suffix = when {
+                                            b == state.ggufBackend && unavailable -> "（已选，当前设备不可用）"
+                                            b == state.ggufBackend -> "（已选）"
+                                            unavailable -> "（当前设备不可用，将回退 CPU）"
+                                            else -> ""
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("${b.label}$suffix") },
+                                            onClick = {
+                                                backendMenu = false
+                                                vm.setGgufBackend(b)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (state.thinkingToggleAvailable) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 0.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "关闭思考（更快）",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (state.ggufDisableThinking) {
+                                            "当前直接输出答案；关闭后模型会先输出思考过程"
+                                        } else {
+                                            "当前开启深度思考；开启后直接输出答案"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = state.ggufDisableThinking,
+                                    onCheckedChange = { vm.setGgufDisableThinking(it) },
+                                    enabled = !state.isGenerating,
+                                )
                             }
                         }
                     }

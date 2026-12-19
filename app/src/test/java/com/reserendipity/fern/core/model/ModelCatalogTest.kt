@@ -10,9 +10,9 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(15, ModelCatalog.models.size)
-        assertEquals(15, ModelCatalog.models.map { it.id }.toSet().size)
-        assertEquals(5, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
+        assertEquals(16, ModelCatalog.models.size)
+        assertEquals(16, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(6, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
@@ -149,6 +149,14 @@ class ModelCatalogTest {
         val senseVoice = ModelCatalog.models.firstOrNull { it.id == "sensevoice-small-int8" }
         assertNotNull(senseVoice)
         assertTrue(senseVoice!!.license.contains("Apache-2.0"))
+        val minicpm5 = ModelCatalog.byId("minicpm5-15b-a2.5b-iq2s")
+        assertNotNull(minicpm5)
+        assertEquals("bartowski/MiniCPM5-15B-A2.5B-GGUF", minicpm5!!.sources[DownloadSource.HF_MIRROR])
+        assertEquals("bartowski/MiniCPM5-15B-A2.5B-GGUF", minicpm5.sources[DownloadSource.MODELSCOPE])
+        assertEquals(5_289_284_896L, minicpm5.totalBytes)
+        assertEquals("MiniCPM5-15B-A2.5B-IQ2_S.gguf", minicpm5.entryFile)
+        assertEquals("Apache-2.0", minicpm5.license)
+        assertTrue(minicpm5.recommendedRam.contains("16"))
     }
 
     @Test
