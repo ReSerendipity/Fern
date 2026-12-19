@@ -357,6 +357,23 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
 - 结论：**MiniCPM5-15B-A2.5B（IQ2_S 量化）是首个在 RMX5010 上 CPU / OpenCL / HTP0 三后端都能稳定跑通、且 P2/P3 质量明显优于 Granite/OLMoE 的 MoE GGUF**；但速度约 8–10 tok/s（不如 Qwen3-4B-Instruct-2507 HTP0 的约 20.7 tok/s，与 Qwen3-8B HTP0 约 11.4 tok/s 接近），加载后内存占用约 4.3–5.4 GB，且官方 Q4_K_M 在 16GB 机上会被内存门槛拦截。本轮**暂未加入内置模型目录**，可作为需要更强推理的 16GB 机型实验性候选；如要加入，需决定是收录社区 IQ2_S（5.29 GB）还是放宽/调整大模型门槛并明确 16GB 限制。
 
 
+### T2I（稳定扩散）可行性验证（2026-12-19 · RMX5010）
+
+此前 Fern 的图像生成路径只有 ncnn Real-ESRGAN 超分（图生图），没有任何文生图/扩散模型。本轮先用独立 CLI 验证 Android 端侧扩散模型能否在 RMX5010 上跑通，**不修改 Fern 运行时代码、不加入内置模型目录**：
+
+- 候选方案：`leejet/stable-diffusion.cpp`（MIT，提交 `83a4084`，2026-12-19 拉取）+ `gpustack/stable-diffusion-v1-5-GGUF` 的 `stable-diffusion-v1-5-Q4_0.gguf`（1,747,190,784 B / 1.63 GiB，SHA-256 `c2f6e92f9d08d69cc673a1003528ac8199274b3c0eaec88d5fbefe5af67bd42b`，已校验；来源 ModelScope）。使用 NDK r27 交叉编译 arm64-v8a 静态 CLI（42.4 MB，`armv8.2-a+dotprod+i8mm+fp16`，关闭 WebP/WebM/OpenSSL/OpenMP/预编译头）。MNN 自带 `libMNN.so` 无 Diffusion 导出符号，无法直接复用；stable-diffusion.cpp 官方 release 无 Android 预编译包。
+- 固定参数：提示词 `a photo of a red apple on a wooden table`、无 negative prompt、`euler_a`、CFG 7、seed 42。
+
+| 测试 | 模型加载 | 文本编码（CFG 两路） | 采样 | VAE 解码 | 端到端 | 峰值内存 (VmHWM) | 结果 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 256×256 / 6 步 / 4 线程（冒烟） | 0.20 s | 0.42 + 0.16 s | 31.69 s（4.49→6.83 s/it） | 15.54 s | 48.08 s | — | 画面糊成抽象色块，低分辨率 + 低步数不可用 |
+| **512×512 / 8 步 / 6 线程** | 0.20 s | 0.51 + 0.16 s | 134.95 s（14.4→18.3 s/it） | 35.87 s | **171.77 s（墙钟 173 s）** | **1,936,728 kB ≈ 1.85 GiB** | 生成 512×512 红苹果木桌图（392,419 B PNG），主体/构图/光影完整，Q4_0 + 8 步下风格偏平涂 |
+
+- 设备状态：加载前系统可用内存 9.28 GB，结束后 8.26 GB；电池温度 21.8 → 23.8 ℃，热区从约 27–29 ℃ 升到约 40–42 ℃；512×512 第 3 步起单步耗时由 14.4 s 升至 17.6–18.3 s（疑似温控/频率回落）。8 步采样 134.95 s，按线性折算 20 步仅采样约 337 s、加 VAE 解码约 6 分钟量级（未跑 20 步），适合离线/演示而不是交互式生成。
+- Adreno GPU（OpenCL）尝试：同一源码加 `SD_OPENCL=ON`（Adreno 优化内核开启/关闭均试过）编译，通过应用内打包 `libOpenCL.so` + `libOpenCL_adreno.so`、`$ORIGIN` RUNPATH 与 `OCL_ICD_FILENAMES` 可在应用进程内枚举到 `GPUOpenCL QUALCOMM Adreno(TM) 830`（OpenCL 3.0，全局内存 7.55 GB，单次最大分配 1 GB）；但 `sd-cli` 在 `loading OpenCL kernels` 阶段挂起（默认 Adreno 内核约 4 分钟、关闭 Adreno 内核 2 分钟均无进展，进程 CPU tick 停在 5 s，未进入模型加载），**未完成 GPU T2I 推理**；adb shell 直接运行还受 Android 命名空间限制无法加载 `/vendor/lib64/libOpenCL.so`，上述枚举结果仅在应用进程内有效。后续若接入需先解决 sd.cpp OpenCL 内核在 Adreno 830 上编译/加载卡死问题，或评估 MNN/Qualcomm AI Hub 预编译扩散模型路线。
+- 结论：**SD1.5 Q4_0 可以在 RMX5010 上纯 CPU 端侧完成 512×512 文生图**，1.85 GiB 峰值内存在 16GB 机型可控；但 8 步约 2 分 53 秒、20 步约 6 分钟，速度与画质都不适合直接替代云端 T2I。本轮仅做可行性验证，未接入 Fern UI/引擎（Fern 仍无 T2I 能力），也未内置或分发模型。
+
+
 ### APK 体积优化（2026-12-19 · 保留全部适配性）
 
 在优先保证多设备适配性的前提下，对 Debug APK 做了安全裁剪和重新打包；没有按单一机型删除任何 QNN HTP Skel 或 GGUF HTP 运行时：
@@ -388,6 +405,7 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；对话页「GGUF 后端」可选 自动 / CPU / OpenCL GPU / Hexagon NPU（持久化到 `fern_chat_prefs/gguf_backend`）：自动依次尝试 Snapdragon HTP0（ubatch 1024）→ OpenCL GPU → CPU 静态库，手动选择的后端失败也会回退 CPU；OpenCL 首次加载约 29.6 s（kernel 编译），HTP 加载约 0.6 s，CPU 静态库加载约 0.2 s；`libfern_llama_sd.so` 仅支持 Snapdragon 工具链对应的 arm64 设备，非 Snapdragon 设备自动回退 CPU 静态库。LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 对话模型加载前会经 `ModelMemoryGuard` 使用 `ActivityManager.MemoryInfo.availMem` 做门槛检查：GGUF / LiteRT-LM / MNN 要求可用内存 ≥ 模型大小 + max(512 MiB, 模型大小/3)，非对话模型预留 256 MiB；不足时直接以中文错误提示关闭后台应用或换小模型，不触发原生 OOM（纯函数规则，JVM 单测覆盖）。
 - GGUF 的 MoE 架构（`granitemoe` / `olmoe`）可以导入和探测，但当前 llama.cpp 运行时在这两个模型上不稳定：CPU 连续第二轮生成、OLMoE HTP0 较长生成长度会随机卡死，OpenCL 在加载阶段挂起；因此内置目录未收录 MoE 模型（实测数据见「MoE 架构 GGUF 实测」）。`minicpm5_moe`（MiniCPM5-15B-A2.5B）在 IQ2_S 上三后端可稳定运行，但官方 Q4_K_M 在 16GB 机被内存门槛拦截，也暂未加入目录（见「MiniCPM5-15B-A2.5B 实测」）。
+- Fern 目前不包含 T2I/扩散模型路径（图像生成仅有 ncnn 超分）；stable-diffusion.cpp + SD1.5 Q4_0 的独立 CPU 可行性验证见「T2I（稳定扩散）可行性验证」，未集成也未收录内置目录。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）；下载/登记完整性：每个目录文件校验大小与 SHA-256，206 续传校验 `Content-Range`，已有文件必须大小和哈希都匹配才跳过；`ModelStore` 登记目录模型时严格校验全部文件，`refresh()` 对缺失配套（目录文件、ncnn .bin、ONNX .data）自动隐藏；索引原子替换，损坏索引备份为 `installed.json.corrupt`，删除操作只作用于本仓库目录/imports 内的文件。
 - 内置目录中对话模型有 GGUF（5 档：Qwen3-0.6B / Qwen3-1.7B / Qwen2.5-1.5B / Qwen3-4B-Instruct-2507 / Qwen3-8B）、LiteRT-LM（Qwen3-0.6B）与 MNN（Qwen3-0.6B），语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite、ExecuTorch 与 ONNX，目标检测为 TFLite（EfficientDet-Lite0），图像分割为 TFLite（MediaPipe Selfie Multiclass）；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单、字节数与 SHA-256）。
 
