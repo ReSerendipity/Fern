@@ -277,30 +277,55 @@ private fun ImportResultCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            val ncnnSingle = probe.format == ModelFormat.NCNN && outcome.installed?.task == ModelTask.GENERIC
-            if (probe.format.runnableInApp && !ncnnSingle) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FernIcon(R.drawable.ic_check_circle, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(5.dp))
+            val installed = outcome.installed
+            val ncnnSingle = probe.format == ModelFormat.NCNN && installed?.task == ModelTask.GENERIC
+            val mnnSingle = probe.format == ModelFormat.MNN && installed?.task == ModelTask.GENERIC
+            val statusText: String? = when {
+                probe.format == ModelFormat.UNKNOWN ->
+                    "未匹配到 ${ModelFormat.all.size} 种端侧格式，未导入该文件。"
+                installed == null -> null
+                ncnnSingle ->
+                    "ncnn 模型需要 .param 与同名 .bin 两个文件；已保存当前文件，但还缺配对文件，暂不能运行（建议直接用内置下载）。"
+                mnnSingle ->
+                    "MNN 单文件已保存，但不能直接运行：MNN 对话模型是目录形式（config.json + llm.mnn + 权重 + tokenizer），建议直接用内置下载。"
+                installed.task == ModelTask.CHAT ->
+                    "已导入并登记为对话模型，可在「对话」页尝试用「${probe.format.engineName}」加载（模型契约不符时页面会报错）。"
+                installed.task == ModelTask.CLASSIFY && probe.format == ModelFormat.TFLITE ->
+                    "已导入并登记为图像分类模型（按张量契约识别），可在「图像分类」页使用 LiteRT 加载。"
+                installed.task == ModelTask.CLASSIFY && probe.format == ModelFormat.EXECUTORCH ->
+                    "已导入并登记；可在「图像分类」页尝试用 ExecuTorch 加载（仅支持 EfficientNetV2-S 1×3×384×384 图像分类契约，结构不符时页面会报错）。"
+                installed.task == ModelTask.CLASSIFY && probe.format == ModelFormat.ONNX ->
+                    "已导入并登记；可在「图像分类」页尝试用 ONNX Runtime 加载（仅单输入单输出 4 维图像分类模型可运行；语音模型 SenseVoice / VITS 请用内置下载；结构不符时页面会报错）。"
+                installed.task == ModelTask.DETECT ->
+                    "已导入并登记为目标检测模型（按张量契约识别），可在「目标检测」页使用 LiteRT 加载。"
+                installed.task == ModelTask.SEGMENT ->
+                    "已导入并登记为图像分割模型（按张量契约识别），可在「图像分割」页使用 LiteRT 加载。"
+                installed.task == ModelTask.UPSCALE ->
+                    "已导入并登记为图像超分模型（.param + .bin 配对），可在「图像超分」页使用 ncnn 加载。"
+                else ->
+                    "已导入并保存为通用模型，当前没有可直接运行的页面（仅保留文件与记录）。"
+            }
+            if (statusText != null) {
+                val positive = installed != null && probe.format.runnableInApp && !ncnnSingle && !mnnSingle &&
+                    installed.task != ModelTask.GENERIC
+                if (positive) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FernIcon(R.drawable.ic_check_circle, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else {
                     Text(
-                        text = "已导入并登记，可用「${probe.format.engineName}」直接加载运行",
+                        text = statusText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (probe.format == ModelFormat.UNKNOWN) MaterialTheme.colorScheme.error else Color(0xFF2B3F63),
                     )
                 }
-            } else if (ncnnSingle) {
-                Text(
-                    text = "ncnn 模型需要 .param 与同名 .bin 两个文件；已保存当前文件，但还缺配对文件，暂不能运行（建议直接用内置下载）。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF2B3F63),
-                )
-            } else if (probe.format == ModelFormat.UNKNOWN) {
-                Text(
-                    text = "未匹配到 ${ModelFormat.all.size} 种端侧格式，未导入该文件。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -436,19 +461,7 @@ private fun InstalledCard(
                         Text("分割")
                     }
                 }
-                // .tflite 既可分类 / 检测也可分割：分类模型额外给「检测」「分割」入口（结构不符时页面会明确报错）
-                if (model.formatId == ModelFormat.TFLITE.id && model.task == ModelTask.CLASSIFY) {
-                    OutlinedButton(onClick = { onOpenDetect(model.id) }) {
-                        FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("检测")
-                    }
-                    OutlinedButton(onClick = { onOpenSegment(model.id) }) {
-                        FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("分割")
-                    }
-                }
+                // 入口按已登记任务收敛：导入的 .tflite 已按真实张量契约识别为分类 / 检测 / 分割，不再提供跨任务入口
                 TextButton(onClick = { confirm = true }) {
                     Text("删除", color = MaterialTheme.colorScheme.error)
                 }
@@ -552,6 +565,12 @@ private fun CatalogCard(
                 Pill(model.sizeLabel, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                 Pill("内存 ${model.recommendedRam}", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "许可证：${model.license}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(10.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

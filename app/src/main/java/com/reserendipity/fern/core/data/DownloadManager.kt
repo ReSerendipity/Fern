@@ -1,26 +1,58 @@
 package com.reserendipity.fern.core.data
 
-import android.os.SystemClock
 import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
+import com.reserendipity.fern.core.model.RemoteFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** 文件内容 SHA-256（小写十六进制），供下载与模型登记校验使用。 */
+internal fun sha256Hex(file: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md.update(buf, 0, n)
+        }
+    }
+    return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}
+
+/** 文件存在、大小与 SHA-256 都与目录条目一致。 */
+internal fun remoteFileMatches(file: File, rf: RemoteFile): Boolean =
+    file.exists() && file.length() == rf.sizeBytes && sha256Hex(file).equals(rf.sha256, ignoreCase = true)
 
 /**
  * 内置模型下载器：OkHttp + .part 临时文件 + HTTP Range 断点续传。
  * 取消（协程被 cancel）或网络中断时保留 .part，下次调用 download() 会从已下载字节处继续。
  */
-class DownloadManager(private val rootDir: File) {
+class DownloadManager(
+    private val rootDir: File,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val retryBaseDelayMs: Long = 1000L,
+    private val urlFor: (CatalogModel, DownloadSource, RemoteFile) -> String? = { model, source, rf ->
+        model.buildUrl(source, rf)
+    },
+) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -64,8 +96,8 @@ class DownloadManager(private val rootDir: File) {
             val dest = File(dir, rf.path)
             dest.parentFile?.mkdirs()
 
-            // 已完整下载过（大小一致）→ 直接跳过，支持增量补全
-            if (dest.exists() && (rf.sizeBytes <= 0 || dest.length() == rf.sizeBytes)) {
+            // 已完整且内容校验通过 → 直接跳过，支持增量补全；大小相同但内容不符会删除重下
+            if (remoteFileMatches(dest, rf)) {
                 overallDone += dest.length()
                 onProgress(Progress(index, fileCount, rf.path, dest.length(), rf.sizeBytes, overallDone, overallTotal, 0))
                 continue
@@ -73,21 +105,20 @@ class DownloadManager(private val rootDir: File) {
             if (dest.exists()) dest.delete()
 
             val part = File(dest.path + ".part")
-            if (rf.sizeBytes > 0 && part.exists() && part.length() > rf.sizeBytes) part.delete()
+            if (part.exists() && part.length() > rf.sizeBytes) part.delete()
 
             var attempt = 0
             while (true) {
                 attempt++
                 try {
-                    val url = model.buildUrl(source, rf) ?: throw IOException("源 ${source.label} 没有该模型的仓库")
+                    val url = urlFor(model, source, rf) ?: throw IOException("源 ${source.label} 没有该模型的仓库")
                     var lastReport = 0L
                     downloadSingle(
                         url = url,
                         part = part,
                         expectedSize = rf.sizeBytes,
-                        job = job,
                     ) { fileDone, fileTotal, bps ->
-                        val now = SystemClock.elapsedRealtime()
+                        val now = nowMs()
                         if (now - lastReport >= 200 || fileDone >= fileTotal) {
                             lastReport = now
                             onProgress(
@@ -100,6 +131,16 @@ class DownloadManager(private val rootDir: File) {
                             )
                         }
                     }
+                    // 大小与 SHA-256 都在重试循环内校验：不一致时删掉坏文件并整文件重下
+                    if (part.length() != rf.sizeBytes) {
+                        val actual = part.length()
+                        part.delete()
+                        throw IOException("文件大小不符：${rf.path} 期望 ${rf.sizeBytes} 字节，实际 $actual 字节")
+                    }
+                    if (!sha256Hex(part).equals(rf.sha256, ignoreCase = true)) {
+                        part.delete()
+                        throw IOException("SHA-256 校验失败：${rf.path}")
+                    }
                     break
                 } catch (e: CancellationException) {
                     throw e
@@ -108,16 +149,10 @@ class DownloadManager(private val rootDir: File) {
                     if (attempt >= 3) {
                         throw IOException("${rf.path}（${e.message ?: "网络错误"}）", e)
                     }
-                    delay(1000L * attempt)
+                    delay(retryBaseDelayMs * attempt)
                 }
             }
 
-            val finalSize = if (rf.sizeBytes > 0) rf.sizeBytes else part.length()
-            if (rf.sizeBytes > 0 && part.length() != finalSize) {
-                val actual = part.length()
-                part.delete()
-                throw IOException("文件大小不符：${rf.path} 期望 $finalSize 字节，实际 $actual 字节")
-            }
             if (dest.exists()) dest.delete()
             if (!part.renameTo(dest)) {
                 part.copyTo(dest, overwrite = true)
@@ -129,11 +164,10 @@ class DownloadManager(private val rootDir: File) {
         onProgress(Progress(fileCount, fileCount, "全部完成", overallTotal, overallTotal, overallTotal, overallTotal, 0))
     }
 
-    private fun downloadSingle(
+    private suspend fun downloadSingle(
         url: String,
         part: File,
         expectedSize: Long,
-        job: Job?,
         onChunk: (fileDone: Long, fileTotal: Long, bytesPerSec: Long) -> Unit,
     ) {
         var start = if (part.exists()) part.length() else 0L
@@ -150,52 +184,86 @@ class DownloadManager(private val rootDir: File) {
             .apply { if (start > 0) header("Range", "bytes=$start-") }
             .build()
 
-        client.newCall(request).execute().use { resp ->
-            if (resp.code == 416) {
-                // Range 不被接受：如果本地已经完整则直接成功，否则从头再来
-                if (expectedSize > 0 && part.exists() && part.length() == expectedSize) return
-                part.delete()
-                throw IOException("HTTP 416（续传范围无效）")
-            }
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException("空响应体")
-
-            val append = resp.code == 206 && start > 0
-            val total = when {
-                expectedSize > 0 -> expectedSize
-                resp.code == 206 -> start + (body.contentLength().takeIf { it > 0 } ?: 0L)
-                else -> body.contentLength().takeIf { it > 0 } ?: 0L
-            }
-            val baseDone = if (append) start else 0L
-
-            FileOutputStream(part, append).use { out ->
-                body.byteStream().use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = baseDone
-                    var windowStart = SystemClock.elapsedRealtime()
-                    var windowBytes = 0L
-                    var speed = 0L
-                    onChunk(done, total, 0)
-                    while (true) {
-                        if (job?.isActive == false) throw CancellationException("已取消")
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        windowBytes += n
-                        val now = SystemClock.elapsedRealtime()
-                        val dt = now - windowStart
-                        if (dt >= 500) {
-                            speed = windowBytes * 1000L / dt
-                            windowBytes = 0
-                            windowStart = now
-                        }
-                        onChunk(done, total, speed)
-                    }
-                    out.flush()
-                    out.fd.sync()
+        val call = client.newCall(request)
+        // 用 OkHttp 异步回调执行阻塞流读取：取消协程时 invokeOnCancellation 会立刻 call.cancel()，
+        // 直接打断阻塞中的 socket read（不再最长等 60s readTimeout），同时把流式进度回调留在 OkHttp 线程。
+        suspendCancellableCoroutine<Unit> { cont ->
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
                 }
-            }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        if (!cont.isActive) {
+                            response.close()
+                            return
+                        }
+                        response.use { resp ->
+                            if (resp.code == 416) {
+                                // Range 不被接受：如果本地已经完整则直接成功，否则从头再来
+                                if (expectedSize > 0 && part.exists() && part.length() == expectedSize) {
+                                    return@use
+                                }
+                                part.delete()
+                                throw IOException("HTTP 416（续传范围无效）")
+                            }
+                            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                            val body = resp.body ?: throw IOException("空响应体")
+
+                            val append = resp.code == 206 && start > 0
+                            if (append) {
+                                val contentRange = resp.header("Content-Range").orEmpty()
+                                val responseStart = Regex("""bytes\s+(\d+)-""", RegexOption.IGNORE_CASE)
+                                    .find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                                if (responseStart != start) {
+                                    part.delete()
+                                    throw IOException("续传响应范围不匹配：期望从 $start 开始，收到 ${contentRange.ifBlank { "无 Content-Range" }}")
+                                }
+                            }
+                            val total = when {
+                                expectedSize > 0 -> expectedSize
+                                resp.code == 206 -> start + (body.contentLength().takeIf { it > 0 } ?: 0L)
+                                else -> body.contentLength().takeIf { it > 0 } ?: 0L
+                            }
+                            val baseDone = if (append) start else 0L
+
+                            FileOutputStream(part, append).use { out ->
+                                body.byteStream().use { input ->
+                                    val buf = ByteArray(64 * 1024)
+                                    var done = baseDone
+                                    var windowStart = nowMs()
+                                    var windowBytes = 0L
+                                    var speed = 0L
+                                    onChunk(done, total, 0)
+                                    while (true) {
+                                        if (cont.isCancelled) throw CancellationException("已取消")
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        out.write(buf, 0, n)
+                                        done += n
+                                        windowBytes += n
+                                        val now = nowMs()
+                                        val dt = now - windowStart
+                                        if (dt >= 500) {
+                                            speed = windowBytes * 1000L / dt
+                                            windowBytes = 0
+                                            windowStart = now
+                                        }
+                                        onChunk(done, total, speed)
+                                    }
+                                    out.flush()
+                                    out.fd.sync()
+                                }
+                            }
+                        }
+                        if (cont.isActive) cont.resume(Unit)
+                    } catch (t: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(t)
+                    }
+                }
+            })
         }
     }
 }

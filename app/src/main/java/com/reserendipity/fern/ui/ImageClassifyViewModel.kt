@@ -68,7 +68,16 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
 
     init {
-        _state.update { it.copy(liteRtGpu = prefs.getBoolean(KEY_LITERT_GPU, false)) }
+        val savedBackend = OnnxExecutionBackend.entries.firstOrNull {
+            it.name == prefs.getString(KEY_ONNX_BACKEND, null)
+        } ?: OnnxExecutionBackend.AUTO
+        container.onnxClassifyEngine.backend = savedBackend
+        _state.update {
+            it.copy(
+                liteRtGpu = prefs.getBoolean(KEY_LITERT_GPU, false),
+                onnxBackend = savedBackend,
+            )
+        }
     }
 
     fun selectLiteRtGpu(enabled: Boolean) {
@@ -144,6 +153,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     fun selectOnnxBackend(backend: OnnxExecutionBackend) {
         if (_state.value.running) return
         if (backend == _state.value.onnxBackend) return
+        prefs.edit().putString(KEY_ONNX_BACKEND, backend.name).apply()
         _state.update { it.copy(onnxBackend = backend, engineError = null, engineInfo = null, result = null) }
         val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
         container.onnxClassifyEngine.backend = backend
@@ -393,5 +403,6 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         private const val MAX_DECODE_SIDE = 1024
         private const val PREFS_NAME = "fern_litert_prefs"
         private const val KEY_LITERT_GPU = "gpu_enabled"
+        private const val KEY_ONNX_BACKEND = "onnx_backend"
     }
 }

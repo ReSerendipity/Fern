@@ -57,9 +57,9 @@ data class ImportOutcome(
             (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH ||
                 probe?.format == ModelFormat.ONNX)
     val canOpenDetect: Boolean
-        get() = installed != null && probe?.format == ModelFormat.TFLITE
+        get() = installed?.task == ModelTask.DETECT && probe?.format == ModelFormat.TFLITE
     val canOpenSegment: Boolean
-        get() = installed != null && probe?.format == ModelFormat.TFLITE
+        get() = installed?.task == ModelTask.SEGMENT && probe?.format == ModelFormat.TFLITE
 }
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {
@@ -100,7 +100,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 val rec = container.modelStore.registerCatalog(model, source)
-                if (rec == null) throw IllegalStateException("下载完成但未找到入口文件，可能文件不完整")
+                if (rec == null) throw IllegalStateException("下载完成但文件校验失败（缺失、大小或 SHA-256 不符），请重新下载")
                 _downloads.update {
                     it + (model.id to DownloadState(model.id, source, DownloadStatus.SUCCEEDED, prev?.progress, null))
                 }
@@ -160,7 +160,17 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
         val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_").trim().ifBlank { "model_${System.currentTimeMillis()}.bin" }
-        val tmpFile = File(tmpDir, safeName)
+        val first = File(tmpDir, safeName)
+        // 同批次重名文件放到独立的临时子目录，避免拷贝阶段互相覆盖（落盘后仍按原名导入）
+        val tmpFile = if (first.exists()) {
+            val dupDir = File.createTempFile("import_", "", tmpDir).apply {
+                delete()
+                mkdirs()
+            }
+            File(dupDir, safeName)
+        } else {
+            first
+        }
         if (tmpFile.exists()) tmpFile.delete()
         val input = resolver.openInputStream(uri) ?: error("无法读取所选文件：$displayName")
         input.use { ins -> tmpFile.outputStream().use { out -> ins.copyTo(out, 64 * 1024) } }
@@ -248,8 +258,16 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         _events.tryEmit("已删除「${model.name}」")
     }
 
+    private var migrationRequested = false
+
     fun refresh() {
         container.modelStore.refresh()
+        if (migrationRequested) return
+        migrationRequested = true
+        viewModelScope.launch(Dispatchers.IO) {
+            // 旧版本导入的 .tflite 一律登记为 CLASSIFY，按真实张量契约迁移一次
+            container.modelStore.reclassifyImportedTflite()
+        }
     }
 
     fun notifyMessage(msg: String) {

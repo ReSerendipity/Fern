@@ -131,10 +131,24 @@ class ModelCatalogTest {
         ModelCatalog.models.forEach { m ->
             assertTrue("${m.id} entryFile missing", m.files.any { it.path == m.entryFile })
             assertTrue("${m.id} has no files", m.files.isNotEmpty())
-            m.files.forEach { assertTrue("${m.id}/${it.path} size", it.sizeBytes > 0) }
+            m.files.forEach {
+                assertTrue("${m.id}/${it.path} size", it.sizeBytes > 0)
+                assertTrue("${m.id}/${it.path} sha256 必须是 64 位小写十六进制", it.sha256.matches(Regex("[0-9a-f]{64}")))
+            }
             assertEquals(m.files.sumOf { it.sizeBytes }, m.totalBytes)
             assertTrue(m.recommendedRam.isNotBlank())
         }
+    }
+
+    @Test
+    fun license_metadata_matches_upstream_reality() {
+        val vits = ModelCatalog.byId("vits-zh-ll")
+        assertNotNull(vits)
+        assertTrue(vits!!.license.contains("未声明"))
+        assertTrue(vits.license.contains("个人学习"))
+        val senseVoice = ModelCatalog.models.firstOrNull { it.id == "sensevoice-small-int8" }
+        assertNotNull(senseVoice)
+        assertTrue(senseVoice!!.license.contains("Apache-2.0"))
     }
 
     @Test

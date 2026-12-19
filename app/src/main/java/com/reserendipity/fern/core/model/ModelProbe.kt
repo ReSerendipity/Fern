@@ -14,7 +14,10 @@ data class ProbeResult(
     val summary: String,
     val warnings: List<String> = emptyList(),
 ) {
-    val canRunNow: Boolean get() = format.runnableInApp
+    val canRunNow: Boolean
+        get() = format.runnableInApp &&
+            format != ModelFormat.MNN &&
+            !summary.contains("外置权重文件")
 }
 
 /**
@@ -89,8 +92,18 @@ object ModelProbe {
             return ProbeResult(
                 ModelFormat.TFLITE, "B · 文件头特征", "FlatBuffer 标识 TFL3 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (TFL3)"),
-                "TFLite / LiteRT 模型（.tflite/.task）",
+                "TFLite / LiteRT 模型（.tflite）",
                 listOf("LiteRT 运行时已接入（litert 2.5.0 + litert-gpu，三页默认 CPU/XNNPACK，可在页面切 GPU/OpenCL，失败回退 CPU）：float32 NHWC 输入的 .tflite 图像分类模型可在「图像分类」页加载，带 Detection_PostProcess 的 4 输出检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，单输出 [1,H,W,C] float32 多类掩码模型（如 MediaPipe Selfie Multiclass 256×256 → 6 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
+            )
+        }
+
+        // 4a) LiteRT Task 包（.task）：带元数据的 ZIP 容器，LiteRT 解释器不能直接加载
+        if (ext == "task") {
+            return ProbeResult(
+                ModelFormat.UNKNOWN, "—", ".task 扩展名（不支持的 LiteRT Task 包）", size,
+                listOf("容器" to "LiteRT Task 元数据包（ZIP）"),
+                "LiteRT Task 模型包（.task）暂不支持",
+                listOf("Fern 仅支持 .tflite FlatBuffer 模型；.task 是带任务元数据的 ZIP 包，无法由 LiteRT 解释器直接加载，请改用 .tflite 文件"),
             )
         }
 
@@ -198,7 +211,7 @@ object ModelProbe {
                 "MNN 模型（.mnn）",
                 listOf(
                     "MNN 无公开 4 字节 magic，此结果按扩展名给出",
-                    "运行时已接入 MNN 3.6.2 libllm；对话模型为目录形式（config.json + llm.mnn + 权重 + tokenizer），单文件 .mnn 仅识别保存",
+                    "运行时已接入 MNN 3.6.2 libllm，但仅支持目录形式（config.json + llm.mnn + 权重 + tokenizer）；单文件 .mnn 仅识别保存，不能直接加载运行，对话模型请使用内置下载",
                 ),
             )
         }

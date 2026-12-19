@@ -64,8 +64,7 @@ data class DetectionUiState(
 
 /**
  * 目标检测页 ViewModel：只用 LiteRT（TFLite）检测引擎，
- * 列出已安装的 .tflite 模型（内置的 EfficientDet-Lite0 任务为「目标检测」，
- * 本地导入的 .tflite 登记为「图像分类」，同样允许在此尝试，结构不符时给出明确报错）。
+ * 只列出任务为「目标检测」的已安装 .tflite 模型（导入时会按张量契约自动识别，不再混入分类模型）。
  */
 class DetectionViewModel(private val container: AppContainer) : ViewModel() {
     private val app = container.appContext
@@ -111,11 +110,8 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
             store.installed.collect { list ->
                 if (!visible) return@collect
                 val detectionModels = list
-                    .filter {
-                        it.formatId == ModelFormat.TFLITE.id &&
-                            (it.task == ModelTask.DETECT || it.task == ModelTask.CLASSIFY)
-                    }
-                    .sortedWith(compareByDescending<InstalledModel> { if (it.task == ModelTask.DETECT) 1 else 0 })
+                    .filter { it.formatId == ModelFormat.TFLITE.id && it.task == ModelTask.DETECT }
+                    .sortedByDescending { it.addedAt }
                 _state.update { it.copy(models = detectionModels) }
                 val preferred = pendingPreferredId?.takeIf { id -> detectionModels.any { it.id == id } }
                 if (preferred != null) {
