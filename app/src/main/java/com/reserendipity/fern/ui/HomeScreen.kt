@@ -44,6 +44,7 @@ fun HomeScreen(
     onGoClassify: (String?) -> Unit,
     onGoDetect: (String?) -> Unit,
     onGoSegment: (String?) -> Unit,
+    onGoT2i: () -> Unit,
 ) {
     val installed by libraryVm.installed.collectAsState()
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
@@ -79,7 +80,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · ${ModelFormat.all.size} 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 外接 Local Dream NPU 文生图 · ${ModelFormat.all.size} 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -99,6 +100,7 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("分割 ${segmentModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("格式识别 ${ModelFormat.all.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("文生图 外接", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
@@ -157,6 +159,13 @@ fun HomeScreen(
             subtitle = if (segmentModels.isEmpty()) "下载 MediaPipe Selfie（约 15.6 MB），6 类人像区域着色" else "${segmentModels.first().name} 已就绪",
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoSegment(null) }
+        Spacer(Modifier.height(12.dp))
+        QuickActionRow(
+            icon = R.drawable.ic_tab_t2i,
+            title = "AI 绘画（外接 Local Dream）",
+            subtitle = "调用本机 NPU 服务 127.0.0.1:8081 · 512×512 实测约 2–4 秒，不打包第三方代码与模型",
+            modifier = Modifier.padding(horizontal = 20.dp),
+        ) { onGoT2i() }
 
         Spacer(Modifier.height(8.dp))
         SectionTitle("已安装模型")
