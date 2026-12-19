@@ -4,9 +4,9 @@ package com.reserendipity.fern.core.model
  * 安卓可用的 7 种端侧模型容器格式（对应调研报告 v4.1 第 15 节）。
  *
  * runnableInApp：本版 Fern 是否已接入真正能加载推理的引擎。
- *  - GGUF → llama.cpp（自编译 JNI）
+ *  - GGUF → llama.cpp（自编译 JNI；CPU 静态库 + Snapdragon 运行时 OpenCL GPU / Hexagon NPU）
  *  - ONNX → ONNX Runtime 1.29.0（图像分类，官方 Java API，支持 QNN HTP NPU）+ sherpa-onnx（ASR / TTS，自编译 JNI）
- *  - LiteRT-LM → litertlm-android（Google 官方 SDK）
+ *  - LiteRT-LM → litertlm-android（Google 官方 SDK，CPU / OpenCL GPU）
  *  - MNN → MNN 3.6.2 libllm（官方 Android prebuilt + 自写 JNI）
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
  *  - TFLite / LiteRT → LiteRT 2.5.0 解释器（Google Maven 官方 AAR，图像分类 / 目标检测 / 图像分割；litert-gpu 加速器已随包）
@@ -24,9 +24,9 @@ enum class ModelFormat(
         id = "gguf",
         displayName = "GGUF",
         extensions = listOf("gguf"),
-        engineName = "llama.cpp（JNI）",
+        engineName = "llama.cpp（Snapdragon JNI）",
         runnableInApp = true,
-        note = "端侧 LLM / VLM 通用自包含格式",
+        note = "端侧 LLM / VLM 通用自包含格式；对话页可按模型选择 CPU / OpenCL GPU / Hexagon NPU（失败自动回退 CPU）",
     ),
     ONNX(
         id = "onnx",
@@ -42,7 +42,7 @@ enum class ModelFormat(
         extensions = listOf("litertlm"),
         engineName = "LiteRT-LM（Google SDK）",
         runnableInApp = true,
-        note = "Google 端侧 LLM 容器（.litertlm），已接入 litertlm-android 0.19.1，支持 CPU 对话推理",
+        note = "Google 端侧 LLM 容器（.litertlm），已接入 litertlm-android 0.19.1，支持 CPU / GPU（OpenCL）对话推理（对话页可选 GPU 加速，失败自动回退 CPU）",
     ),
     TFLITE(
         id = "tflite",
@@ -50,7 +50,7 @@ enum class ModelFormat(
         extensions = listOf("tflite", "task"),
         engineName = "LiteRT 2.5.0（TFLite 解释器）",
         runnableInApp = true,
-        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 2.5.0 解释器（litert-gpu 加速器已随包），支持图像分类（float32 NHWC）、目标检测（EfficientDet 量化输入）与图像分割（MediaPipe Selfie Multiclass 256×256 → 6 类掩码，当前页面走 CPU/XNNPACK）",
+        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 2.5.0 解释器（litert-gpu 加速器已随包），支持图像分类（float32 NHWC）、目标检测（EfficientDet 量化输入）与图像分割（MediaPipe Selfie Multiclass 256×256 → 6 类掩码），三页默认 CPU/XNNPACK，均可在页面切 GPU（OpenCL），失败自动回退 CPU",
     ),
     MNN(
         id = "mnn",
