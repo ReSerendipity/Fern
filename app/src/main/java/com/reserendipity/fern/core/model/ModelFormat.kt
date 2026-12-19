@@ -1,7 +1,7 @@
 package com.reserendipity.fern.core.model
 
 /**
- * 安卓可用的 8 种端侧模型容器格式（对应调研报告 v4.1 第 15 节）。
+ * 安卓可用的 7 种端侧模型容器格式（对应调研报告 v4.1 第 15 节）。
  *
  * runnableInApp：本版 Fern 是否已接入真正能加载推理的引擎。
  *  - GGUF → llama.cpp（自编译 JNI）
@@ -11,7 +11,6 @@ package com.reserendipity.fern.core.model
  *  - ncnn → ncnn 20261020 Vulkan/CPU（官方 Android prebuilt 静态库 + 自写 JNI，图像超分）
  *  - TFLite / LiteRT → LiteRT 1.4.2 解释器（Google Maven 官方 AAR，图像分类 / 目标检测 / 图像分割）
  *  - ExecuTorch → executorch-android 1.5.1（PyTorch 官方 AAR，XNNPACK，图像分类）
- *  - 其余 1 种：safetensors 本版只做文件识别并提示转换，UI 会明确提示"需转换"
  */
 enum class ModelFormat(
     val id: String,
@@ -77,26 +76,18 @@ enum class ModelFormat(
         runnableInApp = true,
         note = "PyTorch 端侧格式；已接入 executorch-android 1.5.1（XNNPACK CPU），支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类",
     ),
-    SAFETENSORS(
-        id = "safetensors",
-        displayName = "safetensors",
-        extensions = listOf("safetensors"),
-        engineName = "需转换",
-        runnableInApp = false,
-        note = "训练/分发的原始权重，不是端侧运行时格式；需转换为 GGUF / ONNX 等",
-    ),
     UNKNOWN(
         id = "unknown",
         displayName = "未知格式",
         extensions = emptyList(),
         engineName = "-",
         runnableInApp = false,
-        note = "未识别为 8 种端侧格式之一",
+        note = "未识别为支持的端侧模型格式之一",
     );
 
     companion object {
-        val allEight: List<ModelFormat> = listOf(
-            GGUF, LITERT_LM, TFLITE, ONNX, MNN, NCNN, EXECUTORCH, SAFETENSORS,
+        val all: List<ModelFormat> = listOf(
+            GGUF, LITERT_LM, TFLITE, ONNX, MNN, NCNN, EXECUTORCH,
         )
     }
 }

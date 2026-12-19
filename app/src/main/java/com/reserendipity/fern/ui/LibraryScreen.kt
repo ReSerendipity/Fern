@@ -91,7 +91,7 @@ fun LibraryScreen(
             item {
                 ScreenHeader(
                     title = "模型库",
-                    subtitle = "内置下载源：ModelScope / HF 镜像 · 也支持导入本地 8 种端侧格式并自动识别",
+                    subtitle = "内置下载源：ModelScope / HF 镜像 · 也支持导入本地 ${ModelFormat.all.size} 种端侧格式并自动识别",
                 )
             }
             item {
@@ -165,7 +165,7 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
             Text("导入本地模型", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte / .safetensors 等），自动识别容器格式；支持多选，ONNX 外置权重可同时选择 .onnx 与同名 .onnx.data。",
+                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte 等），自动识别容器格式；支持多选，ONNX 外置权重可同时选择 .onnx 与同名 .onnx.data。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -204,7 +204,7 @@ private fun ImportResultCard(
         outcome.error != null -> MaterialTheme.colorScheme.error
         probe == null -> MaterialTheme.colorScheme.outline
         probe.format.runnableInApp -> MaterialTheme.colorScheme.primary
-        probe.format == ModelFormat.SAFETENSORS || probe.format == ModelFormat.UNKNOWN -> MaterialTheme.colorScheme.error
+        probe.format == ModelFormat.UNKNOWN -> MaterialTheme.colorScheme.error
         else -> Color(0xFF3F5F8A)
     }
     Card(
@@ -295,23 +295,11 @@ private fun ImportResultCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF2B3F63),
                 )
-            } else if (probe.format == ModelFormat.SAFETENSORS) {
-                Text(
-                    text = "已保存到本机，但 safetensors 是原始权重，需要先转换为 GGUF 或 ONNX 才能在端侧推理。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
             } else if (probe.format == ModelFormat.UNKNOWN) {
                 Text(
-                    text = "未匹配到 8 种端侧格式，文件已拷贝但不会登记为可用模型。",
+                    text = "未匹配到 ${ModelFormat.all.size} 种端侧格式，未导入该文件。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                )
-            } else {
-                Text(
-                    text = "已登记为 ${probe.format.displayName} 模型（适配器已预留），本版暂不执行推理。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF2B3F63),
                 )
             }
 
