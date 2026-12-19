@@ -73,6 +73,8 @@ object ModelCatalog {
     private const val REPO_QWEN3_06 = "unsloth/Qwen3-0.6B-GGUF"
     private const val REPO_QWEN3_17 = "unsloth/Qwen3-1.7B-GGUF"
     private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
+    private const val REPO_QWEN3_4B_2507 = "unsloth/Qwen3-4B-Instruct-2507-GGUF"
+    private const val REPO_QWEN3_8B = "Qwen/Qwen3-8B-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
@@ -134,6 +136,40 @@ object ModelCatalog {
             entryFile = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             recommendedRam = "≥ 8 GB",
             tags = listOf("Qwen2.5", "非思考"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen3-4b-instruct-2507-q4km",
+            name = "Qwen3-4B-Instruct-2507",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "4B · Q4_K_M · 非思考",
+            description = "非思考模式的 4B 中文对话模型，约 2.33 GB；真机实测 Hexagon HTP 约 20.7 tok/s、OpenCL 约 17.9 tok/s、CPU 约 6.9–10.9 tok/s，回答直接、无思考段，适合 8GB 及以上内存手机。",
+            files = listOf(RemoteFile("Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2_497_281_120L, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_QWEN3_4B_2507,
+                DownloadSource.HF_MIRROR to REPO_QWEN3_4B_2507,
+            ),
+            entryFile = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Qwen3", "4B", "非思考", "推荐大模型"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "qwen3-8b-q4km",
+            name = "Qwen3-8B",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "8B · Q4_K_M",
+            description = "更大一档的 Qwen3 对话模型，约 4.68 GB；真机实测 Hexagon HTP 约 11.4 tok/s、OpenCL 约 10.6 tok/s、CPU 约 3.8 tok/s，建议 16GB 内存手机（加载门槛约需 6.7GB 可用内存，低内存设备会提前拦截提示）。",
+            files = listOf(RemoteFile("Qwen3-8B-Q4_K_M.gguf", 5_027_783_488L, "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_QWEN3_8B,
+                DownloadSource.HF_MIRROR to REPO_QWEN3_8B,
+            ),
+            entryFile = "Qwen3-8B-Q4_K_M.gguf",
+            recommendedRam = "≥ 12 GB",
+            tags = listOf("Qwen3", "8B", "需 16GB 内存"),
             license = "Apache-2.0",
         ),
         CatalogModel(

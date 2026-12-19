@@ -10,9 +10,9 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(13, ModelCatalog.models.size)
-        assertEquals(13, ModelCatalog.models.map { it.id }.toSet().size)
-        assertEquals(3, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
+        assertEquals(15, ModelCatalog.models.size)
+        assertEquals(15, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(5, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })

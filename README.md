@@ -22,7 +22,7 @@ Fern 是一个把端侧模型「下载 / 导入 → 识别 → 加载 → 运行
 | 模块 | 说明 |
 | --- | --- |
 | 7 种格式识别 | `ModelProbe` 对任意文件判定 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch，并给出置信度、判定依据、元数据与处理建议 |
-| 内置模型下载 | 13 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp 异步回调 + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试（暂停会立即取消底层请求，不用等 60s 读超时），实时显示文件序号、字节数与速度；每个目录文件都带真实 **SHA-256**：已有文件大小与哈希都匹配才跳过，206 续传校验 `Content-Range` 起点，大小或 SHA-256 不符会删除残片并在重试循环内整文件重下（最多 3 次）；配套文件（如共享 ImageNet 标签）支持 `RemoteFile.overrideRepo` 从另一个 hf-mirror 仓库取，仍只走 hf-mirror / ModelScope |
+| 内置模型下载 | 15 个内置模型，地址来自 **ModelScope** 与 **hf-mirror**；OkHttp 异步回调 + `.part` 临时文件 + HTTP Range 断点续传，可暂停/继续/重试（暂停会立即取消底层请求，不用等 60s 读超时），实时显示文件序号、字节数与速度；每个目录文件都带真实 **SHA-256**：已有文件大小与哈希都匹配才跳过，206 续传校验 `Content-Range` 起点，大小或 SHA-256 不符会删除残片并在重试循环内整文件重下（最多 3 次）；配套文件（如共享 ImageNet 标签）支持 `RemoteFile.overrideRepo` 从另一个 hf-mirror 仓库取，仍只走 hf-mirror / ModelScope |
 | 本地导入 | 系统文件选择器（SAF）任意文件 → 拷贝到 `models/imports/` → 探测格式 → 登记到已安装索引；ncnn 导入同名 `.param` + `.bin` 会自动配对为一个图像超分模型（单个 ncnn 文件只保存并提示缺配对文件） |
 | 对话 | GGUF 模型加载进 llama.cpp（CPU 静态库或 Snapdragon 运行时，支持自动 / CPU / OpenCL GPU / Hexagon NPU 后端选择），LiteRT-LM 模型加载进 litertlm-android（可切 GPU OpenCL），MNN 目录模型加载进 MNN 3.6.2 libllm（三者都可在对话页标题处切换，同一模型不重复加载；LiteRT-LM 开关切换时自动重载并在加载失败时回退 CPU）；流式输出（UTF-8 安全切块）、停止生成、清空、卸载、统计 tok/s。GGUF 路径中 Qwen3 自动在系统提示词追加 `/no_think`，并把 `<think>…</think>` 思考段从正文剥离（思考中显示“思考中…”与尾部预览）；LiteRT-LM 路径关闭 thinking、系统提示词与多轮历史由 SDK 的 `Conversation` 维护；MNN 路径每轮把 system + 最近 ≤12 条历史交给模型自带 Jinja chat template 渲染（模板上下文 `enable_thinking=false` 关闭思考段），固定 `reuse_kv=false` 做无状态全量预填充。对话页标题副标题显示实际后端（`Hexagon NPU` / `OpenCL GPU` / `GPU` / `CPU` 等） |
 | 图像超分 | Real-ESRGAN x4plus anime 6B（ncnn，×4）：Photo Picker 选图（最长边 > 1024 px 自动等比缩小）→ ncnn JNI 分块推理（256 px tile + 16 px 重叠防接缝）→ 预览 ×4 结果、显示耗时/块数/后端 → 保存到相册 `Pictures/Fern/fern_upscale_<ts>.png`；支持 GPU（Vulkan）/ CPU 开关、处理中「停止」（当前块结束后中止）、进度显示；离开页面自动卸载模型 |
@@ -312,6 +312,22 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 测试结果：JVM 单测共 **89 项全部通过**（新增 8 项 DownloadManager、5 项 ModelStore、7 项 TfliteTaskProbe、5 项 ModelMemoryGuard；ModelProbeTest 新增 `.task` 拒绝用例并更新 MNN / 外置权重断言，ModelCatalogTest 新增 SHA-256 与许可证断言）；RMX5010 真机仪器化测试全部通过：`ModelStoreTfliteInstrumentedTest` 2 项（真实 MobileNetV4 / EfficientDet / Selfie 任务识别 + 历史 CLASSIFY 迁移）、`AdaptabilityFallbackInstrumentedTest` 5 项、`GpuPageVerificationInstrumentedTest` 3 项、`AccelBenchmarkInstrumentedTest` 18 项、`DetectionEngineInstrumentedTest` 1 项；升级安装后原有 6 个已安装模型在更严格过滤下仍全部可见，`mobilenetv4.tflite` 旧摘要已自动迁移为「TFLite / LiteRT 图像分类模型（float32 NHWC 输入、1~3 维 float32 输出）」，模型库卡片只保留单一「分类」入口并显示许可证行，启动无崩溃。Debug APK 163,597,976 B；本轮不创建 tag / Release。
 
 
+### 更大规模 GGUF 模型实测（2026-12-19 · RMX5010）
+
+在 14.75 GiB RAM 的 RMX5010 上，用与对话页一致的 Qwen3 `/no_think` 系统提示对 5 个 GGUF 模型做 CPU / OpenCL / Hexagon HTP0 三后端实测（固定 n_ctx=2048、maxTokens=128；`P1` 为「用一句话介绍你自己」，`P2` 为「9.11 和 9.9 哪个大？说明理由」；缺失模型会跳过）：
+
+| 模型（Q4_K_M） | 文件大小 | 加载 CPU / OpenCL / HTP0 | 生成 CPU / OpenCL / HTP0（tok/s） | 生成表现 |
+| --- | --- | --- | --- | --- |
+| Qwen3-0.6B | 378 MiB | 0.37 / 2.32 / 0.51 s | 48–52 / 68–71 / 105–107 | 小数比较答错（称 9.11 大于 9.9） |
+| Qwen3-1.7B | 1.03 GiB | 0.32 / 5.13 / 1.03 s | 20–22 / 32–33 / 44–45 | 把 9.11/9.9 误读成日期，未答对 |
+| Qwen3-4B（思考版） | 2.33 GiB | 0.28 / 9.08 / 3.18 s | 6.9–10.7 / 17.8 / 20.6 | `/no_think` 下仍答错，且输出空 `<think>` 标签 |
+| **Qwen3-4B-Instruct-2507** | 2.33 GiB | 0.50 / 9.22 / 2.36 s | 6.9–10.9 / 17.8–17.9 / 20.3–20.8 | 正确答出 9.9 > 9.11，回答直接、无思考段，综合最均衡 |
+| **Qwen3-8B** | 4.68 GiB | 1.80 / 16.73 / 6.04 s | 3.7–6.4（稳态 3.8） / 10.6 / 11.3–11.5 | 正确答出 9.9 > 9.11，质量最好但更吃内存 |
+
+- 内存：4B 加载后进程 PSS 约 2.8 GB（CPU），HTP0 加载后系统可用内存下降约 3 GB；8B 加载后 CPU PSS 约 4.86 GB，HTP0 加载后可用内存从约 8.3 GiB 降至约 2.6 GiB；卸载后 CPU 路径基本回落，HTP 路径有一部分内存不会立刻归还。8B 加载前门槛为 5.03 GiB + 1.68 GiB ≈ 6.7 GiB，16GB 内存手机可运行（余量约 1–2 GiB），低内存设备会被 `ModelMemoryGuard` 拦截。
+- 结论：**4B-Instruct-2507 是当前质量/速度/内存最均衡的选择**（HTP0 约 20.7 tok/s，约为 1.7B 的一半速度但正确性明显提升）；**8B 是 16GB 手机的可用上限档**（HTP0/OpenCL 约 11 tok/s，CPU 约 3.8 tok/s）。已将这两个模型加入内置模型目录（数量 13 → 15，均带真实 SHA-256、ModelScope + hf-mirror 双源，Apache-2.0），同时提供 4B-Instruct-2507 与 8B 的下载卡片；4B 思考版（Qwen3-4B）因 `/no_think` 效果差且无优势未加入目录。
+
+
 ### APK 体积优化（2026-12-19 · 保留全部适配性）
 
 在优先保证多设备适配性的前提下，对 Debug APK 做了安全裁剪和重新打包；没有按单一机型删除任何 QNN HTP Skel 或 GGUF HTP 运行时：
@@ -343,7 +359,7 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 - GGUF 对话每次生成都会清空 KV 缓存并重建完整 prompt（无 token 级增量复用），长对话靠截断头部保证不超 `n_ctx`（默认 4096，最大生成 1024 tokens）；对话页「GGUF 后端」可选 自动 / CPU / OpenCL GPU / Hexagon NPU（持久化到 `fern_chat_prefs/gguf_backend`）：自动依次尝试 Snapdragon HTP0（ubatch 1024）→ OpenCL GPU → CPU 静态库，手动选择的后端失败也会回退 CPU；OpenCL 首次加载约 29.6 s（kernel 编译），HTP 加载约 0.6 s，CPU 静态库加载约 0.2 s；`libfern_llama_sd.so` 仅支持 Snapdragon 工具链对应的 arm64 设备，非 Snapdragon 设备自动回退 CPU 静态库。LiteRT-LM 的上下文由 SDK `Conversation` 累加，`maxNumTokens` 默认 2048、单轮最大输出 1024 tokens。
 - 对话模型加载前会经 `ModelMemoryGuard` 使用 `ActivityManager.MemoryInfo.availMem` 做门槛检查：GGUF / LiteRT-LM / MNN 要求可用内存 ≥ 模型大小 + max(512 MiB, 模型大小/3)，非对话模型预留 256 MiB；不足时直接以中文错误提示关闭后台应用或换小模型，不触发原生 OOM（纯函数规则，JVM 单测覆盖）。
 - 下载仅在前台运行（离开应用后协程随进程结束；`.part` 保留，下次点击可续传）；下载/登记完整性：每个目录文件校验大小与 SHA-256，206 续传校验 `Content-Range`，已有文件必须大小和哈希都匹配才跳过；`ModelStore` 登记目录模型时严格校验全部文件，`refresh()` 对缺失配套（目录文件、ncnn .bin、ONNX .data）自动隐藏；索引原子替换，损坏索引备份为 `installed.json.corrupt`，删除操作只作用于本仓库目录/imports 内的文件。
-- 内置目录中对话模型有 GGUF / LiteRT-LM / MNN，语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite、ExecuTorch 与 ONNX，目标检测为 TFLite（EfficientDet-Lite0），图像分割为 TFLite（MediaPipe Selfie Multiclass）；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单、字节数与 SHA-256）。
+- 内置目录中对话模型有 GGUF（5 档：Qwen3-0.6B / Qwen3-1.7B / Qwen2.5-1.5B / Qwen3-4B-Instruct-2507 / Qwen3-8B）、LiteRT-LM（Qwen3-0.6B）与 MNN（Qwen3-0.6B），语音模型为 ONNX，图像超分为 ncnn，图像分类为 TFLite、ExecuTorch 与 ONNX，目标检测为 TFLite（EfficientDet-Lite0），图像分割为 TFLite（MediaPipe Selfie Multiclass）；若需更多模型，只需往 `ModelCatalog.models` 追加条目（仓库、文件清单、字节数与 SHA-256）。
 
 ## 许可证
 
