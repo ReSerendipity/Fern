@@ -189,6 +189,15 @@ build_executorch_binary(model, cfg, "efficientnet_v2_s_qnn_fp16", [(torch.randn(
 
 - 最后将 `.pte` 推送到真机应用私有目录 `files/bench/executorch/` 后运行 `benchmarkExecuTorchQnn`
 
+## 页面 UI 人工验收（2026-12-19，RMX5010 真机）
+
+- **目标检测**：导入 EfficientDet-Lite0 后页面默认显示「LiteRT 2.5.0 · CPU/XNNPACK」；打开「GPU 加速（OpenCL）」后变为「LiteRT 2.5.0 · GPU（OpenCL，部分节点回退 CPU）· 候选框 25 · 加载 867 ms」。
+- **图像分割**：打开 GPU 开关后显示「LiteRT 2.5.0 · GPU（OpenCL 全加速）· 加载 779 ms」。
+- **图像分类**：切换 mobilenetv4.tflite 时 GPU 开关生效显示「GPU（OpenCL 全加速）· 加载 344 ms」，关闭后回到「CPU/XNNPACK · 4 线程 · 加载 6 ms」；同一模型列表切到 QNN `.pte` 时显示「ExecuTorch 1.5.1 · QNN（Hexagon NPU）· 加载 13 ms」。
+- **GGUF 对话**：默认后端显示「自动（当前 Hexagon NPU）」，切到 CPU 后标题变「GGUF · CPU」，再切回自动恢复「Hexagon NPU」。
+- **LiteRT-LM 对话**：GPU 开关默认关（标题 CPU），打开后标题变「LiteRT-LM · GPU（OpenCL）· 4 线程 · max tokens 2048」；发送 `hi` 实际生成 13 tokens、92.2 tok/s（预填充 0.36 s）。
+- 同步修正首页格式说明与模型目录中仍写「CPU/XNNPACK / CPU 对话推理」的过时文案。
+
 ## 结论与建议
 
 1. **已把收益最大的加速接入 APK**：GGUF → Hexagon HTP0（应用内 decode 约 2.2×，`llama-bench` 2.8× / prefill 10.9×）；ExecuTorch QNN → Hexagon NPU（同模型 fp32 14.3×，且模型体积减半）；LiteRT 2.5 CompiledModel GPU（页面分类 9×、分割 26×、检测 1.7×）；ONNX QNN（静态 QDQ 图 1 ms，界面可手动选 NPU，默认 AUTO 仍保守走 CPU）；LiteRT-LM GPU（decode +45–65%，代价是加载 2.9–4.3 s，对话页开关默认关）。
