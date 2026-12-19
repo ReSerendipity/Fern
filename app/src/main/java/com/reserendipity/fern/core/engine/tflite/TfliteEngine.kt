@@ -37,7 +37,7 @@ class TfliteEngine : ImageClassifyEngine {
     override var loadedModelPath: String? = null
         private set
 
-    override val engineName: String = "LiteRT 1.4.2（TFLite 解释器）"
+    override val engineName: String = "LiteRT 2.5.0（TFLite 解释器）"
 
     private var interpreter: Interpreter? = null
     private var inputWidth = 0
@@ -113,7 +113,7 @@ class TfliteEngine : ImageClassifyEngine {
                     loadMs = elapsedMs,
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
-                    runtime = "LiteRT 1.4.2 · CPU/XNNPACK · $boundedThreads 线程",
+                    runtime = "LiteRT 2.5.0 · CPU/XNNPACK · $boundedThreads 线程",
                     inputLayout = "NHWC",
                 )
             } catch (t: Throwable) {
@@ -176,7 +176,7 @@ class TfliteEngine : ImageClassifyEngine {
             outputCount = outputCount,
             labelsSource = labelsFile,
             threads = threads,
-            runtime = "LiteRT 1.4.2 · CPU/XNNPACK · $threads 线程",
+            runtime = "LiteRT 2.5.0 · CPU/XNNPACK · $threads 线程",
             inputLayout = "NHWC",
         )
     }

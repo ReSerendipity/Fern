@@ -156,11 +156,11 @@ fun SettingsScreen() {
         DeviceCard(title = "推理引擎", icon = R.drawable.ic_build) {
             InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
-            InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · CPU 后端")
-            InfoRow("LiteRT（TFLite）", "litert 1.4.2 · libtensorflowlite_jni.so · 图像分类 + 目标检测 + 图像分割（CPU/XNNPACK）")
-            InfoRow("ExecuTorch", "executorch-android 1.5.1 · libexecutorch.so（含 XNNPACK）+ libfbjni.so · CPU 图像分类")
-            InfoRow("ONNX Runtime", "onnxruntime-android 1.20.0 · libonnxruntime.so + libonnxruntime4j_jni.so · 图像分类（CPU / XNNPACK / NNAPI，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
-            InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · CPU 后端")
+            InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · 默认 CPU 后端（基准可切 GPU）")
+            InfoRow("LiteRT（TFLite）", "litert 2.5.0 + litert-gpu 2.5.0 · libLiteRt.so + liblitert_jni.so + libLiteRtClGlAccelerator.so · 图像分类 + 目标检测 + 图像分割（CPU/XNNPACK）")
+            InfoRow("ExecuTorch", "executorch-android-vulkan 1.5.1 · libexecutorch.so（XNNPACK + Vulkan Delegate）+ libfbjni.so · 图像分类")
+            InfoRow("ONNX Runtime", "onnxruntime-android-qnn 1.29.0 · libonnxruntime.so + libonnxruntime4j_jni.so + QNN HTP 厂商库 · 图像分类（自动 / CPU / XNNPACK / NNAPI / QNN NPU，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
+            InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · 默认 CPU 后端（基准可切 OpenCL）")
             InfoRow("ncnn", "libfern_ncnn_jni.so · 静态链接 ${ncnnVersion ?: "检测中…"} + glslang · Vulkan/CPU 图像超分")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
         }

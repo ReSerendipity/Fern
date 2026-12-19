@@ -60,7 +60,9 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // QNN HTP 的 Skel/Stub 需要真实文件路径（FASTrpc 把 Skel 推到 DSP），
+            // 不能用 APK 内直读的 uncompressed 布局，因此提取 native 库到 lib 目录
+            useLegacyPackaging = true
         }
     }
 
@@ -90,17 +92,17 @@ dependencies {
     }
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.2.21")
 
-    // LiteRT（原 TFLite）：Google 官方 .tflite 解释器（libtensorflowlite_jni.so + litert-api）
-    // 选 1.4.2：无额外 Java/Kotlin 传递依赖（litert-api 1.4.2 POM 无 dependencies），class 为 Java 8
-    implementation("com.google.ai.edge.litert:litert:1.4.2")
+    // LiteRT（原 TFLite）：Google 官方 .tflite 解释器（2.5.0：libLiteRt.so + litert-api；legacy Interpreter 兼容保留）
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
+    // LiteRT GPU 加速器（OpenCL/OpenGL 原生库 libLiteRtClGlAccelerator.so）
+    implementation("com.google.ai.edge.litert:litert-gpu:2.5.0")
 
     // ExecuTorch：PyTorch 官方端侧运行时（libexecutorch.so 已内置 XNNPACK，libexecutorch 仅 arm64-v8a/x86_64）
     // 传递依赖 fbjni 0.7.0（libfbjni.so）、nativeloader 0.10.5（纯 jar）；1.5.1 的 class 为 Java 11
-    implementation("org.pytorch:executorch-android:1.5.1")
+    implementation("org.pytorch:executorch-android-vulkan:1.5.1")
 
-    // ONNX Runtime：微软官方 ONNX 推理运行时（Java API：org.onnxruntime + libonnxruntime.so / libonnxruntime4j_jni.so）
-    // 选 1.20.0：class 为 Java 8（major 52）、POM 无传递依赖、arm64-v8a 原生库 16 KB 页对齐（LOAD align 0x4000）
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // ONNX Runtime：微软官方 ONNX 推理运行时，QNN 版内置 QNN EP，并经 qnn-runtime 提供 HTP/GPU 厂商库
+    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

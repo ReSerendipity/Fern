@@ -34,7 +34,7 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     override var loadedModelPath: String? = null
         private set
 
-    override val engineName: String = "LiteRT 1.4.2（TFLite 分割）"
+    override val engineName: String = "LiteRT 2.5.0（TFLite 分割）"
 
     private var interpreter: Interpreter? = null
     private var inputWidth = 0
@@ -190,6 +190,6 @@ class TfliteSegmentationEngine : ImageSegmentationEngine {
     }
 
     companion object {
-        const val RUNTIME_LABEL = "LiteRT 1.4.2 · CPU/XNNPACK"
+        const val RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
     }
 }

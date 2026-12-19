@@ -19,7 +19,7 @@ data class ClassifyResult(
     val outputCount: Int,
     val labelsSource: String?,
     val threads: Int,
-    /** 例如「LiteRT 1.4.2 · CPU/XNNPACK · 4 线程」或「ExecuTorch 1.5.1 · XNNPACK（CPU）」 */
+    /** 例如「LiteRT 2.5.0 · CPU/XNNPACK · 4 线程」或「ExecuTorch 1.5.1 · XNNPACK（CPU）」 */
     val runtime: String,
     /** 模型输入张量布局：NHWC 或 NCHW */
     val inputLayout: String,

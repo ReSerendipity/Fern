@@ -13,6 +13,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Fern">
 
+        <!-- QNN HTP (Hexagon NPU) 需要 FastRPC 厂商库；LiteRT-LM GPU 需要 OpenCL / vndksupport -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libadsprpc.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

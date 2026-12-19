@@ -21,12 +21,13 @@ import java.nio.ShortBuffer
 import java.util.Collections
 import kotlin.math.max
 
-/** ONNX Runtime 会话使用的执行后端。AUTO 优先尝试 XNNPACK，失败回退 CPU；NNAPI 需手动选择。 */
+/** ONNX Runtime 会话使用的执行后端。AUTO 优先尝试 XNNPACK，失败回退 CPU；NNAPI / QNN 需手动选择。 */
 enum class OnnxExecutionBackend(val label: String) {
     AUTO("自动"),
     CPU("CPU"),
     XNNPACK("XNNPACK"),
     NNAPI("NNAPI"),
+    QNN("QNN NPU"),
 }
 
 /**
@@ -39,7 +40,7 @@ enum class OnnxExecutionBackend(val label: String) {
  *  - 量化 I/O（int8 / uint8）的 scale / zero_point 从模型 protobuf 的量化注解或首/末层量化算子解析；
  *  - 输出元素数即类别数（秩 1~4，动态 batch 按 1 归一化，如 `[-1,1000]` → 1000 类）；
  *  - 预处理：拉伸缩放到 H×W（Canvas 双线性）→ ImageNet mean/std 归一化 → 按输入类型量化 / 转 float16；
- *  - 执行后端：CPU / XNNPACK / NNAPI 可选（AUTO = XNNPACK → CPU 回退）；
+ *  - 执行后端：CPU / XNNPACK / NNAPI / QNN NPU 可选（AUTO = XNNPACK → CPU 回退；QNN 使用 HTP，失败回退 CPU）；
  *  - 外置权重：同目录 `<模型名>.onnx.data` 会被 ONNX Runtime 自动加载，缺失时给出中文提示；
  *  - 后处理：量化输出先反量化，再 softmax + Top-5；模型文件目录（及上一级目录）的
  *    imagenet_classes.txt / labels.txt / classes.txt 作为类别名。
@@ -353,6 +354,7 @@ class OnnxClassifyEngine : ImageClassifyEngine {
                 OnnxExecutionBackend.CPU, OnnxExecutionBackend.AUTO -> Unit
                 OnnxExecutionBackend.XNNPACK -> options.addXnnpack(emptyMap())
                 OnnxExecutionBackend.NNAPI -> options.addNnapi()
+                OnnxExecutionBackend.QNN -> options.addQnn(QNN_OPTIONS)
             }
         } catch (t: Throwable) {
             runCatching { options.close() }
@@ -364,7 +366,8 @@ class OnnxClassifyEngine : ImageClassifyEngine {
     /**
      * 按 [chosen] 创建会话并返回（会话, 实际后端标签）。
      *  - AUTO / XNNPACK：先加 XNNPACK EP，创建失败回退 CPU；
-     *  - NNAPI：先加 NNAPI EP，创建失败回退 CPU；
+     *  - NNAPI：加 NNAPI EP，失败回退 CPU；
+     *  - QNN：加 QNN EP（backend_type=htp），失败回退 CPU；
      *  - CPU：只用 CPU EP。
      */
     private fun openSession(
@@ -388,6 +391,10 @@ class OnnxClassifyEngine : ImageClassifyEngine {
             OnnxExecutionBackend.NNAPI -> listOf(
                 Attempt(OnnxExecutionBackend.NNAPI, "NNAPI+CPU"),
                 Attempt(OnnxExecutionBackend.CPU, "CPU（NNAPI 回退）"),
+            )
+            OnnxExecutionBackend.QNN -> listOf(
+                Attempt(OnnxExecutionBackend.QNN, "QNN HTP+CPU"),
+                Attempt(OnnxExecutionBackend.CPU, "CPU（QNN 回退）"),
             )
         }
         var lastError: Throwable? = null
@@ -460,7 +467,9 @@ class OnnxClassifyEngine : ImageClassifyEngine {
 
     companion object {
         const val TOP_K = 5
-        const val RUNTIME_VERSION = "1.20.0"
+        const val RUNTIME_VERSION = "1.29.0"
+        // QNN EP 默认走 HTP（Hexagon NPU）；未显式设置 backend_path 时由 qnn-runtime AAR 自带 libQnnHtp.so 搜索加载
+        private val QNN_OPTIONS = mapOf("backend_type" to "htp")
         private val LABEL_CANDIDATES = listOf("imagenet_classes.txt", "labels.txt", "classes.txt")
     }
 }

@@ -53,6 +53,7 @@ class LitertLmEngine(private val cacheDir: File) {
         nThreads: Int,
         systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
         maxNumTokens: Int = DEFAULT_MAX_NUM_TOKENS,
+        preferGpu: Boolean = false,
     ): Result<Unit> {
         return try {
             val f = File(path)
@@ -67,7 +68,7 @@ class LitertLmEngine(private val cacheDir: File) {
             cacheDir.mkdirs()
             val cfg = EngineConfig(
                 modelPath = path,
-                backend = Backend.CPU(nThreads.coerceIn(1, 8)),
+                backend = if (preferGpu) Backend.GPU() else Backend.CPU(nThreads.coerceIn(1, 8)),
                 maxNumTokens = maxNumTokens,
                 cacheDir = cacheDir.absolutePath,
             )
