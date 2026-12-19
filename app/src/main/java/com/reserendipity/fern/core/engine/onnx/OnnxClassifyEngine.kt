@@ -30,6 +30,33 @@ enum class OnnxExecutionBackend(val label: String) {
     QNN("QNN NPU"),
 }
 
+internal data class OnnxBackendAttempt(val mode: OnnxExecutionBackend, val label: String)
+
+/** ONNX 会话尝试顺序（纯策略函数）：非 Qualcomm 设备直接跳过 QNN EP，避免触发不支持的厂商 EP。 */
+internal fun planOnnxAttempts(chosen: OnnxExecutionBackend, qnnSupported: Boolean): List<OnnxBackendAttempt> = when (chosen) {
+    OnnxExecutionBackend.CPU -> listOf(OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU"))
+    OnnxExecutionBackend.AUTO -> listOf(
+        OnnxBackendAttempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
+        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
+    )
+    OnnxExecutionBackend.XNNPACK -> listOf(
+        OnnxBackendAttempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
+        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
+    )
+    OnnxExecutionBackend.NNAPI -> listOf(
+        OnnxBackendAttempt(OnnxExecutionBackend.NNAPI, "NNAPI+CPU"),
+        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（NNAPI 回退）"),
+    )
+    OnnxExecutionBackend.QNN -> if (!qnnSupported) {
+        listOf(OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（非 Qualcomm 设备，QNN 不可用回退）"))
+    } else {
+        listOf(
+            OnnxBackendAttempt(OnnxExecutionBackend.QNN, "QNN HTP+CPU"),
+            OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（QNN 回退）"),
+        )
+    }
+}
+
 /**
  * ONNX Runtime 图像分类引擎（com.microsoft.onnxruntime:onnxruntime-android）。
  *
@@ -45,7 +72,9 @@ enum class OnnxExecutionBackend(val label: String) {
  *  - 后处理：量化输出先反量化，再 softmax + Top-5；模型文件目录（及上一级目录）的
  *    imagenet_classes.txt / labels.txt / classes.txt 作为类别名。
  */
-class OnnxClassifyEngine : ImageClassifyEngine {
+class OnnxClassifyEngine(
+    private val supportsQnnNpu: Boolean = true,
+) : ImageClassifyEngine {
 
     /** 期望的执行后端；在 [load] 时读取，不直接改变已加载会话。 */
     @Volatile
@@ -376,27 +405,7 @@ class OnnxClassifyEngine : ImageClassifyEngine {
         threads: Int,
         chosen: OnnxExecutionBackend,
     ): Pair<OrtSession, String> {
-        data class Attempt(val mode: OnnxExecutionBackend, val label: String)
-
-        val attempts: List<Attempt> = when (chosen) {
-            OnnxExecutionBackend.CPU -> listOf(Attempt(OnnxExecutionBackend.CPU, "CPU"))
-            OnnxExecutionBackend.AUTO -> listOf(
-                Attempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
-                Attempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
-            )
-            OnnxExecutionBackend.XNNPACK -> listOf(
-                Attempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
-                Attempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
-            )
-            OnnxExecutionBackend.NNAPI -> listOf(
-                Attempt(OnnxExecutionBackend.NNAPI, "NNAPI+CPU"),
-                Attempt(OnnxExecutionBackend.CPU, "CPU（NNAPI 回退）"),
-            )
-            OnnxExecutionBackend.QNN -> listOf(
-                Attempt(OnnxExecutionBackend.QNN, "QNN HTP+CPU"),
-                Attempt(OnnxExecutionBackend.CPU, "CPU（QNN 回退）"),
-            )
-        }
+        val attempts = planOnnxAttempts(chosen, supportsQnnNpu)
         var lastError: Throwable? = null
         var externalDataError: Throwable? = null
         for (attempt in attempts) {

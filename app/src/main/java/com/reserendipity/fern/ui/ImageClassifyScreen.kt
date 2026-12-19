@@ -155,7 +155,8 @@ fun ImageClassifyScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.4~1 秒，失败自动回退 CPU",
+                                        "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.4~1 秒，失败自动回退 CPU" +
+                                            if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -183,7 +184,8 @@ fun ImageClassifyScreen(
                                     OnnxExecutionBackend.entries.forEach { b ->
                                         val isSel = b == state.onnxBackend
                                         Pill(
-                                            text = (if (isSel) "● " else "○ ") + b.label,
+                                            text = (if (isSel) "● " else "○ ") + b.label +
+                                                if (b == OnnxExecutionBackend.QNN && !vm.supportsQnnNpu) "（不可用）" else "",
                                             container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                             content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.clickable(enabled = !state.running) { vm.selectOnnxBackend(b) },
@@ -193,7 +195,8 @@ fun ImageClassifyScreen(
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                text = "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI / QNN NPU 可手动选择（失败同样回退 CPU；QNN AAR 未内置 XNNPACK / NNAPI EP，选它们会显示 CPU 回退；动态 batch 模型会被 QNN 静默回退 CPU）",
+                                text = (if (vm.supportsQnnNpu) "" else "当前设备非 Qualcomm 平台：QNN NPU 不可用，选择后会回退 CPU；") +
+                                    "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI / QNN NPU 可手动选择（失败同样回退 CPU；QNN AAR 未内置 XNNPACK / NNAPI EP，选它们会显示 CPU 回退；动态 batch 模型会被 QNN 静默回退 CPU）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

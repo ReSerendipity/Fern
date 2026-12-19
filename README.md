@@ -272,14 +272,33 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 | ncnn | 既有 Vulkan 后端（补充 512² 大图） | 256²：1624 → 1329 ms；512²：6432 → 4655 ms（约 +28%）；load +1.2 s | ✅ 原 UI 已默认 Vulkan 优先、失败回退 CPU |
 | ONNX | `onnxruntime-android-qnn:1.29.0` + `qnn-runtime:2.43.0` + QNN HTP | CPU load 17–18 ms / infer 1–2 ms / Top-1 0.805 → QNN HTP load 475 ms / infer 1 ms / Top-1 0.849（静态 QDQ 图） | ✅ 已接入手动可选「QNN NPU」；qnn-runtime 升级到 2.43.0 后回归通过；动态 batch 图静默回退 CPU，XNNPACK/NNAPI 显示 CPU 回退 |
 
-最终 Debug APK 为 173,145,378 B（165.1 MiB，54 个 arm64-v8a `.so`，解压后原生库合计 318.7 MiB / 压缩 124.7 MiB；QNN 19 个库解压后 181.2 MiB）。53 项 JVM 单测通过（0 失败）；最终 APK 在 RMX5010 上通过 `benchmarkImageModels`（ONNX 1.29.0 各后端、LiteRT 2.5.0 检测/分割/分类、ExecuTorch 1.5.1 XNNPACK int8）、`GpuPageVerificationInstrumentedTest`（TFLite 三页 CPU/GPU 对比）、`benchmarkExecuTorchQnn`（QNN NPU 7 ms）、`benchmarkGgufHtp`（HTP0 106 tok/s）与 `benchmarkLitertLmGpu`（GPU 84 tok/s）。本轮未创建 tag / Release。
+最终 Debug APK 为 171,935,999 B（约 164.0 MiB，arm64-v8a；QNN 19 个厂商库等原生库仍全部保留，未按单一机型裁剪）。62 项 JVM 单测通过（0 失败）；最终 APK 在 RMX5010 上通过 `benchmarkImageModels`、`GpuPageVerificationInstrumentedTest`、`benchmarkExecuTorchQnn`（QNN NPU 7 ms）、`benchmarkGgufHtp`（HTP0 103.5–106.2 tok/s）、`benchmarkLitertLmGpu`（GPU 84 tok/s）以及适配性降级回归 `AdaptabilityFallbackInstrumentedTest`（5 项全过）。本轮未创建 tag / Release。
+
+
+### 适配性矩阵与降级行为（2026-12-19）
+
+为保证不止在 RMX5010（Qualcomm SM8750）上可用，`DeviceCapability` 新增 `socVendor` / `isArm64` / `supportsOpenCl` / `supportsVulkan` 探测，并把「设备平台前提」下沉到各引擎；设置页新增「加速适配」卡片直接展示当前设备判定：
+
+| 后端 | Qualcomm arm64 | 其他 arm64（MediaTek / Exynos / Tensor 等） | 失败 / 缺库时 |
+| --- | --- | --- | --- |
+| GGUF Snapdragon 运行时 | AUTO：HTP0 → OpenCL → CPU；可手动选 CPU / OpenCL / HTP | 直接跳过 Snapdragon 运行时，仅 CPU 静态库；下拉项标「当前设备不可用，将回退 CPU」 | 任何加载失败继续回退 CPU 静态库 |
+| LiteRT 2.5 GPU（分类/检测/分割） | 可选 OpenCL GPU | 可选 OpenCL GPU（不依赖 SoC 厂商） | GPU 会话创建失败自动回退 CPU/XNNPACK 并标注「GPU 不可用回退」 |
+| LiteRT-LM GPU | 可选 OpenCL GPU | 可选 OpenCL GPU（不依赖 SoC 厂商） | GPU 初始化失败释放资源后重试 CPU，后端标「CPU（GPU 加载失败回退）」 |
+| ONNX QNN NPU | 可选 QNN NPU（失败回退 CPU） | 不进入 QNN EP，直接 CPU，标签「CPU（非 Qualcomm 设备，QNN 不可用回退）」 | 其他 EP 失败各自回退 CPU |
+| ExecuTorch QNN `.pte` | 需 Qualcomm arm64 且 HTP 匹配 | 在 `Module.load` 前拒绝并提示改用 XNNPACK 版 `.pte` | Qualcomm 上加载失败提示 context binary 与导出 SoC/HTP 绑定；XNNPACK `.pte` 始终可走 CPU |
+| ncnn Vulkan / CPU | 支持 | 支持（按设备 Vulkan 能力） | Vulkan 加载/推理失败回退 CPU |
+
+- 适配性真机模拟回归（`AdaptabilityFallbackInstrumentedTest`）：非 Qualcomm 策略下 GGUF 实际走 `CPU 静态`、ONNX 选择 QNN 实际回退 `CPU（非 Qualcomm 设备，QNN 不可用回退）`、ExecuTorch QNN `.pte` 被前置拒绝而 XNNPACK `.pte` 正常加载、LiteRT 模拟 GPU 初始化失败显示 `GPU 不可用回退`；本机能力探测为 `QUALCOMM / QTI SM8750 / arm64 / OpenCL=true / Vulkan=true`。
+- 适配性边界：APK 仅打包 `arm64-v8a`（`minSdk 28`），32 位或 x86 设备无法安装；QNN `.pte` / context binary 与导出 SoC、HTP 架构绑定，SM8750 导出物不保证其他骁龙机型可用；`OpenCL` 探测仅作 UI 提示，最终以引擎运行时回退为准。
+
+详细记录与测试日志见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md) 的「适配性审计与降级回归」一节。
 
 
 ## 已知限制与后续
 
 - 语音转写文本中的 sherpa 特殊标记（`<|zh|>`、`<|EMO_UNKNOWN|>` 等）已剥离；纯标点或空结果显示「（未识别到语音内容）」。
 - 仅支持 `arm64-v8a` 真机（x86_64 模拟器会因 ABI 不匹配无法安装）；最低 Android 9（API 28）。
-- 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见上节），53 项单元测试通过（ModelProbeTest 18 项 + ModelCatalogTest 5 项 + ClassifyPostprocessTest 3 项 + OnnxClassifyContractTest 7 项 + OnnxQuantParamReaderTest 4 项 + DetectionPostprocessTest 8 项 + DetectionAnnotatorTest 2 项 + SegmentationPostprocessTest 6 项）。
+- 已在 realme RMX5010（Android 16 / API 36 / arm64-v8a）实机验收通过（见上节），62 项单元测试通过（DeviceCapabilityTest 9 项 + ModelProbeTest 18 项 + ModelCatalogTest 5 项 + ClassifyPostprocessTest 3 项 + OnnxClassifyContractTest 7 项 + OnnxQuantParamReaderTest 4 项 + DetectionPostprocessTest 8 项 + DetectionAnnotatorTest 2 项 + SegmentationPostprocessTest 6 项），另有 `AdaptabilityFallbackInstrumentedTest` 5 项真机降级回归。
 - `app/src/main/cpp/CMakeLists.txt` 为 Debug 构建强制追加 `-O3 -DNDEBUG`：CMake 默认 Debug 下 ggml 无优化（实测仅 1.4 tok/s），加后在真机达到约 45–49 tok/s（最终 APK 实测 128 token 生成 49.34 / 49.44 tok/s）；接入 Snapdragon 运行时后 HTP0 路径实测 104.6–106.2 tok/s。若要进一步提速可开 `GGML_CPU_ALL_VARIANTS`（dotprod/i8mm 多版本动态 CPU 后端），当前 45 tok/s 已够用。
 - ONNX 目前接入两条路径：语音（SenseVoice / VITS，`sherpa-onnx` JNI）与图像分类（`onnxruntime-android-qnn` 1.29.0 Java API）。图像分类支持单输入单输出、4 维图像输入网络：输入须为 NCHW `[1,3,H,W]`（或动态 batch `[-1,3,H,W]`）或 NHWC `[1,H,W,3]`（或动态 batch），通道数必须为 3，H/W 从模型读取、动态维度回退 224×224（单边上限 4096，batch > 1 拒绝）；输入/输出 dtype 支持 float32 / float16 / int8 / uint8，量化 I/O 须在模型内提供**标量** scale 与 zero_point（优先 graph `quantization_annotation`，否则取首层 DequantizeLinear / QuantizeLinear / QLinearConv / QLinearMatMul / QLinearAveragePool / QLinearGlobalAveragePool / QGemm 的输入参数，以及末层对应量化算子的输出参数；缺少参数或 zero_point 超出 dtype 范围时给出明确中文错误）；I/O 为 float32、内部含 Q/DQ 或 QLinear 算子的量化模型（如 `mobilenetv2-12-int8.onnx`）按普通 float32 模型运行；内部权重为 float16/量化的模型由 ONNX Runtime 按算子支持执行，应用只负责 I/O 转换；输出为任意秩张量（每次推理最多 100000 个元素类别，动态 batch 如 `[-1,1000]` 按 1 归一化，其余维度必须为静态正值），量化输出先反量化再做 softmax + Top-5；执行后端可选「自动（优先 XNNPACK，创建失败回退 CPU）/ CPU / XNNPACK / NNAPI / QNN NPU（HTP，创建失败或运行失败回退 CPU）」，使用 IntraOp 线程 1..8、InterOp 1、OptLevel.ALL_OPT，未接入 GPU EP 委托；QNN 版 AAR 未内置 XNNPACK / NNAPI EP，这两个选项及 `自动` 的 XNNPACK 尝试都会显示 CPU 回退；QNN 只对静态 QDQ 图真正走 HTP，动态 batch / 动态 shape 模型会被 QNN 静默回退 CPU（profiling `qnnRefs=0`）；预处理固定为拉伸缩放到 H×W（Canvas 双线性）+ ImageNet mean/std 归一化（与 torchvision 的 `Resize(256)+CenterCrop(224)` 不同，实测内置 MobileNetV2 对金毛照片仍给出正确 Top-1）；标签查找模型目录及上一级目录的 `imagenet_classes.txt` / `labels.txt` / `classes.txt`（≤ 4 MB，每行一个类别，截断到类别数），缺失时显示「类别 #n」；本地导入单个 `.onnx` 或同时多选 `.onnx` + 同名 `.onnx.data` 一律登记为 CLASSIFY 并可在分类页试跑（内置语音 ONNX 模型不走导入）；外置权重仅支持与 `.onnx` 同目录、同名的单个 `.onnx.data`（不支持 `.onnx.data` 位于子目录或自定义 location 的模型），单独导入 `.onnx.data` 不会登记为模型，删除 ONNX 模型时同目录同名 `.onnx.data` 一并删除；`OrtEnvironment` 为进程级单例，卸载时只关闭 `OrtSession` 不关闭环境。
 - LiteRT（TFLite）分类路径目前只接 float32 NHWC 输入（`[1,H,W,3]`，H/W 从模型读取，内置 MobileNetV4 为 224×224）、float32 输出（秩 1~3）的单输出图像分类网络，默认 CPU/XNNPACK，分类页可开启「GPU 加速（OpenCL）」切到 `CompiledModel` GPU（失败自动回退 CPU/XNNPACK，Runtime 标签标注实际后端），不加载量化（uint8/int8）模型，也不支持多输入/输出或分割等其他任务结构；输入预处理为拉伸缩放到 H×W（Canvas 双线性过滤，近似模型卡的 PIL BICUBIC），归一化固定 ImageNet mean/std；分类结果对输出做 softmax 后取 Top-5；标签读取模型同目录 `imagenet_classes.txt` / `labels.txt` / `classes.txt`（≤4 MB，每行一个类别），缺失时显示「类别 #n」；内置标签为英文 ImageNet-1k 类名；本地导入单个 `.tflite` 模型直接可用（无标签文件），`.task`（MediaPipe 任务包，ZIP 容器）目前不会被 `TFL3` 文件头识别；MNN 单文件导入仍只识别保存，只有内置下载的目录模型（`config.json` + `llm.mnn` + `llm.mnn.weight` + `tokenizer.mtok` + `llm_config.json`）可在对话页运行。

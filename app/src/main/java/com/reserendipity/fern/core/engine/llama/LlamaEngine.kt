@@ -60,13 +60,27 @@ data class GenStats(
 
 data class ChatTurn(val role: String, val content: String)
 
+/** GGUF 后端的尝试顺序（纯策略函数，便于单测与跨平台适配审计）。 */
+internal fun ggufBackendPlan(backend: GgufBackend, snapdragonAvailable: Boolean): List<GgufBackend> {
+    if (!snapdragonAvailable) return listOf(GgufBackend.CPU)
+    return when (backend) {
+        GgufBackend.AUTO -> listOf(GgufBackend.HTP, GgufBackend.OPENCL, GgufBackend.CPU)
+        GgufBackend.CPU -> listOf(GgufBackend.CPU)
+        GgufBackend.OPENCL -> listOf(GgufBackend.OPENCL, GgufBackend.CPU)
+        GgufBackend.HTP -> listOf(GgufBackend.HTP, GgufBackend.CPU)
+    }
+}
+
 /**
  * GGUF 对话引擎：优先使用 Snapdragon 动态运行时（libfern_llama_sd.so，支持
  * CPU / OpenCL GPU / Hexagon NPU），不可用或设备加载失败时回退到静态 CPU 版
  * libfern_llama_cpu.so（llama.cpp，静态编入）。
  * generate() 会阻塞当前线程（放在 Dispatchers.IO），onToken 在生成线程回调。
+ *
+ * @param snapdragonRuntimeAllowed 设备是否具备 Qualcomm arm64 平台前提；非 Qualcomm 设备直接跳过
+ *   Snapdragon 运行时，避免无意义地尝试加载依赖 Adreno / Hexagon 的库，仅使用 CPU 静态库。
  */
-class LlamaEngine {
+class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
 
     private enum class NativeKind { CPU, SD }
 
@@ -94,12 +108,17 @@ class LlamaEngine {
 
     /** Snapdragon 动态运行时是否可加载（非骁龙设备或缺少厂商库时为 false）。 */
     private val sdAvailable: Boolean by lazy {
-        runCatching {
-            LlamaNativeSd.backendVersion()
-            true
-        }.getOrElse {
-            Log.i(TAG, "Snapdragon llama runtime unavailable: ${it.message}")
+        if (!snapdragonRuntimeAllowed) {
+            Log.i(TAG, "Snapdragon llama runtime skipped: device is not Qualcomm arm64")
             false
+        } else {
+            runCatching {
+                LlamaNativeSd.backendVersion()
+                true
+            }.getOrElse {
+                Log.i(TAG, "Snapdragon llama runtime unavailable: ${it.message}")
+                false
+            }
         }
     }
 
@@ -171,16 +190,16 @@ class LlamaEngine {
     }
 
     private fun attemptsFor(backend: GgufBackend, nBatch: Int): List<Attempt> {
-        val sd = sdAvailable
         val sdOpenCl = Attempt(NativeKind.SD, "GPUOpenCL", 99, nBatch)
         val sdHtp = Attempt(NativeKind.SD, "HTP0", 99, 1024)
         val cpu = Attempt(NativeKind.CPU, "CPU", 0, nBatch)
-        if (!sd) return listOf(cpu)
-        return when (backend) {
-            GgufBackend.AUTO -> listOf(sdHtp, sdOpenCl, cpu)
-            GgufBackend.CPU -> listOf(cpu)
-            GgufBackend.OPENCL -> listOf(sdOpenCl, cpu)
-            GgufBackend.HTP -> listOf(sdHtp, cpu)
+        return ggufBackendPlan(backend, sdAvailable).map { planned ->
+            when (planned) {
+                GgufBackend.CPU -> cpu
+                GgufBackend.OPENCL -> sdOpenCl
+                GgufBackend.HTP -> sdHtp
+                GgufBackend.AUTO -> cpu // plan 不会返回 AUTO；兜底 CPU
+            }
         }
     }
 

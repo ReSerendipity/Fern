@@ -184,7 +184,7 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "GGUF 后端",
+                            text = if (vm.supportsSnapdragonRuntime) "GGUF 后端" else "GGUF 后端（非 Qualcomm：仅 CPU）",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -207,8 +207,15 @@ fun ChatScreen(
                             }
                             DropdownMenu(expanded = backendMenu, onDismissRequest = { backendMenu = false }) {
                                 GgufBackend.entries.forEach { b ->
+                                    val unavailable = !vm.supportsSnapdragonRuntime && b != GgufBackend.AUTO && b != GgufBackend.CPU
+                                    val suffix = when {
+                                        b == state.ggufBackend && unavailable -> "（已选，当前设备不可用）"
+                                        b == state.ggufBackend -> "（已选）"
+                                        unavailable -> "（当前设备不可用，将回退 CPU）"
+                                        else -> ""
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(if (b == state.ggufBackend) "${b.label}（已选）" else b.label) },
+                                        text = { Text("${b.label}$suffix") },
                                         onClick = {
                                             backendMenu = false
                                             vm.setGgufBackend(b)
@@ -230,7 +237,8 @@ fun ChatScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "关闭为 CPU；GPU 加载失败会自动回退 CPU",
+                                text = "关闭为 CPU；GPU 加载失败会自动回退 CPU" +
+                                    if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

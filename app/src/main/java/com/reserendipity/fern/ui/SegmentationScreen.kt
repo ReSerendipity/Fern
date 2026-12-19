@@ -151,7 +151,8 @@ fun SegmentationScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.6~1 秒，失败自动回退 CPU",
+                                    "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.6~1 秒，失败自动回退 CPU" +
+                                        if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

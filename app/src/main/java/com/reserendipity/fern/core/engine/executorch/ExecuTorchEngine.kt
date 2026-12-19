@@ -30,7 +30,26 @@ import kotlin.math.roundToInt
  *
  * 注：ExecuTorch 的 Java API 不暴露张量形状元数据，因此输入尺寸与类别数按上述契约固定校验。
  */
-class ExecuTorchEngine : ImageClassifyEngine {
+/** 非 Qualcomm / 非 arm64 设备加载 QNN 导出 .pte 时的前置提示；返回 null 表示允许继续尝试。 */
+internal fun execuTorchQnnUnavailableMessage(qnn: Boolean, qnnSupported: Boolean, socLabel: String): String? {
+    if (!qnn || qnnSupported) return null
+    val device = socLabel.ifBlank { "未知 SoC" }
+    return "该 .pte 为 QNN 导出（QnnBackend），仅支持 Qualcomm Snapdragon arm64 设备；当前设备：$device。" +
+        "请改用 XNNPACK 导出的 .pte，或在 Qualcomm 设备上运行。"
+}
+
+/** QNN 导出 .pte 在 Qualcomm 设备上加载失败时的补充提示（context binary 与导出 SoC / HTP 架构绑定）。 */
+internal fun execuTorchQnnLoadFailureMessage(qnn: Boolean, socLabel: String, raw: String): String {
+    if (!qnn) return raw
+    val device = socLabel.ifBlank { "未知 SoC" }
+    return "QNN .pte 加载失败（当前设备：$device）：$raw。" +
+        "QNN context binary 与导出时的 SoC / HTP 架构绑定，请确认设备为兼容的 Qualcomm Snapdragon 平台并使用匹配的 QNN SDK 重新导出；也可改用 XNNPACK 版 .pte。"
+}
+
+class ExecuTorchEngine(
+    private val supportsQnnNpu: Boolean = true,
+    private val socLabel: String = "",
+) : ImageClassifyEngine {
 
     private val lock = Any()
 
@@ -58,8 +77,16 @@ class ExecuTorchEngine : ImageClassifyEngine {
             if (!file.exists() || file.length() == 0L) {
                 error("模型文件不存在或为空：$modelPath")
             }
+            val qnn = hasQnnDelegate(file)
+            // 非 Qualcomm 设备不进入 QNN 原生加载，避免触发不明确的底层错误；XNNPACK 版 .pte 不受影响
+            execuTorchQnnUnavailableMessage(qnn, supportsQnnNpu, socLabel)?.let { error(it) }
             val startNs = System.nanoTime()
-            val mod = Module.load(file.absolutePath, Module.LOAD_MODE_FILE)
+            val mod = try {
+                Module.load(file.absolutePath, Module.LOAD_MODE_FILE)
+            } catch (t: Throwable) {
+                val raw = t.message?.lineSequence()?.firstOrNull()?.trim().orEmpty().ifBlank { t.javaClass.simpleName }
+                throw IllegalStateException(execuTorchQnnLoadFailureMessage(qnn, socLabel, raw), t)
+            }
             try {
                 val methods = runCatching { mod.getMethods() }.getOrNull()?.toList().orEmpty()
                 require(methods.contains(DEFAULT_METHOD)) {
@@ -73,7 +100,7 @@ class ExecuTorchEngine : ImageClassifyEngine {
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
                 inputBuffer = FloatArray(3 * INPUT_SIZE * INPUT_SIZE)
-                runtimeLabel = if (hasQnnDelegate(file)) QNN_RUNTIME_LABEL else CPU_RUNTIME_LABEL
+                runtimeLabel = if (qnn) QNN_RUNTIME_LABEL else CPU_RUNTIME_LABEL
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 

@@ -69,7 +69,7 @@ fun SettingsScreen() {
     ) {
         ScreenHeader(
             title = "设置",
-            subtitle = "设备硬件能力、推理引擎与应用信息 · 数据来自 Build、ActivityManager、StatFs 与 /proc/cpuinfo",
+            subtitle = "设备硬件能力、加速适配与推理引擎 · 数据来自 Build、ActivityManager、StatFs、/proc/cpuinfo 与 OpenCL 探测",
         )
 
         Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
@@ -90,6 +90,32 @@ fun SettingsScreen() {
             InfoRow("Android", "${cap.androidRelease}（API ${cap.apiLevel}）")
             InfoRow("支持 ABI", cap.abis.joinToString(", "))
             InfoRow("CPU", "${cap.cpuCores} 核" + (cap.cpuMaxFreqGhz?.let { String.format(Locale.US, " · 最高 %.2f GHz", it) } ?: ""))
+        }
+
+        // ---------------- 加速适配 ----------------
+        DeviceCard(title = "加速适配", icon = R.drawable.ic_speed) {
+            InfoRow("SoC 厂商", "${cap.socVendor.label} · ${if (cap.isArm64) "arm64-v8a 可用" else "非 arm64（不兼容）"}")
+            InfoRow(
+                "OpenCL",
+                if (cap.supportsOpenCl) "检测到 libOpenCL.so（LiteRT / LiteRT-LM 可尝试 GPU）"
+                else "未检测到（LiteRT / LiteRT-LM 的 GPU 开关会自动回退 CPU）",
+            )
+            InfoRow("Vulkan", if (cap.supportsVulkan) "系统声明支持" else "未声明支持")
+            InfoRow(
+                "GGUF 加速",
+                if (cap.supportsSnapdragonLlamaRuntime) "Snapdragon 运行时：自动 / OpenCL GPU / Hexagon NPU，失败逐级回退 CPU"
+                else "非 Qualcomm 平台：跳过 Snapdragon 运行时，仅 CPU 静态库",
+            )
+            InfoRow(
+                "LiteRT / LiteRT-LM",
+                if (cap.supportsOpenCl) "OpenCL GPU 可选（页面开关，失败回退 CPU/XNNPACK）"
+                else "OpenCL 未探测到：GPU 开关会尝试加载并在失败时回退 CPU/XNNPACK",
+            )
+            InfoRow(
+                "ONNX / ExecuTorch QNN",
+                if (cap.supportsQnnNpu) "Qualcomm 平台：QNN NPU 可选（模型 / context binary 需与设备 HTP 档位匹配）"
+                else "非 Qualcomm 平台：ONNX QNN 选择后回退 CPU；ExecuTorch QNN .pte 会明确拒绝并提示改用 XNNPACK 版",
+            )
         }
 
         // ---------------- 内存与存储 ----------------

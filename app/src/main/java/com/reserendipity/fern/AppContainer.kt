@@ -23,22 +23,27 @@ import java.io.File
 class AppContainer(context: Context) {
 
     val appContext: Context = context.applicationContext
+    /** 设备能力快照：先于引擎创建，供 Qualcomm / arm64 / OpenCL 门控使用 */
+    val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }
+    private val socSummary: String get() = "${deviceCapability.socVendor.label} ${deviceCapability.soc}"
     val modelStore = ModelStore(appContext)
     val downloadManager = DownloadManager(File(appContext.filesDir, "models"))
-    val llamaEngine = LlamaEngine()
+    val llamaEngine = LlamaEngine(snapdragonRuntimeAllowed = deviceCapability.supportsSnapdragonLlamaRuntime)
     val litertLmEngine by lazy { LitertLmEngine(File(appContext.cacheDir, "litertlm")) }
     val mnnEngine = MnnEngine()
     val ncnnEngine = NcnnEngine()
     val tfliteEngine = TfliteEngine(appContext)
     val tfliteDetectionEngine = TfliteDetectionEngine(appContext)
     val tfliteSegmentationEngine = TfliteSegmentationEngine(appContext)
-    val executorchEngine = ExecuTorchEngine()
-    val onnxClassifyEngine = OnnxClassifyEngine()
+    val executorchEngine = ExecuTorchEngine(
+        supportsQnnNpu = deviceCapability.supportsQnnNpu,
+        socLabel = socSummary,
+    )
+    val onnxClassifyEngine = OnnxClassifyEngine(supportsQnnNpu = deviceCapability.supportsQnnNpu)
     /** 图像分类页可切换的引擎（按模型格式分发） */
     val classifyEngines: List<ImageClassifyEngine> = listOf(tfliteEngine, executorchEngine, onnxClassifyEngine)
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
-    val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }
 
     val cacheDir: File get() = appContext.cacheDir
 }
