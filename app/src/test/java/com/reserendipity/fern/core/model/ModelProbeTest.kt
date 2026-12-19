@@ -1,6 +1,7 @@
 package com.reserendipity.fern.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -111,10 +112,24 @@ class ModelProbeTest {
         assertEquals(ModelFormat.TFLITE, r.format)
         assertTrue(r.confidence.startsWith("B"))
         assertTrue(r.format.extensions.contains("tflite"))
-        assertTrue(r.format.extensions.contains("task"))
+        // .task 是带元数据的 ZIP 包，LiteRT 解释器不能直接加载，不再声明支持
+        assertFalse(r.format.extensions.contains("task"))
+        assertFalse(r.summary.contains(".task"))
         // TFLite / LiteRT 已接入 litert 2.5.0 解释器
         assertTrue(r.canRunNow)
         assertTrue(r.warnings.any { it.contains("图像分类") })
+    }
+
+    @Test
+    fun litert_task_bundle_is_rejected_with_clear_hint() {
+        val f = tmp.newFile("model.task")
+        // ZIP 头（PK\x03\x04）的 LiteRT Task 包
+        f.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(64))
+        val r = ModelProbe.probe(f)
+        assertEquals(ModelFormat.UNKNOWN, r.format)
+        assertFalse(r.canRunNow)
+        assertTrue(r.summary.contains(".task"))
+        assertTrue(r.warnings.any { it.contains(".tflite") })
     }
 
     // ------------------------------------------------------------ LiteRT-LM
@@ -285,9 +300,10 @@ class ModelProbeTest {
         val rm = ModelProbe.probe(mnn)
         assertEquals(ModelFormat.MNN, rm.format)
         assertTrue(rm.confidence.startsWith("C"))
-        // MNN 已接入 libllm 运行时（目录模型），单文件仍按扩展名识别
-        assertTrue(rm.canRunNow)
+        // MNN 已接入 libllm 运行时，但只支持目录模型；单文件 .mnn 仅保存，不能直接运行
+        assertFalse(rm.canRunNow)
         assertTrue(rm.warnings.any { it.contains("目录形式") })
+        assertTrue(rm.warnings.any { it.contains("不能直接加载运行") })
 
         val pte = tmp.newFile("llama.pte").apply { writeBytes(ByteArray(128)) }
         val rp = ModelProbe.probe(pte)
@@ -306,10 +322,12 @@ class ModelProbeTest {
         assertEquals("ONNX 外置权重（.onnx.data）", lone.metadata.toMap()["类型"])
         assertTrue(lone.metadata.toMap()["同名模型"]!!.contains("未找到"))
         assertTrue(lone.summary.contains("外置权重"))
+        assertFalse(lone.canRunNow)
         assertTrue(lone.warnings.any { it.contains(".onnx") && it.contains("一起导入") })
 
         val base = tmp.newFile("mobilenet.onnx").apply { writeBytes(buildOnnxProto()) }
         val paired = ModelProbe.probe(data)
+        assertFalse(paired.canRunNow)
         assertTrue(paired.metadata.toMap()["同名模型"]!!.contains("已找到"))
         assertTrue(paired.metadata.toMap()["同名模型"]!!.contains("mobilenet.onnx"))
         // 从 .onnx 侧探测也能看到同名 .onnx.data

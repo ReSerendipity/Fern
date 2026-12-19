@@ -47,9 +47,8 @@ data class SegmentationUiState(
 )
 
 /**
- * 图像分割页 ViewModel：只用 LiteRT（TFLite）分割引擎。
- * 列出已安装的 .tflite 模型（内置的 MediaPipe Selfie 任务为「图像分割」，
- * 本地导入的 .tflite 登记为「图像分类」，同样允许在此尝试，结构不符时给出明确报错）。
+ * 图像分割页 ViewModel：只用 LiteRT（TFLite）分割引擎，
+ * 只列出任务为「图像分割」的已安装 .tflite 模型（导入时会按张量契约自动识别，不再混入分类模型）。
  */
 class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
     private val app = container.appContext
@@ -95,11 +94,8 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
             store.installed.collect { list ->
                 if (!visible) return@collect
                 val segmentModels = list
-                    .filter {
-                        it.formatId == ModelFormat.TFLITE.id &&
-                            (it.task == ModelTask.SEGMENT || it.task == ModelTask.CLASSIFY)
-                    }
-                    .sortedWith(compareByDescending<InstalledModel> { if (it.task == ModelTask.SEGMENT) 1 else 0 })
+                    .filter { it.formatId == ModelFormat.TFLITE.id && it.task == ModelTask.SEGMENT }
+                    .sortedByDescending { it.addedAt }
                 _state.update { it.copy(models = segmentModels) }
                 val preferred = pendingPreferredId?.takeIf { id -> segmentModels.any { it.id == id } }
                 if (preferred != null) {

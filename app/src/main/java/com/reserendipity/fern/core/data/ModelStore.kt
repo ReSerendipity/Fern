@@ -4,16 +4,20 @@ import android.content.Context
 import android.util.Log
 import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
+import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelProbe
 import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.core.model.ProbeResult
+import com.reserendipity.fern.core.model.TfliteTaskProbe
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 /**
@@ -42,22 +46,41 @@ class ModelStore(context: Context) {
     @Synchronized
     fun refresh() {
         val list = readIndex()
-            .filter { File(it.entryFile).exists() }
+            .filter { isUsable(it) }
             .sortedByDescending { it.addedAt }
         _installed.value = list
     }
 
-    /** 下载完成后，校验文件齐全并把内置模型登记为已安装。 */
+    /** 已登记模型是否仍可用于加载：入口非空；目录模型校验全部文件大小；导入的 ncnn 配对/ONNX 外置权重校验配套文件。 */
+    private fun isUsable(model: InstalledModel): Boolean {
+        val entry = File(model.entryFile)
+        if (!entry.exists() || entry.length() == 0L) return false
+        if (model.fromCatalog) {
+            val spec = ModelCatalog.byId(model.id) ?: return true
+            return spec.files.all { rf ->
+                val f = File(model.dir, rf.path)
+                f.exists() && f.length() == rf.sizeBytes
+            }
+        }
+        if (model.formatId == ModelFormat.NCNN.id && model.task == ModelTask.UPSCALE && entry.name.endsWith(".param")) {
+            val bin = File(entry.parentFile, entry.name.removeSuffix(".param") + ".bin")
+            if (!bin.exists() || bin.length() == 0L) return false
+        }
+        if (model.formatId == ModelFormat.ONNX.id && model.summary.contains("含外置权重")) {
+            val data = File(entry.parentFile, entry.name + ".data")
+            if (!data.exists() || data.length() == 0L) return false
+        }
+        return true
+    }
+
+    /** 下载完成后，严格校验文件齐全、大小与 SHA-256 一致，再把内置模型登记为已安装。 */
     @Synchronized
     fun registerCatalog(model: CatalogModel, source: DownloadSource): InstalledModel? {
         val dir = modelDir(model.id)
         val entry = File(dir, model.entryFile)
         if (!entry.exists() || entry.length() == 0L) return null
-        val missing = model.files.filter { rf ->
-            val f = File(dir, rf.path)
-            !f.exists() || f.length() == 0L
-        }
-        val totalSize = model.files.sumOf { File(dir, it.path).let { f -> if (f.exists()) f.length() else 0L } }
+        val invalid = model.files.any { rf -> !remoteFileMatches(File(dir, rf.path), rf) }
+        if (invalid) return null
         val existing = readIndex().firstOrNull { it.id == model.id }
         val record = InstalledModel(
             id = model.id,
@@ -66,7 +89,7 @@ class ModelStore(context: Context) {
             formatId = model.format.id,
             dir = dir.absolutePath,
             entryFile = entry.absolutePath,
-            sizeBytes = totalSize,
+            sizeBytes = model.totalBytes,
             addedAt = existing?.addedAt ?: System.currentTimeMillis(),
             sourceLabel = source.label,
             summary = buildString {
@@ -75,7 +98,6 @@ class ModelStore(context: Context) {
                     ?.let { File(dir, it.path) }
                     ?.takeIf { it.exists() && it.length() > 0L }
                     ?.let { append(externalDataSuffix(it)) }
-                if (missing.isNotEmpty()) append(" · 缺 ").append(missing.size).append(" 个文件")
             },
             fromCatalog = true,
         )
@@ -139,19 +161,22 @@ class ModelStore(context: Context) {
                 summary = "ncnn 单文件导入（需与同名 .param / .bin 一起导入，建议用内置下载）"
             }
         } else {
+            val tfliteTask = if (probe.format == ModelFormat.TFLITE) {
+                TfliteTaskProbe.probeFile(target).getOrNull() ?: ModelTask.GENERIC
+            } else null
             task = when {
                 probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
-                probe.format == ModelFormat.TFLITE || probe.format == ModelFormat.EXECUTORCH ||
-                    probe.format == ModelFormat.ONNX -> ModelTask.CLASSIFY
+                probe.format == ModelFormat.TFLITE -> tfliteTask ?: ModelTask.GENERIC
+                probe.format == ModelFormat.EXECUTORCH || probe.format == ModelFormat.ONNX -> ModelTask.CLASSIFY
                 else -> ModelTask.GENERIC
             }
             summary = when (probe.format) {
                 ModelFormat.GGUF -> "GGUF 对话模型"
                 ModelFormat.LITERT_LM -> "LiteRT-LM 对话模型"
-                ModelFormat.TFLITE -> "TFLite / LiteRT 模型（float32 输入走图像分类，含 Detection_PostProcess 的 4 输出模型走目标检测，单输出 [1,H,W,C] float32 多类掩码模型走图像分割；无配套标签文件时使用内置 COCO / 显示类别序号）"
-                ModelFormat.EXECUTORCH -> "ExecuTorch 图像分类模型（EfficientNetV2-S 1×3×384×384 输入契约；无配套标签文件时显示类别序号）"
-                ModelFormat.ONNX -> "ONNX 图像分类模型（单输入单输出，float32 / float16 / int8 / uint8 量化 4 维张量，NCHW/NHWC 自适应、ImageNet 归一化；量化 I/O 自动解析 scale / zero_point；支持同名 .onnx.data 外置权重；无配套标签文件时显示类别序号；语音模型请用内置下载）"
-                ModelFormat.MNN -> "MNN 单文件导入（对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
+                ModelFormat.TFLITE -> tfliteSummary(task)
+                ModelFormat.EXECUTORCH -> "ExecuTorch 模型（仅支持输入 1×3×384×384 的 EfficientNetV2-S 图像分类契约；无配套标签文件时显示类别序号）"
+                ModelFormat.ONNX -> "ONNX 模型（单输入单输出 float32 / float16 / int8 / uint8 量化 4 维图像分类模型可在分类页加载，NCHW/NHWC 自适应，支持同名 .onnx.data 外置权重；语音模型 SenseVoice / VITS 请用内置下载；无配套标签文件时显示类别序号）"
+                ModelFormat.MNN -> "MNN 单文件导入（仅保存，不能直接运行；对话模型为目录形式，需 config.json 等配套文件，建议用内置下载）"
                 else -> "${probe.format.displayName} 模型"
             }
         }
@@ -205,27 +230,72 @@ class ModelStore(context: Context) {
     private fun externalDataSuffix(dataFile: File): String =
         " · 含外置权重 ${dataFile.name}（${ModelProbe.formatBytes(dataFile.length())}）"
 
+    private fun tfliteSummary(task: ModelTask): String = when (task) {
+        ModelTask.DETECT -> "TFLite / LiteRT 目标检测模型（4 输出 boxes/classes/scores/count，Detection_PostProcess）"
+        ModelTask.SEGMENT -> "TFLite / LiteRT 图像分割模型（单输出 [1,H,W,C] 多类掩码，输出高宽需与输入一致）"
+        ModelTask.CLASSIFY -> "TFLite / LiteRT 图像分类模型（float32 NHWC 输入、1~3 维 float32 输出）"
+        else -> "TFLite / LiteRT 模型（未匹配分类/检测/分割契约，仅保存；当前仅支持三类图像模型）"
+    }
+
+    @Volatile
+    private var importedTfliteReclassified = false
+
+    /**
+     * 历史迁移：旧版本把所有导入的 .tflite 一律登记为 CLASSIFY。
+     * 每个进程只运行一次，按真实输入/输出契约重新推断任务，避免分类模型误进检测/分割页或反之。
+     */
+    @Synchronized
+    fun reclassifyImportedTflite(): Boolean {
+        if (importedTfliteReclassified) return false
+        importedTfliteReclassified = true
+        val current = readIndex()
+        var changed = false
+        val updated = current.map { m ->
+            if (m.fromCatalog || m.formatId != ModelFormat.TFLITE.id) return@map m
+            val entry = File(m.entryFile)
+            if (!entry.exists() || entry.length() == 0L) return@map m
+            val newTask = TfliteTaskProbe.probeFile(entry).getOrNull() ?: return@map m
+            val newSummary = tfliteSummary(newTask)
+            if (m.task != newTask || m.summary != newSummary) {
+                changed = true
+                m.copy(task = newTask, summary = newSummary)
+            } else {
+                m
+            }
+        }
+        if (changed) {
+            saveIndex(updated)
+            refresh()
+        }
+        return changed
+    }
+
     @Synchronized
     fun delete(model: InstalledModel) {
         try {
-            val dir = File(model.dir)
+            val rootCanonical = root.canonicalFile
+            val dirCanonical = File(model.dir).canonicalFile
+            val underRoot = dirCanonical == rootCanonical ||
+                dirCanonical.path.startsWith(rootCanonical.path + File.separator)
             // 只删除位于本仓库根目录下的内容，避免误删用户其他目录
-            if (dir.canonicalPath.startsWith(root.canonicalPath)) {
-                if (model.dir == importsDir.absolutePath) {
+            if (underRoot) {
+                if (dirCanonical == importsDir.canonicalFile) {
                     // 共享的 imports 目录只删除单个文件；ncnn 配对模型同时删除同名 .bin
-                    val entry = File(model.entryFile)
-                    if (entry.exists()) entry.delete()
-                    if (model.formatId == ModelFormat.NCNN.id && entry.name.endsWith(".param")) {
-                        val bin = File(entry.parentFile, entry.name.removeSuffix(".param") + ".bin")
-                        if (bin.exists()) bin.delete()
+                    val entry = File(model.entryFile).canonicalFile
+                    if (entry.parentFile == importsDir.canonicalFile) {
+                        if (entry.exists()) entry.delete()
+                        if (model.formatId == ModelFormat.NCNN.id && entry.name.endsWith(".param")) {
+                            val bin = File(entry.parentFile, entry.name.removeSuffix(".param") + ".bin")
+                            if (bin.exists()) bin.delete()
+                        }
+                        // ONNX 模型同时删除同名外置权重 .onnx.data
+                        if (model.formatId == ModelFormat.ONNX.id) {
+                            val data = File(entry.parentFile, entry.name + ".data")
+                            if (data.exists()) data.delete()
+                        }
                     }
-                    // ONNX 模型同时删除同名外置权重 .onnx.data
-                    if (model.formatId == ModelFormat.ONNX.id) {
-                        val data = File(entry.parentFile, entry.name + ".data")
-                        if (data.exists()) data.delete()
-                    }
-                } else if (dir.exists()) {
-                    dir.deleteRecursively()
+                } else if (dirCanonical != rootCanonical && dirCanonical.exists()) {
+                    dirCanonical.deleteRecursively()
                 }
             }
         } catch (e: Exception) {
@@ -261,6 +331,7 @@ class ModelStore(context: Context) {
             }
         } catch (e: Exception) {
             Log.w(TAG, "installed.json 解析失败，按空索引处理", e)
+            runCatching { indexFile.copyTo(File(root, "installed.json.corrupt"), overwrite = true) }
             emptyList()
         }
     }
@@ -285,8 +356,15 @@ class ModelStore(context: Context) {
             }
             val tmp = File(root, "installed.json.tmp")
             tmp.writeText(arr.toString(), Charsets.UTF_8)
-            if (indexFile.exists()) indexFile.delete()
-            if (!tmp.renameTo(indexFile)) {
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    indexFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "原子替换 installed.json 失败，回退为覆盖写入", e)
                 tmp.copyTo(indexFile, overwrite = true)
                 tmp.delete()
             }

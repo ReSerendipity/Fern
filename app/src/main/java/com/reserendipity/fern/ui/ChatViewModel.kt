@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -15,6 +16,7 @@ import com.reserendipity.fern.core.engine.llama.LlamaEngine
 import com.reserendipity.fern.core.engine.llama.LlamaModelInfo
 import com.reserendipity.fern.core.engine.mnn.MnnEngine
 import com.reserendipity.fern.core.model.ModelFormat
+import com.reserendipity.fern.core.model.ModelMemoryGuard
 import com.reserendipity.fern.core.model.ModelTask
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +166,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         val threads = container.deviceCapability.recommendedThreads
+        val memoryError = runCatching {
+            val am = container.appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return@runCatching null
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            ModelMemoryGuard.memoryLoadError(info.availMem, inst.sizeBytes, inst.formatId)
+        }.getOrNull()
+        if (memoryError != null) {
+            _state.value = ChatUiState(
+                modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
+                formatId = inst.formatId, loadStatus = LoadStatus.FAILED, nThreads = threads,
+                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu, loadError = memoryError,
+            )
+            return
+        }
         _state.value = ChatUiState(
             modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
             formatId = inst.formatId, loadStatus = LoadStatus.LOADING, nThreads = threads,
