@@ -7,6 +7,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # AGP 给 debug 变体传 CMAKE_BUILD_TYPE=Debug，llama.cpp 会被 -O0 编译（真机实测只有 ~1.4 tok/s）。
 # 这里强制打开优化（-g 仍保留；APK 打包阶段会 strip，不影响体积）。
 add_compile_options($<$<CONFIG:Debug>:-O3> $<$<CONFIG:Debug>:-DNDEBUG>)
+# 同一进程会同时加载静态 CPU 版与 Snapdragon 动态链接版 JNI 库，隐藏内部符号避免冲突
+add_compile_options(-fvisibility=hidden $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>)
+
+set(FERN_JNI_LIBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI})
 
 # ---------------------------------------------------------------------------
 # llama.cpp 以源码方式编入（静态库），仅保留推理核心，关掉测试/工具/服务端
@@ -33,16 +37,35 @@ add_subdirectory(
 # ---------------------------------------------------------------------------
 # Fern 的 GGUF JNI 桥接层
 # ---------------------------------------------------------------------------
-add_library(fern_llama SHARED llama_jni.cpp)
-target_link_libraries(fern_llama PRIVATE llama ggml android log)
-target_compile_options(fern_llama PRIVATE -O2 -fexceptions -frtti)
+add_library(fern_llama_cpu SHARED llama_jni.cpp)
+target_link_libraries(fern_llama_cpu PRIVATE llama ggml android log)
+target_compile_options(fern_llama_cpu PRIVATE -O2 -fexceptions -frtti)
+
+# Snapdragon 版 JNI：链接 Snapdragon 官方工具链构建的 libllama.so / libggml*.so
+# 运行时可选择 CPU、OpenCL GPU（GPUOpenCL）或 Hexagon NPU（HTP0）
+add_library(fern_llama_sd SHARED llama_jni.cpp)
+target_include_directories(fern_llama_sd PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/llama.cpp/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/llama.cpp/ggml/include
+)
+target_compile_definitions(fern_llama_sd PRIVATE
+    FERN_LLAMA_SNAPDRAGON=1
+    FERN_JNI_PREFIX=Java_com_reserendipity_fern_engine_llama_sd_LlamaNativeSd_
+)
+target_compile_options(fern_llama_sd PRIVATE -O2 -fexceptions -frtti)
+target_link_libraries(fern_llama_sd PRIVATE
+    ${FERN_JNI_LIBS_DIR}/libllama.so
+    ${FERN_JNI_LIBS_DIR}/libggml.so
+    android
+    log
+)
+target_link_options(fern_llama_sd PRIVATE "-Wl,-rpath-link,${FERN_JNI_LIBS_DIR}")
 
 # ---------------------------------------------------------------------------
 # Fern 的 MNN JNI 桥接层（链接 MNN 3.6.2 官方 Android prebuilt libllm.so）
 # 头文件：third_party/mnn/include；预编译 .so：app/src/main/jniLibs/arm64-v8a
 # ---------------------------------------------------------------------------
 set(FERN_MNN_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/mnn/include)
-set(FERN_JNI_LIBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI})
 
 add_library(fern_mnn_jni SHARED mnn_jni.cpp)
 target_include_directories(fern_mnn_jni PRIVATE ${FERN_MNN_INCLUDE})

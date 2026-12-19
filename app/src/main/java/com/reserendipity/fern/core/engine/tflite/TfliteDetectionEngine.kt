@@ -1,13 +1,16 @@
 package com.reserendipity.fern.core.engine.tflite
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.util.Log
 import com.reserendipity.fern.core.engine.detect.DetectionLoadInfo
 import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
 import com.reserendipity.fern.core.engine.detect.DetectionResult
 import com.reserendipity.fern.core.engine.detect.ImageDetectionEngine
+import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -27,7 +30,7 @@ import kotlin.math.roundToInt
  *  - 后处理：按置信度阈值过滤并按分数排序；标签默认 COCO 90 类（输出下标 = labelmap id - 1）
  *  - 同目录 / 上一级目录存在 coco_labels.txt / labels.txt / classes.txt 时用作类别名
  */
-class TfliteDetectionEngine : ImageDetectionEngine {
+class TfliteDetectionEngine(private val context: Context? = null) : ImageDetectionEngine {
 
     private val lock = Any()
 
@@ -42,6 +45,8 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     override val engineName: String = "LiteRT 2.5.0（TFLite 检测）"
 
     private var interpreter: Interpreter? = null
+    private var gpu: LiteRtGpuSession? = null
+    private var runtimeLabel: String = RUNTIME_LABEL
     private var inputWidth = 0
     private var inputHeight = 0
     private var inputDtype: DataType = DataType.FLOAT32
@@ -58,7 +63,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     private var scoresBuffer: ByteBuffer? = null
     private var countBuffer: ByteBuffer? = null
 
-    override fun load(modelPath: String, threads: Int): Result<DetectionLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<DetectionLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)
@@ -120,9 +125,39 @@ class TfliteDetectionEngine : ImageDetectionEngine {
                 }
 
                 val labelInfo = loadLabels(file.parentFile)
+
+                var gpuSession: LiteRtGpuSession? = null
+                var label = RUNTIME_LABEL
+                if (preferGpu) {
+                    val attempt = runCatching { LiteRtGpuSession(context, file.absolutePath) }
+                    gpuSession = attempt.getOrNull()
+                    if (gpuSession != null) {
+                        label = gpuSession.runtimeLabel
+                    } else {
+                        label = "$RUNTIME_LABEL（GPU 不可用回退）"
+                        Log.w(TAG, "LiteRT detection GPU init failed, fallback CPU: ${attempt.exceptionOrNull()?.message}")
+                    }
+                }
                 val elapsedMs = max(0L, (System.nanoTime() - startNs) / 1_000_000)
 
-                interpreter = interp
+                if (gpuSession != null) {
+                    runCatching { interp.close() }
+                    gpu = gpuSession
+                    interpreter = null
+                    inputBuffer = null
+                    boxesBuffer = null
+                    classesBuffer = null
+                    scoresBuffer = null
+                    countBuffer = null
+                } else {
+                    interpreter = interp
+                    inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * bytesPerElement(dtype))
+                        .order(ByteOrder.nativeOrder())
+                    boxesBuffer = allocateOutput(interp, 0)
+                    classesBuffer = allocateOutput(interp, 1)
+                    scoresBuffer = allocateOutput(interp, 2)
+                    countBuffer = allocateOutput(interp, 3)
+                }
                 inputWidth = w
                 inputHeight = h
                 inputDtype = dtype
@@ -132,12 +167,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
                 this.threads = boundedThreads
-                inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * bytesPerElement(dtype))
-                    .order(ByteOrder.nativeOrder())
-                boxesBuffer = allocateOutput(interp, 0)
-                classesBuffer = allocateOutput(interp, 1)
-                scoresBuffer = allocateOutput(interp, 2)
-                countBuffer = allocateOutput(interp, 3)
+                runtimeLabel = label
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
@@ -152,19 +182,18 @@ class TfliteDetectionEngine : ImageDetectionEngine {
                     loadMs = elapsedMs,
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size,
-                    runtime = RUNTIME_LABEL,
+                    runtime = label,
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
+                gpu?.let { runCatching { it.close() } }
+                gpu = null
                 throw t
             }
         }
     }
 
     override fun detect(bitmap: Bitmap): DetectionResult = synchronized(lock) {
-        val interp = interpreter ?: error("LiteRT 检测模型尚未加载")
-        val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
-
         val preStart = System.nanoTime()
         val scaled = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(inputWidth * inputHeight)
@@ -176,6 +205,64 @@ class TfliteDetectionEngine : ImageDetectionEngine {
         } finally {
             runCatching { scaled.recycle() }
         }
+        val gpuSession = gpu
+        if (gpuSession != null) {
+            if (inputDtype == DataType.FLOAT32) {
+                val floats = FloatArray(pixels.size * 3)
+                var idx = 0
+                for (p in pixels) {
+                    floats[idx++] = channel(p shr 16)
+                    floats[idx++] = channel(p shr 8)
+                    floats[idx++] = channel(p)
+                }
+                gpuSession.inputs[0].writeFloat(floats)
+            } else {
+                val bytes = ByteArray(pixels.size * 3)
+                var idx = 0
+                val hi = if (inputDtype == DataType.UINT8) 255 else 127
+                val lo = if (inputDtype == DataType.UINT8) 0 else -128
+                for (p in pixels) {
+                    bytes[idx++] = quantize(channel(p shr 16), lo, hi).toByte()
+                    bytes[idx++] = quantize(channel(p shr 8), lo, hi).toByte()
+                    bytes[idx++] = quantize(channel(p), lo, hi).toByte()
+                }
+                gpuSession.inputs[0].writeInt8(bytes)
+            }
+            val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
+            val inferStart = System.nanoTime()
+            gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
+            val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
+            val boxes = gpuSession.outputs[0].readFloat()
+            val classes = gpuSession.outputs[1].readFloat()
+            val scores = gpuSession.outputs[2].readFloat()
+            val count = gpuSession.outputs[3].readFloat().firstOrNull()?.toInt() ?: 0
+            val picked = DetectionPostprocess.pickDetailed(
+                boxes = boxes,
+                classes = classes,
+                scores = scores,
+                count = if (count in 1..candidateCount) count else candidateCount,
+                labels = labels,
+                threshold = 0f,
+                maxResults = candidateCount,
+                nmsIou = DetectionPostprocess.DEFAULT_NMS_IOU,
+            )
+            return DetectionResult(
+                objects = picked.objects,
+                preprocessMs = preprocessMs,
+                inferenceMs = inferenceMs,
+                inputWidth = inputWidth,
+                inputHeight = inputHeight,
+                inputLayout = "NHWC",
+                inputDtype = dtypeLabel(inputDtype),
+                candidateCount = candidateCount,
+                labelsSource = labelsFile,
+                runtime = runtimeLabel,
+                nmsIou = DetectionPostprocess.DEFAULT_NMS_IOU,
+                nmsDropped = picked.nmsDropped,
+            )
+        }
+        val interp = interpreter ?: error("LiteRT 检测模型尚未加载")
+        val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
         buffer.rewind()
         when (inputDtype) {
             DataType.FLOAT32 -> {
@@ -244,7 +331,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
             inputDtype = dtypeLabel(inputDtype),
             candidateCount = candidateCount,
             labelsSource = labelsFile,
-            runtime = RUNTIME_LABEL,
+            runtime = runtimeLabel,
             nmsIou = DetectionPostprocess.DEFAULT_NMS_IOU,
             nmsDropped = picked.nmsDropped,
         )
@@ -257,6 +344,9 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     private fun unloadLocked() {
         runCatching { interpreter?.close() }
         interpreter = null
+        gpu?.let { runCatching { it.close() } }
+        gpu = null
+        runtimeLabel = RUNTIME_LABEL
         inputBuffer = null
         boxesBuffer = null
         classesBuffer = null
@@ -321,6 +411,7 @@ class TfliteDetectionEngine : ImageDetectionEngine {
     }
 
     companion object {
+        private const val TAG = "TfliteDetectionEngine"
         const val RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
 
         // 自定义 labels.txt 优先；其次兼容模型仓库自带的 coco_labels.txt / classes.txt

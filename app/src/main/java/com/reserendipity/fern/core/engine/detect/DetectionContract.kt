@@ -68,7 +68,7 @@ interface ImageDetectionEngine {
     val loadedModelPath: String?
     val engineName: String
 
-    fun load(modelPath: String, threads: Int = 4): Result<DetectionLoadInfo>
+    fun load(modelPath: String, threads: Int = 4, preferGpu: Boolean = false): Result<DetectionLoadInfo>
 
     /** 同步推理；调用方应放在 IO 线程。 */
     fun detect(bitmap: Bitmap): DetectionResult

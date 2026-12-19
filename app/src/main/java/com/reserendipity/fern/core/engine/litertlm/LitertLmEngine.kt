@@ -41,6 +41,13 @@ class LitertLmEngine(private val cacheDir: File) {
     private var loadedPath: String? = null
 
     @Volatile
+    private var loadedPreferGpu: Boolean? = null
+
+    @Volatile
+    var actualBackend: String = "CPU"
+        private set
+
+    @Volatile
     private var contextTokens: Int = 0
 
     val isLoaded: Boolean get() = engine != null
@@ -60,34 +67,66 @@ class LitertLmEngine(private val cacheDir: File) {
             if (!f.exists() || f.length() == 0L) {
                 return Result.failure(IllegalStateException("模型文件不存在或为空：$path"))
             }
-            if (engine != null && loadedPath == path) return Result.success(Unit)
+            if (engine != null && loadedPath == path && loadedPreferGpu == preferGpu) return Result.success(Unit)
 
             freeLocked()
-            val t0 = SystemClock.elapsedRealtime()
-            runCatching { Engine.setNativeMinLogSeverity(LogSeverity.WARNING) }
-            cacheDir.mkdirs()
-            val cfg = EngineConfig(
-                modelPath = path,
-                backend = if (preferGpu) Backend.GPU() else Backend.CPU(nThreads.coerceIn(1, 8)),
-                maxNumTokens = maxNumTokens,
-                cacheDir = cacheDir.absolutePath,
-            )
-            val eng = Engine(cfg)
-            eng.initialize()
-            val conv = createConversation(eng, systemPrompt, maxNumTokens)
-            engine = eng
-            conversation = conv
-            this.systemPrompt = systemPrompt
-            this.maxOutputTokens = minOf(DEFAULT_MAX_TOKENS, maxNumTokens / 2)
-            loadedPath = path
-            contextTokens = maxNumTokens
-            Log.i(TAG, "litertlm model loaded in ${SystemClock.elapsedRealtime() - t0} ms: $path")
-            Result.success(Unit)
+            return try {
+                loadOnce(path, nThreads, systemPrompt, maxNumTokens, preferGpu)
+                Result.success(Unit)
+            } catch (t: Throwable) {
+                Log.w(TAG, "litertlm load failed (preferGpu=$preferGpu)", t)
+                runCatching { freeLocked() }
+                if (preferGpu) {
+                    // GPU 初始化/编译失败时自动回退 CPU
+                    Log.w(TAG, "litertlm GPU load failed, retry with CPU")
+                    try {
+                        loadOnce(path, nThreads, systemPrompt, maxNumTokens, false)
+                        actualBackend = "CPU（GPU 加载失败回退）"
+                        Result.success(Unit)
+                    } catch (t2: Throwable) {
+                        Log.w(TAG, "litertlm CPU fallback failed", t2)
+                        runCatching { freeLocked() }
+                        Result.failure(t2)
+                    }
+                } else {
+                    Result.failure(t)
+                }
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "litertlm load failed", t)
             runCatching { freeLocked() }
             Result.failure(t)
         }
+    }
+
+    private fun loadOnce(
+        path: String,
+        nThreads: Int,
+        systemPrompt: String,
+        maxNumTokens: Int,
+        preferGpu: Boolean,
+    ) {
+        val t0 = SystemClock.elapsedRealtime()
+        runCatching { Engine.setNativeMinLogSeverity(LogSeverity.WARNING) }
+        cacheDir.mkdirs()
+        val cfg = EngineConfig(
+            modelPath = path,
+            backend = if (preferGpu) Backend.GPU() else Backend.CPU(nThreads.coerceIn(1, 8)),
+            maxNumTokens = maxNumTokens,
+            cacheDir = cacheDir.absolutePath,
+        )
+        val eng = Engine(cfg)
+        eng.initialize()
+        val conv = createConversation(eng, systemPrompt, maxNumTokens)
+        engine = eng
+        conversation = conv
+        this.systemPrompt = systemPrompt
+        this.maxOutputTokens = minOf(DEFAULT_MAX_TOKENS, maxNumTokens / 2)
+        loadedPath = path
+        loadedPreferGpu = preferGpu
+        actualBackend = if (preferGpu) "GPU" else "CPU"
+        contextTokens = maxNumTokens
+        Log.i(TAG, "litertlm model loaded in ${SystemClock.elapsedRealtime() - t0} ms: $path backend=$actualBackend")
     }
 
     @Synchronized
@@ -231,6 +270,8 @@ class LitertLmEngine(private val cacheDir: File) {
         conversation = null
         engine = null
         loadedPath = null
+        loadedPreferGpu = null
+        actualBackend = "CPU"
         contextTokens = 0
         if (conv != null) runCatching { conv.close() }.onFailure { Log.w(TAG, "conv close failed", it) }
         if (eng != null) runCatching { eng.close() }.onFailure { Log.w(TAG, "engine close failed", it) }

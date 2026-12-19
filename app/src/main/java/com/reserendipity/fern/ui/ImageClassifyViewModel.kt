@@ -1,5 +1,7 @@
 package com.reserendipity.fern.ui
 
+import android.content.Context
+
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -41,6 +43,8 @@ data class ClassifyUiState(
     val error: String? = null,
     /** ONNX 分类模型的执行后端（自动 / CPU / XNNPACK / NNAPI / QNN NPU），仅对 .onnx 模型生效 */
     val onnxBackend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO,
+    /** LiteRT 分类模型是否优先使用 GPU（OpenCL CompiledModel），仅对 .tflite 模型生效 */
+    val liteRtGpu: Boolean = false,
 )
 
 /**
@@ -55,6 +59,20 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     private val _state = MutableStateFlow(ClassifyUiState())
     val state: StateFlow<ClassifyUiState> = _state.asStateFlow()
+    private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        _state.update { it.copy(liteRtGpu = prefs.getBoolean(KEY_LITERT_GPU, false)) }
+    }
+
+    fun selectLiteRtGpu(enabled: Boolean) {
+        if (_state.value.running || _state.value.engineLoading) return
+        if (_state.value.liteRtGpu == enabled) return
+        prefs.edit().putBoolean(KEY_LITERT_GPU, enabled).apply()
+        _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null) }
+        val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
+        if (model?.formatId == ModelFormat.TFLITE.id) loadModel(model.id, force = true)
+    }
 
     @Volatile
     private var visible = false
@@ -214,7 +232,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                 if (model.formatId == ModelFormat.ONNX.id) {
                     container.onnxClassifyEngine.backend = _state.value.onnxBackend
                 }
-                val r = engine.load(file.absolutePath, threads)
+                val r = engine.load(file.absolutePath, threads, preferGpu = _state.value.liteRtGpu)
                 // 加载期间用户切换了模型或离开了页面：不要留下过期模型占内存
                 if (token != loadSeq || !visible) {
                     runCatching { engine.unload() }
@@ -367,5 +385,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     companion object {
         private const val MAX_DECODE_SIDE = 1024
+        private const val PREFS_NAME = "fern_litert_prefs"
+        private const val KEY_LITERT_GPU = "gpu_enabled"
     }
 }

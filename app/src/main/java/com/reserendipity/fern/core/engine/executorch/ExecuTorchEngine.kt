@@ -17,8 +17,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * ExecuTorch 1.5.1 图像分类引擎（org.pytorch:executorch-android-vulkan，内置 int8 模型走 XNNPACK CPU 后端；
- * 运行时同时提供 Vulkan Delegate，可按导出时分区选择 GPU）。
+ * ExecuTorch 1.5.1 图像分类引擎（org.pytorch:executorch-android-qnn，内置 XNNPACK CPU 后端与 QNN 后端）。
+ *  - 普通 XNNPACK 导出的 .pte 走 CPU；
+ *  - 经 ExecuTorch QNN 导出的 .pte（含 QnnBackend 委托）自动调用 Hexagon NPU（QNN HTP），未委托节点回退 XNNPACK。
  *
  * 当前支持的模型契约（以 EfficientNetV2-S XNNPACK 导出为例）：
  *  - 入口方法：`forward`（Module.getMethods() 必须包含）
@@ -41,15 +42,16 @@ class ExecuTorchEngine : ImageClassifyEngine {
     override var loadedModelPath: String? = null
         private set
 
-    override val engineName: String = "ExecuTorch 1.5.1（XNNPACK）"
+    override val engineName: String = "ExecuTorch 1.5.1（QNN / XNNPACK）"
 
     private var module: Module? = null
     private var methodName: String = DEFAULT_METHOD
     private var labels: List<String> = emptyList()
     private var labelsFile: String? = null
     private var inputBuffer: FloatArray? = null
+    private var runtimeLabel: String = CPU_RUNTIME_LABEL
 
-    override fun load(modelPath: String, threads: Int): Result<ClassifyLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<ClassifyLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)
@@ -71,6 +73,7 @@ class ExecuTorchEngine : ImageClassifyEngine {
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
                 inputBuffer = FloatArray(3 * INPUT_SIZE * INPUT_SIZE)
+                runtimeLabel = if (hasQnnDelegate(file)) QNN_RUNTIME_LABEL else CPU_RUNTIME_LABEL
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
@@ -85,7 +88,7 @@ class ExecuTorchEngine : ImageClassifyEngine {
                     loadMs = elapsedMs,
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size.coerceAtMost(CLASS_COUNT),
-                    runtime = RUNTIME_LABEL,
+                    runtime = runtimeLabel,
                     inputLayout = "NCHW",
                 )
             } catch (t: Throwable) {
@@ -132,7 +135,7 @@ class ExecuTorchEngine : ImageClassifyEngine {
             outputCount = CLASS_COUNT,
             labelsSource = labelsFile,
             threads = 0,
-            runtime = RUNTIME_LABEL,
+            runtime = runtimeLabel,
             inputLayout = "NCHW",
         )
     }
@@ -149,7 +152,16 @@ class ExecuTorchEngine : ImageClassifyEngine {
         labels = emptyList()
         labelsFile = null
         loadedModelPath = null
+        runtimeLabel = CPU_RUNTIME_LABEL
         isLoaded = false
+    }
+
+    /** .pte 头部委托列表中出现 QnnBackend 即视为 QNN 导出（后端名位于 flatbuffer 前 64 KB）。 */
+    private fun hasQnnDelegate(file: File): Boolean {
+        val head = ByteArray(64 * 1024)
+        val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        if (n <= 0) return false
+        return String(head, 0, n, Charsets.ISO_8859_1).contains("QnnBackend")
     }
 
     /**
@@ -219,7 +231,8 @@ class ExecuTorchEngine : ImageClassifyEngine {
         const val INPUT_SIZE = 384
         const val CLASS_COUNT = 1000
         private const val DEFAULT_METHOD = "forward"
-        private const val RUNTIME_LABEL = "ExecuTorch 1.5.1 · XNNPACK（CPU）"
+        private const val CPU_RUNTIME_LABEL = "ExecuTorch 1.5.1 · XNNPACK（CPU）"
+        private const val QNN_RUNTIME_LABEL = "ExecuTorch 1.5.1 · QNN（Hexagon NPU）"
 
         // torchvision EfficientNet_V2_S_Weights.IMAGENET1K_V1 的归一化参数
         private const val MEAN_R = 0.485f

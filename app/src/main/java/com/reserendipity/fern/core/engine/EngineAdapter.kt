@@ -5,13 +5,13 @@ import com.reserendipity.fern.core.model.ModelFormat
 /**
  * 推理引擎适配器约定。
  * 当前真正可用的有：
- *  - GGUF     → llama.cpp（libfern_llama.so）
+ *  - GGUF     → llama.cpp（libfern_llama_cpu.so + libfern_llama_sd.so，CPU / OpenCL GPU / Hexagon NPU）
  *  - ONNX     → sherpa-onnx（libsherpa-onnx-jni.so，语音 ASR/TTS）
  *  - LiteRT-LM → litertlm-android SDK（liblitertlm_jni.so，对话）
  *  - MNN      → MNN 3.6.2 libllm（libfern_mnn_jni.so，对话）
  *  - ncnn     → ncnn 20261020 Vulkan/CPU（libfern_ncnn_jni.so，图像超分）
  *  - TFLite   → LiteRT 2.5.0 解释器（libLiteRt.so + liblitert_jni.so，图像分类 + 目标检测 + 图像分割；litert-gpu 加速器已随包）
- *  - ExecuTorch → executorch-android-vulkan 1.5.1（libexecutorch.so，XNNPACK / Vulkan Delegate，图像分类）
+ *  - ExecuTorch → executorch-android-qnn 1.5.1（libexecutorch.so + libqnn_executorch_backend.so，XNNPACK CPU / QNN Hexagon NPU，图像分类）
  */
 interface EngineAdapter {
     val displayName: String
@@ -43,13 +43,13 @@ object EngineRegistry {
         override val displayName = "LiteRT-LM（litertlm-android 0.19.1）"
         override val supportedFormats = setOf(ModelFormat.LITERT_LM)
         override val available = true
-        override val note = "对话 LLM：加载 .litertlm → 流式生成（默认 CPU 后端，基准测试可切 GPU）"
+        override val note = "对话 LLM：加载 .litertlm → 流式生成（默认 CPU 后端，对话页可切 GPU OpenCL，失败自动回退 CPU）"
     }
     val litert = object : EngineAdapter {
         override val displayName = "LiteRT（TFLite 解释器 2.5.0）"
         override val supportedFormats = setOf(ModelFormat.TFLITE)
         override val available = true
-        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie Multiclass 256×256 → 6 类掩码）→ Top-5、画框或彩色半透明掩码叠加（当前页面走 CPU/XNNPACK）"
+        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie Multiclass 256×256 → 6 类掩码）→ Top-5、画框或彩色半透明掩码叠加（页面默认 CPU/XNNPACK，可切 GPU OpenCL，失败回退 CPU）"
     }
     val mnn = object : EngineAdapter {
         override val displayName = "MNN（libllm 3.6.2 JNI）"
@@ -64,10 +64,10 @@ object EngineRegistry {
         override val note = "图像超分：加载 .param + .bin 超分网络 → 分块推理（Vulkan GPU 优先，自动回退 CPU）"
     }
     val executorch = object : EngineAdapter {
-        override val displayName = "ExecuTorch 1.5.1（XNNPACK / Vulkan）"
+        override val displayName = "ExecuTorch 1.5.1（XNNPACK / QNN）"
         override val supportedFormats = setOf(ModelFormat.EXECUTORCH)
         override val available = true
-        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（内置 int8 模型走 XNNPACK CPU；运行时同时内置 Vulkan Delegate）"
+        override val note = "图像分类：加载 .pte（EfficientNetV2-S，输入 1×3×384×384 NCHW）→ Top-5 结果（普通 XNNPACK 模型走 CPU；QNN 导出的 .pte 自动走 Hexagon NPU）"
     }
 
     val all: List<EngineAdapter> = listOf(

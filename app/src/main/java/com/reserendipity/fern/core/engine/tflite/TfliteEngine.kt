@@ -1,13 +1,16 @@
 package com.reserendipity.fern.core.engine.tflite
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.util.Log
 import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyPostprocess
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
+import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -25,7 +28,7 @@ import kotlin.math.max
  *  - 后处理：对输出 logits 做 softmax，取 Top-5
  *  - 同目录若存在 imagenet_classes.txt / labels.txt / classes.txt，则用作类别名
  */
-class TfliteEngine : ImageClassifyEngine {
+class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
 
     private val lock = Any()
 
@@ -40,6 +43,8 @@ class TfliteEngine : ImageClassifyEngine {
     override val engineName: String = "LiteRT 2.5.0（TFLite 解释器）"
 
     private var interpreter: Interpreter? = null
+    private var gpu: LiteRtGpuSession? = null
+    private var runtimeLabel: String = CPU_RUNTIME_LABEL
     private var inputWidth = 0
     private var inputHeight = 0
     private var outputShape: IntArray = IntArray(0)
@@ -49,7 +54,7 @@ class TfliteEngine : ImageClassifyEngine {
     private var threads = 2
     private var inputBuffer: ByteBuffer? = null
 
-    override fun load(modelPath: String, threads: Int): Result<ClassifyLoadInfo> = runCatching {
+    override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<ClassifyLoadInfo> = runCatching {
         synchronized(lock) {
             unloadLocked()
             val file = File(modelPath)
@@ -87,9 +92,31 @@ class TfliteEngine : ImageClassifyEngine {
                 require(count > 0) { "模型输出元素数无效：${outShape.contentToString()}" }
 
                 val labelInfo = loadLabels(file.parentFile, count)
+
+                var gpuSession: LiteRtGpuSession? = null
+                var label = "LiteRT 2.5.0 · CPU/XNNPACK · $boundedThreads 线程"
+                if (preferGpu) {
+                    val attempt = runCatching { LiteRtGpuSession(context, file.absolutePath) }
+                    gpuSession = attempt.getOrNull()
+                    if (gpuSession != null) {
+                        label = gpuSession.runtimeLabel
+                    } else {
+                        label = "LiteRT 2.5.0 · CPU/XNNPACK · $boundedThreads 线程（GPU 不可用回退）"
+                        Log.w(TAG, "LiteRT classify GPU init failed, fallback CPU: ${attempt.exceptionOrNull()?.message}")
+                    }
+                }
                 val elapsedMs = max(0L, (System.nanoTime() - startNs) / 1_000_000)
 
-                interpreter = interp
+                if (gpuSession != null) {
+                    runCatching { interp.close() }
+                    gpu = gpuSession
+                    interpreter = null
+                    inputBuffer = null
+                } else {
+                    interpreter = interp
+                    inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
+                        .order(ByteOrder.nativeOrder())
+                }
                 inputWidth = w
                 inputHeight = h
                 outputShape = outShape
@@ -97,8 +124,7 @@ class TfliteEngine : ImageClassifyEngine {
                 labels = labelInfo.second
                 labelsFile = labelInfo.first
                 this.threads = boundedThreads
-                inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
-                    .order(ByteOrder.nativeOrder())
+                runtimeLabel = label
                 loadedModelPath = file.absolutePath
                 isLoaded = true
 
@@ -113,19 +139,19 @@ class TfliteEngine : ImageClassifyEngine {
                     loadMs = elapsedMs,
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
-                    runtime = "LiteRT 2.5.0 · CPU/XNNPACK · $boundedThreads 线程",
+                    runtime = label,
                     inputLayout = "NHWC",
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
+                gpu?.let { runCatching { it.close() } }
+                gpu = null
                 throw t
             }
         }
     }
 
     override fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
-        val interp = interpreter ?: error("LiteRT 模型尚未加载")
-        val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
         val preStart = System.nanoTime()
         val scaled = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(inputWidth * inputHeight)
@@ -137,6 +163,40 @@ class TfliteEngine : ImageClassifyEngine {
         } finally {
             runCatching { scaled.recycle() }
         }
+        val gpuSession = gpu
+        if (gpuSession != null) {
+            val floats = FloatArray(pixels.size * 3)
+            var idx = 0
+            for (p in pixels) {
+                val r = ((p shr 16) and 0xFF) / 255f
+                val g = ((p shr 8) and 0xFF) / 255f
+                val b = (p and 0xFF) / 255f
+                floats[idx++] = (r - MEAN_R) / STD_R
+                floats[idx++] = (g - MEAN_G) / STD_G
+                floats[idx++] = (b - MEAN_B) / STD_B
+            }
+            val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
+            val inferStart = System.nanoTime()
+            gpuSession.inputs[0].writeFloat(floats)
+            gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
+            val logits = gpuSession.outputs[0].readFloat()
+            val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
+            val predictions = ClassifyPostprocess.topK(logits, labels, TOP_K)
+            return ClassifyResult(
+                predictions = predictions,
+                preprocessMs = preprocessMs,
+                inferenceMs = inferenceMs,
+                inputWidth = inputWidth,
+                inputHeight = inputHeight,
+                outputCount = outputCount,
+                labelsSource = labelsFile,
+                threads = threads,
+                runtime = runtimeLabel,
+                inputLayout = "NHWC",
+            )
+        }
+        val interp = interpreter ?: error("LiteRT 模型尚未加载")
+        val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
         buffer.rewind()
         val floats = buffer.asFloatBuffer()
         for (p in pixels) {
@@ -176,7 +236,7 @@ class TfliteEngine : ImageClassifyEngine {
             outputCount = outputCount,
             labelsSource = labelsFile,
             threads = threads,
-            runtime = "LiteRT 2.5.0 · CPU/XNNPACK · $threads 线程",
+            runtime = runtimeLabel,
             inputLayout = "NHWC",
         )
     }
@@ -188,6 +248,9 @@ class TfliteEngine : ImageClassifyEngine {
     private fun unloadLocked() {
         runCatching { interpreter?.close() }
         interpreter = null
+        gpu?.let { runCatching { it.close() } }
+        gpu = null
+        runtimeLabel = CPU_RUNTIME_LABEL
         inputBuffer = null
         labels = emptyList()
         labelsFile = null
@@ -227,6 +290,8 @@ class TfliteEngine : ImageClassifyEngine {
 
     companion object {
         const val TOP_K = 5
+        private const val TAG = "TfliteEngine"
+        private const val CPU_RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
 
         // timm / MobileNetV4 模型卡给出的 ImageNet 归一化参数
         private const val MEAN_R = 0.485f

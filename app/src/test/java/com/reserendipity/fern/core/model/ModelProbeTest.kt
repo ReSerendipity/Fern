@@ -274,7 +274,7 @@ class ModelProbeTest {
         assertEquals(ModelFormat.EXECUTORCH, r.format)
         assertTrue(r.confidence.startsWith("B"))
         assertEquals("FlatBuffer (ET12)", r.metadata.toMap()["容器"])
-        // ExecuTorch 已接入 executorch-android-vulkan 1.5.1 + XNNPACK
+        // ExecuTorch 已接入 executorch-android-qnn 1.5.1（XNNPACK CPU + QNN NPU）
         assertTrue(r.canRunNow)
         assertTrue(r.warnings.any { it.contains("图像分类") })
     }

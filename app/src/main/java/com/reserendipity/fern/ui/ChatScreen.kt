@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.engine.llama.GgufBackend
 import com.reserendipity.fern.core.model.ModelFormat
 import java.util.Locale
 
@@ -147,7 +149,11 @@ fun ChatScreen(
                                 info.nCtx > 0 -> " · max tokens ${info.nCtx}"
                                 else -> ""
                             }
-                            "$fmtLabel · ${state.nThreads} 线程$extra"
+                            val backend = when (state.formatId) {
+                                ModelFormat.LITERT_LM.id, ModelFormat.GGUF.id -> info?.backendDisplay?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                                else -> ""
+                            }
+                            "$fmtLabel$backend · ${state.nThreads} 线程$extra"
                         }
                         LoadStatus.LOADING -> "正在加载模型…"
                         LoadStatus.FAILED -> "加载失败"
@@ -164,6 +170,77 @@ fun ChatScreen(
                 if (state.loadStatus == LoadStatus.READY) {
                     TextButton(onClick = { vm.clearChat() }, enabled = !state.isGenerating) { Text("清空") }
                     TextButton(onClick = { vm.unloadModel() }, enabled = !state.isGenerating) { Text("卸载") }
+                }
+            }
+        }
+
+        // ---------------- 加速后端选择 ----------------
+        if (state.formatId == ModelFormat.GGUF.id || state.formatId == ModelFormat.LITERT_LM.id) {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                if (state.formatId == ModelFormat.GGUF.id) {
+                    var backendMenu by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "GGUF 后端",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box {
+                            TextButton(
+                                onClick = { backendMenu = true },
+                                enabled = !state.isGenerating,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                val suffix = if (state.loadStatus == LoadStatus.READY) {
+                                    state.modelInfo?.backendDisplay?.let { "（当前 $it）" }.orEmpty()
+                                } else ""
+                                Text("${state.ggufBackend.label}$suffix", style = MaterialTheme.typography.labelMedium)
+                                FernIcon(
+                                    R.drawable.ic_arrow_drop_down,
+                                    size = 18.dp,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(expanded = backendMenu, onDismissRequest = { backendMenu = false }) {
+                                GgufBackend.entries.forEach { b ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (b == state.ggufBackend) "${b.label}（已选）" else b.label) },
+                                        onClick = {
+                                            backendMenu = false
+                                            vm.setGgufBackend(b)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "GPU 加速（OpenCL）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "关闭为 CPU；GPU 加载失败会自动回退 CPU",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.litertLmGpu,
+                            onCheckedChange = { vm.setLitertLmGpu(it) },
+                            enabled = !state.isGenerating,
+                        )
+                    }
                 }
             }
         }

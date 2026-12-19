@@ -10,12 +10,25 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "llama.h"
+#include "ggml-backend.h"
+
+#ifndef FERN_JNI_PREFIX
+#define FERN_JNI_PREFIX Java_com_reserendipity_fern_engine_llama_LlamaNative_
+#endif
+#define FERN_JNI_CAT2(a, b) a##b
+#define FERN_JNI_CAT(a, b) FERN_JNI_CAT2(a, b)
+#define FERN_JNI_FN(name) FERN_JNI_CAT(FERN_JNI_PREFIX, name)
+
+#ifndef FERN_LLAMA_SNAPDRAGON
+#define FERN_LLAMA_SNAPDRAGON 0
+#endif
 
 #define LOG_TAG "FernLlama"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -31,6 +44,8 @@ struct LlamaSession {
     std::atomic<bool> cancel{false};
     std::string chat_template;     // 模型自带的 tokenizer.chat_template
     int n_ctx = 0;
+    std::vector<ggml_backend_dev_t> devices;  // 传给 llama_model_params.devices 的 NULL 结尾数组
+    std::string backend_label;     // 实际请求的设备：CPU / GPUOpenCL / HTP0
 };
 
 std::once_flag g_backend_once;
@@ -156,8 +171,20 @@ std::string apply_chatml_fallback(const std::vector<std::string> & roles,
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_loadModel(
-        JNIEnv * env, jobject /*thiz*/, jstring j_path, jint n_threads, jint n_ctx, jint n_batch, jint gpu_layers) {
+FERN_JNI_FN(loadModel)(
+        JNIEnv * env, jobject /*thiz*/, jstring j_path, jint n_threads, jint n_ctx, jint n_batch,
+        jint n_ubatch, jint gpu_layers, jstring j_device) {
+    set_last_error("");
+    std::string path = jstring_to_std(env, j_path);
+    std::string device = jstring_to_std(env, j_device);
+    if (device.empty()) device = "CPU";
+#if FERN_LLAMA_SNAPDRAGON
+    // Hexagon 后端在初始化时读取设备列表；必须在 llama_backend_init 之前设置
+    if (device.rfind("HTP", 0) == 0 || device.rfind("htp", 0) == 0) {
+        setenv("GGML_HEXAGON_DEVICES", device.c_str(), 1);
+    }
+#endif
+
     std::call_once(g_backend_once, []() {
         llama_backend_init();
         llama_log_set([](enum ggml_log_level level, const char * text, void * /*user*/) {
@@ -165,27 +192,45 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_loadModel(
         }, nullptr);
     });
 
-    set_last_error("");
-    std::string path = jstring_to_std(env, j_path);
-    LOGI("loadModel path=%s threads=%d n_ctx=%d n_batch=%d gpu_layers=%d", path.c_str(), n_threads, n_ctx, n_batch, gpu_layers);
+    LOGI("loadModel path=%s threads=%d n_ctx=%d n_batch=%d n_ubatch=%d gpu_layers=%d device=%s",
+         path.c_str(), n_threads, n_ctx, n_batch, n_ubatch, gpu_layers, device.c_str());
 
     auto * session = new LlamaSession();
     session->n_ctx = n_ctx;
+    session->backend_label = "CPU";
 
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = gpu_layers;
 
+#if FERN_LLAMA_SNAPDRAGON
+    if (device != "CPU") {
+        ggml_backend_dev_t dev = ggml_backend_dev_by_name(device.c_str());
+        if (dev == nullptr) {
+            delete session;
+            throw_illegal_state(env, "加速设备不可用：" + device);
+            return 0;
+        }
+        session->devices = {dev, nullptr};
+        model_params.devices = session->devices.data();
+        session->backend_label = device;
+        model_params.n_gpu_layers = gpu_layers > 0 ? gpu_layers : 99;
+    }
+#else
+    (void)device;
+    (void)n_ubatch;
+#endif
+
     llama_model * model = llama_model_load_from_file(path.c_str(), model_params);
     if (model == nullptr) {
         delete session;
-        throw_illegal_state(env, "无法加载模型文件（文件损坏、格式不符或内存不足）");
+        throw_illegal_state(env, "无法加载模型文件（文件损坏、格式不符、设备不可用或内存不足）");
         return 0;
     }
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = static_cast<uint32_t>(n_ctx);
     ctx_params.n_batch = static_cast<uint32_t>(n_batch);
-    ctx_params.n_ubatch = static_cast<uint32_t>(n_batch);
+    ctx_params.n_ubatch = static_cast<uint32_t>(n_ubatch > 0 ? n_ubatch : n_batch);
     ctx_params.n_threads = n_threads;
     ctx_params.n_threads_batch = n_threads;
     ctx_params.no_perf = true;
@@ -210,12 +255,13 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_loadModel(
         session->chat_template = tmpl;
     }
 
-    LOGI("loadModel ok, n_ctx=%d, hasTemplate=%d", session->n_ctx, session->chat_template.empty() ? 0 : 1);
+    LOGI("loadModel ok, n_ctx=%d, hasTemplate=%d, backend=%s", session->n_ctx,
+         session->chat_template.empty() ? 0 : 1, session->backend_label.c_str());
     return reinterpret_cast<jlong>(session);
 }
 
 JNIEXPORT void JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_freeModel(
+FERN_JNI_FN(freeModel)(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
     if (handle == 0) return;
     auto * session = reinterpret_cast<LlamaSession *>(handle);
@@ -235,7 +281,7 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_freeModel(
 }
 
 JNIEXPORT void JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_cancel(
+FERN_JNI_FN(cancel)(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
     if (handle == 0) return;
     auto * session = reinterpret_cast<LlamaSession *>(handle);
@@ -243,7 +289,7 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_cancel(
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_modelInfo(
+FERN_JNI_FN(modelInfo)(
         JNIEnv * env, jobject /*thiz*/, jlong handle) {
     if (handle == 0) return env->NewStringUTF("{}");
     auto * session = reinterpret_cast<LlamaSession *>(handle);
@@ -259,13 +305,14 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_modelInfo(
     json += "\"nCtx\":" + std::to_string(session->n_ctx) + ",";
     json += "\"nCtxTrain\":" + std::to_string(n_ctx_train) + ",";
     json += "\"nVocab\":" + std::to_string(n_vocab) + ",";
-    json += "\"hasTemplate\":" + std::string(session->chat_template.empty() ? "false" : "true");
+    json += "\"hasTemplate\":" + std::string(session->chat_template.empty() ? "false" : "true") + ",";
+    json += "\"backend\":\"" + json_escape(session->backend_label) + "\"";
     json += "}";
     return env->NewStringUTF(json.c_str());
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_buildPrompt(
+FERN_JNI_FN(buildPrompt)(
         JNIEnv * env, jobject /*thiz*/, jlong handle, jobjectArray j_roles, jobjectArray j_contents) {
     if (handle == 0) return env->NewStringUTF("");
     auto * session = reinterpret_cast<LlamaSession *>(handle);
@@ -324,7 +371,7 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_buildPrompt(
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_generate(
+FERN_JNI_FN(generate)(
         JNIEnv * env, jobject /*thiz*/, jlong handle, jstring j_prompt,
         jint max_tokens, jfloat temperature, jfloat top_p, jint top_k,
         jfloat repeat_penalty, jobject sink) {
@@ -492,14 +539,14 @@ Java_com_reserendipity_fern_engine_llama_LlamaNative_generate(
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_lastError(
+FERN_JNI_FN(lastError)(
         JNIEnv * env, jobject /*thiz*/) {
     std::string err = get_last_error();
     return env->NewStringUTF(err.c_str());
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_reserendipity_fern_engine_llama_LlamaNative_backendVersion(
+FERN_JNI_FN(backendVersion)(
         JNIEnv * env, jobject /*thiz*/) {
     const char * v = llama_version();
     return env->NewStringUTF(v != nullptr ? v : "unknown");

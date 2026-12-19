@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -148,6 +149,24 @@ fun ImageClassifyScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (m.formatId == ModelFormat.TFLITE.id) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.4~1 秒，失败自动回退 CPU",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = state.liteRtGpu,
+                                    onCheckedChange = vm::selectLiteRtGpu,
+                                    enabled = !state.running && !state.engineLoading,
+                                )
+                            }
+                        }
                         if (m.formatId == ModelFormat.ONNX.id) {
                             Spacer(Modifier.height(8.dp))
                             Column {

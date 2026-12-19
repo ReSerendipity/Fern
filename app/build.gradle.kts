@@ -97,12 +97,15 @@ dependencies {
     // LiteRT GPU 加速器（OpenCL/OpenGL 原生库 libLiteRtClGlAccelerator.so）
     implementation("com.google.ai.edge.litert:litert-gpu:2.5.0")
 
-    // ExecuTorch：PyTorch 官方端侧运行时（libexecutorch.so 已内置 XNNPACK，libexecutorch 仅 arm64-v8a/x86_64）
+    // ExecuTorch：PyTorch 官方端侧运行时（libexecutorch.so 内置 XNNPACK + QNN 后端，仅 arm64-v8a/x86_64）
     // 传递依赖 fbjni 0.7.0（libfbjni.so）、nativeloader 0.10.5（纯 jar）；1.5.1 的 class 为 Java 11
-    implementation("org.pytorch:executorch-android-vulkan:1.5.1")
+    // QNN AAR 携带 libqnn_executorch_backend.so，复用 APK 内经 qnn-runtime 打包的 QNN HTP 厂商库；与 Vulkan AAR 互斥（同名 libexecutorch.so）
+    implementation("org.pytorch:executorch-android-qnn:1.5.1")
 
     // ONNX Runtime：微软官方 ONNX 推理运行时，QNN 版内置 QNN EP，并经 qnn-runtime 提供 HTP/GPU 厂商库
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
+    // 显式升级 QNN 厂商库到 2.43.0，与 ExecuTorch QNN 导出所用 QAIRT 2.43 SDK 对齐（ORT 1.29.0 默认传递 2.42.0，无法加载 2.43 的 context binary）
+    implementation("com.qualcomm.qti:qnn-runtime:2.43.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

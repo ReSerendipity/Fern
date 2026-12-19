@@ -54,7 +54,7 @@ interface ImageClassifyEngine {
     val loadedModelPath: String?
     val engineName: String
 
-    fun load(modelPath: String, threads: Int = 4): Result<ClassifyLoadInfo>
+    fun load(modelPath: String, threads: Int = 4, preferGpu: Boolean = false): Result<ClassifyLoadInfo>
 
     /** 同步推理；调用方应放在 IO 线程。 */
     fun classify(bitmap: Bitmap): ClassifyResult

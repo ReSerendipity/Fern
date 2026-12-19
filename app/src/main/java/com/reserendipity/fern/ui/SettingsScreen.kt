@@ -154,13 +154,13 @@ fun SettingsScreen() {
 
         // ---------------- 引擎信息 ----------------
         DeviceCard(title = "推理引擎", icon = R.drawable.ic_build) {
-            InfoRow("llama.cpp", "libfern_llama.so · 静态编入 · 版本 ${llamaVersion ?: "检测中…"}")
+            InfoRow("llama.cpp", "libfern_llama_cpu.so（CPU 静态）+ libfern_llama_sd.so + Snapdragon 运行时（OpenCL / Hexagon HTP）· 版本 ${llamaVersion ?: "检测中…"} · GGUF 对话支持自动 / CPU / OpenCL GPU / Hexagon NPU")
             InfoRow("sherpa-onnx", "libsherpa-onnx-jni.so · 自编译 · ONNX Runtime 1.28.2 静态库")
-            InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · 默认 CPU 后端（基准可切 GPU）")
-            InfoRow("LiteRT（TFLite）", "litert 2.5.0 + litert-gpu 2.5.0 · libLiteRt.so + liblitert_jni.so + libLiteRtClGlAccelerator.so · 图像分类 + 目标检测 + 图像分割（CPU/XNNPACK）")
-            InfoRow("ExecuTorch", "executorch-android-vulkan 1.5.1 · libexecutorch.so（XNNPACK + Vulkan Delegate）+ libfbjni.so · 图像分类")
-            InfoRow("ONNX Runtime", "onnxruntime-android-qnn 1.29.0 · libonnxruntime.so + libonnxruntime4j_jni.so + QNN HTP 厂商库 · 图像分类（自动 / CPU / XNNPACK / NNAPI / QNN NPU，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
-            InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · 默认 CPU 后端（基准可切 OpenCL）")
+            InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · 对话页可切 GPU（OpenCL，失败自动回退 CPU）")
+            InfoRow("LiteRT（TFLite）", "litert 2.5.0 + litert-gpu 2.5.0 · libLiteRt.so + liblitert_jni.so + libLiteRtClGlAccelerator.so · 图像分类 + 目标检测 + 图像分割（页面可切 GPU OpenCL，失败回退 CPU/XNNPACK）")
+            InfoRow("ExecuTorch", "executorch-android-qnn 1.5.1 · libexecutorch.so（XNNPACK + QNN 后端）+ libqnn_executorch_backend.so + libfbjni.so · 图像分类（QNN 导出的 .pte 自动走 Hexagon NPU）")
+            InfoRow("ONNX Runtime", "onnxruntime-android-qnn 1.29.0 · qnn-runtime 2.43.0 · libonnxruntime.so + libonnxruntime4j_jni.so + QNN HTP 厂商库 · 图像分类（自动 / CPU / XNNPACK / NNAPI / QNN NPU，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
+            InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · 默认 CPU（OpenCL 基准下无稳定收益，未暴露 UI）")
             InfoRow("ncnn", "libfern_ncnn_jni.so · 静态链接 ${ncnnVersion ?: "检测中…"} + glslang · Vulkan/CPU 图像超分")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
         }

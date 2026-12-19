@@ -18,6 +18,7 @@ import com.reserendipity.fern.core.engine.executorch.ExecuTorchEngine
 import com.reserendipity.fern.core.engine.litertlm.LitertLmEngine
 import com.reserendipity.fern.core.engine.llama.ChatTurn
 import com.reserendipity.fern.core.engine.llama.GenParams
+import com.reserendipity.fern.core.engine.llama.GgufBackend
 import com.reserendipity.fern.core.engine.llama.LlamaEngine
 import com.reserendipity.fern.core.engine.mnn.MnnEngine
 import com.reserendipity.fern.core.engine.ncnn.NcnnEngine
@@ -43,7 +44,7 @@ import java.util.Locale
  *   detect/efficientdet_lite0_detection.tflite
  *   ncnn/RealESRGAN_x4plus_anime_6B.{param,bin}
  *   executorch/efficientnet_v2_s_xnnpack_int8.pte
- *   executorch/efficientnet_v2_s_vulkan_fp32.pte（Vulkan 对照）
+ *   executorch/efficientnet_v2_s_qnn_fp16.pte（QNN HTP/Hexagon NPU 对照）
  *   executorch/efficientnet_v2_s_xnnpack_fp32.pte（XNNPACK fp32 对照）
  *   litertlm/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm
  *   gguf/Qwen3-0.6B-Q4_K_M.gguf
@@ -189,8 +190,8 @@ class AccelBenchmarkInstrumentedTest {
         }
 
     @Test
-    fun benchmarkExecuTorchVulkan() {
-        benchmarkExecuTorchFile("executorch/efficientnet_v2_s_vulkan_fp32.pte", "EXECUTORCH_VULKAN")
+    fun benchmarkExecuTorchQnn() {
+        benchmarkExecuTorchFile("executorch/efficientnet_v2_s_qnn_fp16.pte", "EXECUTORCH_QNN")
     }
 
     @Test
@@ -206,7 +207,7 @@ class AccelBenchmarkInstrumentedTest {
             val e = ExecuTorchEngine()
             val info = e.load(pte.absolutePath, 4).getOrThrow()
             val maps = runCatching { File("/proc/self/maps").readText() }.getOrDefault("")
-            log("$label libvulkan=${maps.contains("libvulkan.so")} libOpenCL=${maps.contains("libOpenCL.so")}")
+            log("$label libqnn=${maps.contains("libqnn_executorch_backend.so")} libQnnHtp=${maps.contains("libQnnHtp.so")} libvulkan=${maps.contains("libvulkan.so")}")
             val times = ArrayList<Long>()
             var top = ""
             repeat(5) {
@@ -455,30 +456,40 @@ class AccelBenchmarkInstrumentedTest {
 
     @Test
     fun benchmarkGguf() {
-        benchmarkGgufBackend(gpuLayers = 0)
+        benchmarkGgufBackend(GgufBackend.CPU)
     }
 
     @Test
     fun benchmarkGgufGpu() {
-        benchmarkGgufBackend(gpuLayers = 99)
+        benchmarkGgufBackend(GgufBackend.AUTO)
     }
 
-    private fun benchmarkGgufBackend(gpuLayers: Int) {
-        val label = if (gpuLayers > 0) "GPU" else "CPU"
-        log("GGUF start gpuLayers=$gpuLayers")
+    @Test
+    fun benchmarkGgufOpenCl() {
+        benchmarkGgufBackend(GgufBackend.OPENCL)
+    }
+
+    @Test
+    fun benchmarkGgufHtp() {
+        benchmarkGgufBackend(GgufBackend.HTP)
+    }
+
+    private fun benchmarkGgufBackend(backend: GgufBackend) {
+        val label = backend.name
+        log("GGUF start backend=$backend")
         val gguf = File(root, "gguf/Qwen3-0.6B-Q4_K_M.gguf")
         if (!gguf.exists()) return
         safe("GGUF[$label]") {
             val e = LlamaEngine()
             val t0 = System.currentTimeMillis()
-            val r = e.load(gguf.absolutePath, 4, 2048, 512, gpuLayers = gpuLayers)
+            val r = e.load(gguf.absolutePath, 4, 2048, 512, backend = backend)
             val loadMs = System.currentTimeMillis() - t0
             if (r.isFailure) {
                 log("GGUF[$label] FAIL load=${loadMs}ms: ${r.exceptionOrNull()?.message}")
                 return@safe
             }
             val maps = runCatching { File("/proc/self/maps").readText() }.getOrDefault("")
-            log("GGUF[$label] loaded load=${loadMs}ms libvulkan=${maps.contains("libvulkan.so")} desc=${r.getOrNull()?.desc}")
+            log("GGUF[$label] loaded load=${loadMs}ms native=${e.activeNativeLabel} backend=${r.getOrNull()?.backend} libOpenCL=${maps.contains("libOpenCL.so")} desc=${r.getOrNull()?.backendDisplay} ${r.getOrNull()?.desc}")
             val prompt = "用一句话介绍你自己"
             val p = e.buildPrompt(listOf(ChatTurn("system", "你是 Fern，一个运行在手机本地的 AI 助手。"), ChatTurn("user", prompt)))
             for (round in 1..3) {
