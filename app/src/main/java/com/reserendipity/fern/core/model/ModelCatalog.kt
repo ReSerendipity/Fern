@@ -75,6 +75,7 @@ object ModelCatalog {
     private const val REPO_QWEN25_15 = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
     private const val REPO_QWEN3_4B_2507 = "unsloth/Qwen3-4B-Instruct-2507-GGUF"
     private const val REPO_QWEN3_8B = "Qwen/Qwen3-8B-GGUF"
+    private const val REPO_MINICPM5_15B = "bartowski/MiniCPM5-15B-A2.5B-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
@@ -170,6 +171,23 @@ object ModelCatalog {
             entryFile = "Qwen3-8B-Q4_K_M.gguf",
             recommendedRam = "≥ 12 GB",
             tags = listOf("Qwen3", "8B", "需 16GB 内存"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "minicpm5-15b-a2.5b-iq2s",
+            name = "MiniCPM5-15B-A2.5B",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "15B-A2.5B · IQ2_S",
+            description = "15B 总参 / 2.5B 激活的 MoE 对话模型（IQ2_S，约 4.93 GiB）；真机实测 Hexagon HTP 约 10 tok/s、CPU 约 8–10 tok/s，支持深度思考与非思考模式；建议 16GB 内存机型（加载门槛约需 7GB 可用内存，低内存设备会提前拦截提示）。",
+            files = listOf(RemoteFile("MiniCPM5-15B-A2.5B-IQ2_S.gguf", 5_289_284_896L, "b6cba7ba0131a7aaab72d463a6ef2ca1c57ceb99f6ba805bd3f9b829147f6d5c")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_MINICPM5_15B,
+                DownloadSource.HF_MIRROR to REPO_MINICPM5_15B,
+            ),
+            entryFile = "MiniCPM5-15B-A2.5B-IQ2_S.gguf",
+            recommendedRam = "≥ 16 GB",
+            tags = listOf("MiniCPM5", "MoE", "15B-A2.5B", "需 16GB 内存"),
             license = "Apache-2.0",
         ),
         CatalogModel(
