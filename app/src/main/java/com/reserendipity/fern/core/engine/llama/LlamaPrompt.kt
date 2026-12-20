@@ -49,3 +49,30 @@ internal fun buildMiniCpm5Prompt(messages: List<ChatTurn>, disableThinking: Bool
     }
     return out.toString()
 }
+
+/**
+ * Phi-4-mini-instruct 的 GGUF 文件未携带 tokenizer.chat_template 元数据，
+ * llama.cpp 会退回 ChatML 兜底，导致指令遵循和推理质量明显下降。
+ * 官方 tokenizer_config.json 中的模板为：
+ * `<|role|>content<|end|>` 拼接，最后追加 `<|assistant|>`。
+ */
+internal fun isPhi4MiniModel(desc: String, path: String): Boolean {
+    val d = desc.lowercase()
+    val p = path.lowercase()
+    return d.contains("phi-4-mini") || d.contains("phi4-mini") ||
+        p.contains("phi-4-mini") || p.contains("phi4-mini") || p.contains("phi_4_mini")
+}
+
+internal fun buildPhi4MiniPrompt(messages: List<ChatTurn>): String {
+    val out = StringBuilder()
+    for (message in messages) {
+        out.append('<')
+            .append('|')
+            .append(message.role)
+            .append("|>")
+            .append(message.content)
+            .append("<|end|>")
+    }
+    out.append("<|assistant|>")
+    return out.toString()
+}

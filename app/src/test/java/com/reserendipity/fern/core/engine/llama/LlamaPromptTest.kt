@@ -60,4 +60,43 @@ class LlamaPromptTest {
         assertFalse(isMiniCpm5Model("Qwen3 8B Q4_K_M", "Qwen3-8B-Q4_K_M.gguf"))
         assertFalse(isMiniCpm5Model("qwen2.5 1.5B", "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
     }
+
+    @Test
+    fun phi4_mini_prompt_matches_official_template() {
+        val prompt = buildPhi4MiniPrompt(
+            listOf(
+                ChatTurn("system", "你是 Fern"),
+                ChatTurn("user", "9.11 和 9.9 哪个大？"),
+            ),
+        )
+        assertEquals(
+            "<|system|>你是 Fern<|end|><|user|>9.11 和 9.9 哪个大？<|end|><|assistant|>",
+            prompt,
+        )
+    }
+
+    @Test
+    fun phi4_mini_prompt_keeps_multi_turn_history_without_extra_newlines() {
+        val prompt = buildPhi4MiniPrompt(
+            listOf(
+                ChatTurn("system", "你是 Fern"),
+                ChatTurn("user", "第一问"),
+                ChatTurn("assistant", "第一答"),
+                ChatTurn("user", "第二问"),
+            ),
+        )
+        assertEquals(
+            "<|system|>你是 Fern<|end|><|user|>第一问<|end|><|assistant|>第一答<|end|><|user|>第二问<|end|><|assistant|>",
+            prompt,
+        )
+    }
+
+    @Test
+    fun phi4_mini_detection_uses_path_or_desc() {
+        assertTrue(isPhi4MiniModel("phi3 3B Q4_K - Medium", "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf"))
+        assertTrue(isPhi4MiniModel("unknown", "Phi-4-mini-instruct-Q4_K_M.gguf"))
+        assertTrue(isPhi4MiniModel("unknown", "phi_4_mini-instruct.gguf"))
+        assertFalse(isPhi4MiniModel("Qwen3 8B Q4_K_M", "Qwen3-8B-Q4_K_M.gguf"))
+        assertFalse(isPhi4MiniModel("minicpm5_moe", "MiniCPM5-15B-A2.5B-IQ2_S.gguf"))
+    }
 }
