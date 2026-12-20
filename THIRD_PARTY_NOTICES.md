@@ -64,6 +64,14 @@ Fern 自身以 **Apache License 2.0** 发布（见根目录 `LICENSE`）。
 | Qwen3-8B Q4_K_M（`Qwen/Qwen3-8B-GGUF`） | Apache-2.0 | 量化衍生品沿用原模型许可 |
 | Qwen2.5-1.5B-Instruct Q4_K_M（`Qwen/Qwen2.5-1.5B-Instruct-GGUF`） | Apache-2.0 | 可商用 |
 | MiniCPM5-15B-A2.5B IQ2_S（`bartowski/MiniCPM5-15B-A2.5B-GGUF`） | Apache-2.0 | 量化衍生品沿用 OpenBMB/MiniCPM5-15B-A2.5B 许可 |
+| Gemma 3 1B IT Q4_K_M（`bartowski/google_gemma-3-1b-it-GGUF`） | Gemma Terms of Use | 量化衍生品沿用 Google Gemma 3 许可；商用/分发须遵守 Gemma Terms of Use |
+| GLM-Edge-1.5B-Chat Q4_K_M（ModelScope `ZhipuAI/glm-edge-1.5b-chat-gguf` / HF 镜像 `zai-org/glm-edge-1.5b-chat-gguf`） | GLM-Edge License（自定义） | 商用需按上游要求登记并标注 Built with GLM-Edge；量化衍生品沿用原许可 |
+| SmolLM2-1.7B-Instruct Q4_K_M（`bartowski/SmolLM2-1.7B-Instruct-GGUF`） | Apache-2.0 | 量化衍生品沿用 HuggingFace SmolLM2 许可；英文单语模型 |
+| DeepSeek-R1-Distill-Qwen-1.5B Q4_K_M（`bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF`） | MIT | 量化衍生品沿用 DeepSeek-R1-Distill-Qwen 许可 |
+| Llama 3.2 3B Instruct Q4_K_M（`bartowski/Llama-3.2-3B-Instruct-GGUF`） | Llama 3.2 Community License | 量化衍生品沿用 Meta Llama 3.2 许可；再分发须附许可与可接受使用政策 |
+| Mistral-7B-Instruct-v0.3 Q4_K_M（`bartowski/Mistral-7B-Instruct-v0.3-GGUF`） | Apache-2.0 | 量化衍生品沿用 Mistral 许可 |
+| InternLM2.5-7B-Chat Q4_K_M（`bartowski/internlm2_5-7b-chat-gguf`） | InternLM 自定义许可（代码 Apache-2.0，权重商用需申请） | 量化衍生品沿用 InternLM2.5 权重许可；GGUF 特殊 token 经转换被改写 |
+| Phi-4-mini-instruct Q4_K_M（`bartowski/microsoft_Phi-4-mini-instruct-GGUF`） | MIT | 量化衍生品沿用 Microsoft Phi-4-mini 许可；GGUF 无内嵌 chat_template，由应用按官方模板渲染 |
 | Qwen3-0.6B · LiteRT-LM 动态 int4（`litert-community/Qwen3-0.6B`，`Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`） | Apache-2.0 | Google LiteRT 社区转换的官方容器版本，沿用 Qwen3 许可 |
 | Qwen3-0.6B · MNN HQQ 4-bit（ModelScope `MNN/Qwen3-0.6B-MNN`：`config.json`、`llm_config.json`、`llm.mnn`、`llm.mnn.weight`、`tokenizer.mtok`） | Apache-2.0 | 阿里 MNN 官方导出的量化版本，仓库 LICENSE 为 Apache License 2.0，沿用 Qwen3 许可 |
 | SenseVoice-Small int8（`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`） | Apache-2.0；FunASR 另有 MODEL_LICENSE v1.1 | FunASR 协议要求注明出处、保留模型名称；Fern 的模型目录中已展示模型名与仓库 |

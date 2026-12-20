@@ -52,4 +52,12 @@ class ModelMemoryGuardTest {
         assertNull(ModelMemoryGuard.memoryLoadError(1024L * mib, 0L, ModelFormat.GGUF.id))
         assertEquals(0L, ModelMemoryGuard.requiredBytes(0L, ModelFormat.GGUF.id))
     }
+
+    @Test
+    fun parses_mem_available_from_proc_meminfo() {
+        val text = "MemTotal:       15469988 kB\nMemFree:          319068 kB\nMemAvailable:    8978400 kB\n"
+        assertEquals(8_978_400L * 1024L, ModelMemoryGuard.parseMemAvailableBytes(text))
+        assertEquals(0L, ModelMemoryGuard.parseMemAvailableBytes("MemTotal: 15469988 kB\n"))
+        assertEquals(0L, ModelMemoryGuard.parseMemAvailableBytes("MemAvailable: not-a-number kB\n"))
+    }
 }

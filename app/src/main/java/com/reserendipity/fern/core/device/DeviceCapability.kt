@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
+import com.reserendipity.fern.core.model.ModelMemoryGuard
 import java.io.File
 import kotlin.math.max
 
@@ -116,7 +117,8 @@ object DeviceCapabilityDetector {
         // 粗略预算：给模型权重留总内存的 ~35%，并限制在 512MB ~ 4GB
         val budget = ((mem.totalMem / 1024L / 1024L) * 35 / 100).coerceIn(512L, 4096L) * 1024L * 1024L
         val totalGb = mem.totalMem / 1024.0 / 1024.0 / 1024.0
-        val availGb = mem.availMem / 1024.0 / 1024.0 / 1024.0
+        val availRamBytes = max(mem.availMem, ModelMemoryGuard.readAvailableBytes(context))
+        val availGb = availRamBytes / 1024.0 / 1024.0 / 1024.0
 
         val suggestions = buildList {
             when {
@@ -161,7 +163,7 @@ object DeviceCapabilityDetector {
             supportsDotprod = hasDotprod,
             supportsBf16 = hasBf16,
             totalRamBytes = mem.totalMem,
-            availRamBytes = mem.availMem,
+            availRamBytes = availRamBytes,
             appHeapLimitBytes = max(heapLimit, 0L),
             dataFreeBytes = freeBytes,
             dataTotalBytes = totalBytes,

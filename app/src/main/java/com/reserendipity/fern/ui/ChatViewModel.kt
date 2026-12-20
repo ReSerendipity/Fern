@@ -1,6 +1,5 @@
 package com.reserendipity.fern.ui
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -189,11 +188,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
         val threads = container.deviceCapability.recommendedThreads
         val memoryError = runCatching {
-            val am = container.appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                ?: return@runCatching null
-            val info = ActivityManager.MemoryInfo()
-            am.getMemoryInfo(info)
-            ModelMemoryGuard.memoryLoadError(info.availMem, inst.sizeBytes, inst.formatId)
+            ModelMemoryGuard.memoryLoadError(
+                ModelMemoryGuard.readAvailableBytes(container.appContext),
+                inst.sizeBytes,
+                inst.formatId,
+            )
         }.getOrNull()
         if (memoryError != null) {
             _state.value = ChatUiState(

@@ -10,9 +10,9 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(16, ModelCatalog.models.size)
-        assertEquals(16, ModelCatalog.models.map { it.id }.toSet().size)
-        assertEquals(6, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
+        assertEquals(24, ModelCatalog.models.size)
+        assertEquals(24, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(14, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
@@ -164,5 +164,38 @@ class ModelCatalogTest {
         ModelCatalog.models.filter { it.task == ModelTask.ASR || it.task == ModelTask.TTS }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
         }
+    }
+
+    @Test
+    fun tested_family_gguf_models_are_registered_with_licenses() {
+        val expected = mapOf(
+            "gemma3-1b-it-q4km" to "Gemma Terms of Use",
+            "glm-edge-1.5b-chat-q4km" to "GLM-Edge License",
+            "smollm2-1.7b-instruct-q4km" to "Apache-2.0",
+            "deepseek-r1-distill-qwen-1.5b-q4km" to "MIT",
+            "llama-3.2-3b-instruct-q4km" to "Llama 3.2 Community License",
+            "mistral-7b-instruct-v0.3-q4km" to "Apache-2.0",
+            "internlm2.5-7b-chat-q4km" to "InternLM 自定义许可",
+            "phi-4-mini-instruct-q4km" to "MIT",
+        )
+        expected.forEach { (id, licensePart) ->
+            val model = ModelCatalog.byId(id)
+            assertNotNull("missing $id", model)
+            assertEquals(ModelTask.CHAT, model!!.task)
+            assertEquals(ModelFormat.GGUF, model.format)
+            assertTrue("$id license=${model.license}", model.license.contains(licensePart))
+            assertTrue("$id should describe RMX5010 test data", model.description.contains("RMX5010 真机实测"))
+            assertNotNull("$id must have both sources", model.sources[DownloadSource.MODELSCOPE])
+            assertNotNull("$id must have both sources", model.sources[DownloadSource.HF_MIRROR])
+        }
+        // GLM-Edge 在 ModelScope 与 hf-mirror 的仓库组织名不同
+        assertEquals(
+            "ZhipuAI/glm-edge-1.5b-chat-gguf",
+            ModelCatalog.byId("glm-edge-1.5b-chat-q4km")!!.sources[DownloadSource.MODELSCOPE],
+        )
+        assertEquals(
+            "zai-org/glm-edge-1.5b-chat-gguf",
+            ModelCatalog.byId("glm-edge-1.5b-chat-q4km")!!.sources[DownloadSource.HF_MIRROR],
+        )
     }
 }

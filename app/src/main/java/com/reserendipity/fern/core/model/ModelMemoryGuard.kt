@@ -1,9 +1,12 @@
 package com.reserendipity.fern.core.model
 
+import android.app.ActivityManager
+import android.content.Context
+import java.io.File
 import java.util.Locale
 
 /**
- * 加载前内存门槛：在模型被原生运行时加载之前，用 ActivityManager.MemoryInfo.availMem 做一次粗粒度保护，
+ * 加载前内存门槛：在模型被原生运行时加载之前，用可用内存做一次粗粒度保护，
  * 避免低内存设备加载 1.7B / 1.5B 对话模型时直接触发原生 OOM 或被系统杀进程。
  * 规则是纯函数，JVM 单测可直接覆盖。
  */
@@ -48,5 +51,35 @@ object ModelMemoryGuard {
         bytes >= GIB -> String.format(Locale.US, "%.2f GiB", bytes.toDouble() / GIB)
         bytes >= MIB -> String.format(Locale.US, "%.0f MiB", bytes.toDouble() / MIB)
         else -> String.format(Locale.US, "%.1f MiB", bytes.toDouble() / MIB)
+    }
+
+    /**
+     * 读取当前可用内存。Android 的 [ActivityManager.MemoryInfo.availMem] 在部分机型（如 Android 16 +
+     * KReclaimable 较大时）只统计 MemFree + Cached，会明显低于内核的 MemAvailable；这里同时读取
+     * `/proc/meminfo` 的 MemAvailable，取两者较大值，避免把可回收内存误判为不足。
+     */
+    fun readAvailableBytes(context: Context): Long {
+        var best = 0L
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return@runCatching
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (info.availMem > best) best = info.availMem
+        }
+        runCatching {
+            val file = File("/proc/meminfo")
+            if (!file.canRead()) return@runCatching
+            val memAvailable = parseMemAvailableBytes(file.readText())
+            if (memAvailable > best) best = memAvailable
+        }
+        return best
+    }
+
+    /** 解析 `/proc/meminfo` 中的 `MemAvailable: <n> kB`；缺失或格式异常时返回 0。 */
+    internal fun parseMemAvailableBytes(memInfo: String): Long {
+        val line = memInfo.lineSequence().firstOrNull { it.startsWith("MemAvailable:") } ?: return 0L
+        val kb = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: return 0L
+        return if (kb > 0L) kb * 1024L else 0L
     }
 }

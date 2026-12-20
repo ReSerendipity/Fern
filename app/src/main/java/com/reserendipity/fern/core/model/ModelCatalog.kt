@@ -76,6 +76,15 @@ object ModelCatalog {
     private const val REPO_QWEN3_4B_2507 = "unsloth/Qwen3-4B-Instruct-2507-GGUF"
     private const val REPO_QWEN3_8B = "Qwen/Qwen3-8B-GGUF"
     private const val REPO_MINICPM5_15B = "bartowski/MiniCPM5-15B-A2.5B-GGUF"
+    private const val REPO_GEMMA3_1B = "bartowski/google_gemma-3-1b-it-GGUF"
+    private const val REPO_GLM_EDGE_15B_MS = "ZhipuAI/glm-edge-1.5b-chat-gguf"
+    private const val REPO_GLM_EDGE_15B_HF = "zai-org/glm-edge-1.5b-chat-gguf"
+    private const val REPO_SMOLLM2_17B = "bartowski/SmolLM2-1.7B-Instruct-GGUF"
+    private const val REPO_DEEPSEEK_R1_QWEN_15B = "bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF"
+    private const val REPO_LLAMA32_3B = "bartowski/Llama-3.2-3B-Instruct-GGUF"
+    private const val REPO_MISTRAL_7B_V03 = "bartowski/Mistral-7B-Instruct-v0.3-GGUF"
+    private const val REPO_INTERNLM25_7B = "bartowski/internlm2_5-7b-chat-gguf"
+    private const val REPO_PHI4_MINI = "bartowski/microsoft_Phi-4-mini-instruct-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
@@ -189,6 +198,142 @@ object ModelCatalog {
             recommendedRam = "≥ 16 GB",
             tags = listOf("MiniCPM5", "MoE", "15B-A2.5B", "需 16GB 内存"),
             license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "gemma3-1b-it-q4km",
+            name = "Gemma 3 1B IT",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1B · Q4_K_M",
+            description = "Google Gemma 3 1B IT，约 806 MB，内嵌 Gemma 3 聊天模板。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样 0.7/0.8/topK 40/repeat 1.1）：Hexagon HTP0 约 58–59 tok/s、OpenCL 约 45 tok/s、CPU 约 30–31 tok/s，三后端可稳定运行；HTP 下 P1/P2/P4 正确、鸡兔同笼 P3 未答对。",
+            files = listOf(RemoteFile("google_gemma-3-1b-it-Q4_K_M.gguf", 806_058_496L, "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_GEMMA3_1B,
+                DownloadSource.HF_MIRROR to REPO_GEMMA3_1B,
+            ),
+            entryFile = "google_gemma-3-1b-it-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Gemma 3", "Google", "轻量"),
+            license = "Gemma Terms of Use",
+        ),
+        CatalogModel(
+            id = "glm-edge-1.5b-chat-q4km",
+            name = "GLM-Edge-1.5B-Chat",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1.5B · Q4_K_M",
+            description = "智谱 GLM-Edge-1.5B-Chat，约 980 MB，内嵌 GLM-Edge 模板，训练上下文 2048（应用固定 n_ctx=4096）。RMX5010 真机实测（4 线程、默认采样）：Hexagon HTP0 约 50–52 tok/s、OpenCL 约 42 tok/s、CPU 约 25 tok/s，三后端可运行；HTP 下 P1/P2/P4 正确、P3 错误；许可证 GLM-Edge License，商用需登记并标注 Built with GLM-Edge。",
+            files = listOf(RemoteFile("ggml-model-Q4_K_M.gguf", 980_470_144L, "c78e1b978b44cd4d88d4bdc81ada1ca26b0089c502704c4e527ff6dc11e08f75")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_GLM_EDGE_15B_MS,
+                DownloadSource.HF_MIRROR to REPO_GLM_EDGE_15B_HF,
+            ),
+            entryFile = "ggml-model-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("GLM-Edge", "智谱", "中文", "2K 训练上下文"),
+            license = "GLM-Edge License（商用需登记并标注 Built with GLM-Edge）",
+        ),
+        CatalogModel(
+            id = "smollm2-1.7b-instruct-q4km",
+            name = "SmolLM2-1.7B-Instruct",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1.7B · Q4_K_M",
+            description = "HuggingFace SmolLM2-1.7B-Instruct，约 1.06 GB，内嵌 ChatML 模板，英文单语模型。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 44–46 tok/s、OpenCL 约 37 tok/s、CPU 约 15–22 tok/s，三后端可运行；默认中文系统提示下中文输出乱码、简单算术也不稳定，更适合英文场景。",
+            files = listOf(RemoteFile("SmolLM2-1.7B-Instruct-Q4_K_M.gguf", 1_055_609_824L, "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_SMOLLM2_17B,
+                DownloadSource.HF_MIRROR to REPO_SMOLLM2_17B,
+            ),
+            entryFile = "SmolLM2-1.7B-Instruct-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("SmolLM2", "HuggingFace", "英文单语"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "deepseek-r1-distill-qwen-1.5b-q4km",
+            name = "DeepSeek-R1-Distill-Qwen-1.5B",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "1.5B · Q4_K_M · 思考型",
+            description = "DeepSeek-R1-Distill-Qwen-1.5B，约 1.12 GB，qwen2 架构并内嵌 DeepSeek 思考模板。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 47 tok/s、CPU 约 18–19 tok/s、OpenCL 约 31–34 tok/s，三后端可运行；思考输出约 80–300 tokens，P3 在 HTP 触及 1024 token 上限，OpenCL 出现反复自我否定与答错，建议优先 HTP0/CPU。",
+            files = listOf(RemoteFile("DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf", 1_117_320_800L, "1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_DEEPSEEK_R1_QWEN_15B,
+                DownloadSource.HF_MIRROR to REPO_DEEPSEEK_R1_QWEN_15B,
+            ),
+            entryFile = "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("DeepSeek", "R1 蒸馏", "思考型"),
+            license = "MIT",
+        ),
+        CatalogModel(
+            id = "llama-3.2-3b-instruct-q4km",
+            name = "Llama 3.2 3B Instruct",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "3B · Q4_K_M",
+            description = "Meta Llama 3.2 3B Instruct，约 2.02 GB，内嵌 Llama 3 模板。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 24–25 tok/s、OpenCL 约 20–21 tok/s、CPU 约 13 tok/s，三后端可运行、中文表达好；限定只答数字的 P1/P2 在三后端均答错（394 / 9.11），HTP 下应用题 P3、开放题 P5 与巴黎 P4 正确，质量受提示方式影响。",
+            files = listOf(RemoteFile("Llama-3.2-3B-Instruct-Q4_K_M.gguf", 2_019_377_696L, "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_LLAMA32_3B,
+                DownloadSource.HF_MIRROR to REPO_LLAMA32_3B,
+            ),
+            entryFile = "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Llama", "Meta", "3B", "中文友好"),
+            license = "Llama 3.2 Community License",
+        ),
+        CatalogModel(
+            id = "mistral-7b-instruct-v0.3-q4km",
+            name = "Mistral-7B-Instruct-v0.3",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "7B · Q4_K_M",
+            description = "Mistral-7B-Instruct-v0.3，约 4.37 GB，内嵌 Mistral 模板。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 12 tok/s（加载约 4.7 s）、OpenCL 约 11.2–11.4 tok/s（加载约 13.1 s）、CPU 约 4.1 tok/s（预填充约 22–23 s，PSS 约 4.82 GB），三后端可运行；CPU/OpenCL 的 P1/P2 答对，HTP 的 P1 与 P3/P5 答错、P4 正确。",
+            files = listOf(RemoteFile("Mistral-7B-Instruct-v0.3-Q4_K_M.gguf", 4_372_812_000L, "1270d22c0fbb3d092fb725d4d96c457b7b687a5f5a715abe1e818da303e562b6")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_MISTRAL_7B_V03,
+                DownloadSource.HF_MIRROR to REPO_MISTRAL_7B_V03,
+            ),
+            entryFile = "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+            recommendedRam = "≥ 12 GB",
+            tags = listOf("Mistral", "7B", "需 12GB 内存"),
+            license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "internlm2.5-7b-chat-q4km",
+            name = "InternLM2.5-7B-Chat",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "7B · Q4_K_M",
+            description = "上海 AI Lab InternLM2.5-7B-Chat，约 4.71 GB，internlm2 架构并内嵌 ChatML 模板。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 11.7 tok/s（加载约 5.4 s）、OpenCL 约 10.9 tok/s（加载约 13.7 s）、CPU 约 4.0 tok/s（预填充约 20 s，PSS 约 5.0 GB），三后端可运行；OpenCL 的 P3/P4 正确，P2 在三后端均误答 9.11；该 GGUF 特殊 token 被改写，输出可能夹带 <|im_end|> 或 [UNUSED_TOKEN_*]。",
+            files = listOf(RemoteFile("internlm2_5-7b-chat-Q4_K_M.gguf", 4_712_768_640L, "97b4f99b2e342831e0f9220f64f2f056f8836cc4b17c018fcabcdd292d2a6076")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_INTERNLM25_7B,
+                DownloadSource.HF_MIRROR to REPO_INTERNLM25_7B,
+            ),
+            entryFile = "internlm2_5-7b-chat-Q4_K_M.gguf",
+            recommendedRam = "≥ 12 GB",
+            tags = listOf("InternLM", "上海 AI Lab", "7B", "ChatML 模板"),
+            license = "InternLM 自定义许可（代码 Apache-2.0，权重商用需申请）",
+        ),
+        CatalogModel(
+            id = "phi-4-mini-instruct-q4km",
+            name = "Phi-4-mini-instruct",
+            task = ModelTask.CHAT,
+            format = ModelFormat.GGUF,
+            paramsLabel = "3.8B · Q4_K_M",
+            description = "Microsoft Phi-4-mini-instruct，约 2.49 GB，GGUF 无内嵌 chat_template，由应用按官方模板手工渲染。RMX5010 真机实测（n_ctx=4096、4 线程、默认采样）：HTP0 约 18.9–20.5 tok/s、OpenCL 约 15.6–16.4 tok/s、CPU 约 6.9–7.9 tok/s，三后端可运行；P1/P4 正确，P2/P3 数学推理不稳定。",
+            files = listOf(RemoteFile("microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", 2_491_874_688L, "01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2")),
+            sources = mapOf(
+                DownloadSource.MODELSCOPE to REPO_PHI4_MINI,
+                DownloadSource.HF_MIRROR to REPO_PHI4_MINI,
+            ),
+            entryFile = "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+            recommendedRam = "≥ 8 GB",
+            tags = listOf("Phi-4", "Microsoft", "3.8B", "官方模板手工渲染"),
+            license = "MIT",
         ),
         CatalogModel(
             id = "qwen3-0.6b-litertlm",
