@@ -218,4 +218,78 @@ object SegmentationPostprocess {
             }
         }
     }
+
+    /**
+     * 把半透明掩码「烧录」进原图像素，得到可直接编码为不透明 PNG 的 ARGB 像素（与页面预览效果一致）：
+     * 掩码最近邻放大到 outWidth×outHeight；背景类（或 alpha ≤ 0）保持源图像素 RGB；
+     * 其余类别按 [alpha] 把调色板颜色与源像素逐通道混合，输出 alpha 固定为 0xFF。
+     *
+     * @param sourcePixels 与输出同尺寸的源图像素（ARGB_8888，行优先，长度至少 outWidth×outHeight）
+     * @param alpha 0..1，默认 [OVERLAY_ALPHA]
+     */
+    fun compositePixels(
+        sourcePixels: IntArray,
+        mask: IntArray,
+        maskWidth: Int,
+        maskHeight: Int,
+        outWidth: Int,
+        outHeight: Int,
+        alpha: Float = OVERLAY_ALPHA,
+    ): IntArray {
+        if (outWidth <= 0 || outHeight <= 0) return IntArray(0)
+        val size = outWidth * outHeight
+        val out = IntArray(size)
+        val a = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        val resized = resizeMask(mask, maskWidth, maskHeight, outWidth, outHeight)
+        val valid = minOf(size, sourcePixels.size)
+        for (i in 0 until valid) {
+            val src = sourcePixels[i]
+            val cls = if (i < resized.size) resized[i] else BACKGROUND_CLASS
+            out[i] = if (cls == BACKGROUND_CLASS || a <= 0) {
+                (src and 0x00FFFFFF) or 0xFF000000.toInt()
+            } else {
+                blendOpaque(src, paletteColor(cls), a)
+            }
+        }
+        return out
+    }
+
+    /**
+     * 生成透明背景抠图的 ARGB 像素：掩码最近邻放大到 outWidth×outHeight；
+     * 背景类（含负下标）输出全透明 0x00000000，非背景类保留源图像素 RGB 并把 alpha 置为 0xFF。
+     *
+     * @param sourcePixels 与输出同尺寸的源图像素（ARGB_8888，行优先，长度至少 outWidth×outHeight）
+     */
+    fun cutoutPixels(
+        sourcePixels: IntArray,
+        mask: IntArray,
+        maskWidth: Int,
+        maskHeight: Int,
+        outWidth: Int,
+        outHeight: Int,
+    ): IntArray {
+        if (outWidth <= 0 || outHeight <= 0) return IntArray(0)
+        val size = outWidth * outHeight
+        val out = IntArray(size)
+        val resized = resizeMask(mask, maskWidth, maskHeight, outWidth, outHeight)
+        val valid = minOf(size, sourcePixels.size)
+        for (i in 0 until valid) {
+            val cls = if (i < resized.size) resized[i] else BACKGROUND_CLASS
+            out[i] = if (cls == BACKGROUND_CLASS) {
+                0
+            } else {
+                (sourcePixels[i] and 0x00FFFFFF) or 0xFF000000.toInt()
+            }
+        }
+        return out
+    }
+
+    /** 不透明像素按 alpha/255 叠加色调色板颜色：round((src×(255-a) + color×a) / 255)，输出 alpha 0xFF。 */
+    private fun blendOpaque(src: Int, color: Int, alpha: Int): Int {
+        val inv = 255 - alpha
+        val r = (((src ushr 16) and 0xFF) * inv + ((color ushr 16) and 0xFF) * alpha + 127) / 255
+        val g = (((src ushr 8) and 0xFF) * inv + ((color ushr 8) and 0xFF) * alpha + 127) / 255
+        val b = ((src and 0xFF) * inv + (color and 0xFF) * alpha + 127) / 255
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
 }

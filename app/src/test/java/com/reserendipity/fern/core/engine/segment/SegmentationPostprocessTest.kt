@@ -203,4 +203,79 @@ class SegmentationPostprocessTest {
             up[5 + 18],
         )
     }
+
+    @Test
+    fun composite_bakes_alpha_blend_over_source_into_opaque_pixels() {
+        // 2×1 源图：纯黑、中灰；掩码：背景、头发（红 0xFFE53935）
+        val src = intArrayOf(0xFF000000.toInt(), 0xFF808080.toInt())
+        val mask = intArrayOf(0, 1)
+        val out = SegmentationPostprocess.compositePixels(src, mask, 2, 1, outWidth = 2, outHeight = 1)
+        assertEquals(2, out.size)
+        // 背景类保持原图像素且不透明
+        assertEquals(0xFF000000.toInt(), out[0])
+        // 前景类：按 alpha 把调色板颜色与源像素逐通道混合（四舍五入）
+        val a = (SegmentationPostprocess.OVERLAY_ALPHA * 255f).roundToInt()
+        val c = SegmentationPostprocess.COLORS[1]
+        fun mix(s: Int, col: Int) = (s * (255 - a) + col * a + 127) / 255
+        val expected = (0xFF shl 24) or
+            (mix(0x80, (c ushr 16) and 0xFF) shl 16) or
+            (mix(0x80, (c ushr 8) and 0xFF) shl 8) or
+            mix(0x80, c and 0xFF)
+        assertEquals(expected, out[1])
+        assertEquals(0xFF, out[1] ushr 24)
+
+        // alpha = 1：前景完全替换为调色板颜色；alpha = 0：整图等于源图（不透明）
+        assertEquals(
+            SegmentationPostprocess.COLORS[1],
+            SegmentationPostprocess.compositePixels(src, mask, 2, 1, 2, 1, alpha = 1f)[1],
+        )
+        assertArrayEquals(
+            src,
+            SegmentationPostprocess.compositePixels(src, mask, 2, 1, 2, 1, alpha = 0f),
+        )
+        // 放大到 2×2：掩码最近邻放大，背景透明区域不变，前景按输出位置对应
+        val src4 = intArrayOf(
+            0xFF000000.toInt(), 0xFF000000.toInt(),
+            0xFF102030.toInt(), 0xFF102030.toInt(),
+        )
+        val up = SegmentationPostprocess.compositePixels(src4, mask, 2, 1, outWidth = 2, outHeight = 2, alpha = 1f)
+        assertEquals(4, up.size)
+        assertEquals(0xFF000000.toInt(), up[0]) // (0,0) 背景 → 保留 src4[0]
+        assertEquals(SegmentationPostprocess.COLORS[1], up[1]) // (1,0) 前景 → 调色板色
+        assertEquals(0xFF102030.toInt(), up[2]) // (0,1) 背景 → 保留 src4[2]
+        assertEquals(SegmentationPostprocess.COLORS[1], up[3]) // (1,1) 前景 → 调色板色
+        // 非法输出尺寸返回空
+        assertEquals(0, SegmentationPostprocess.compositePixels(src, mask, 2, 1, 0, 1).size)
+    }
+
+    @Test
+    fun cutout_makes_background_transparent_and_keeps_foreground_source_pixels() {
+        val src = intArrayOf(0xFF112233.toInt(), 0xFF445566.toInt(), 0xFF778899.toInt())
+        val mask = intArrayOf(0, 4, 0) // 背景、衣服、背景
+        val out = SegmentationPostprocess.cutoutPixels(src, mask, 3, 1, outWidth = 3, outHeight = 1)
+        assertEquals(3, out.size)
+        assertEquals(0, out[0])                 // 背景类全透明
+        assertEquals(0xFF445566.toInt(), out[1]) // 前景类保留源图像素 RGB 且不透明
+        assertEquals(0, out[2])
+
+        // 前景源像素本身带 alpha 时导出仍为不透明（只保留 RGB）；背景类（含负下标）保持全透明
+        val translucent = intArrayOf(0x33123456, 0x80445566.toInt())
+        val cut = SegmentationPostprocess.cutoutPixels(translucent, intArrayOf(0, 1), 2, 1, 2, 1)
+        assertEquals(0, cut[0])
+        assertEquals(0xFF445566.toInt(), cut[1])
+
+        // 放大到 3×2：掩码最近邻放大，每列上下两格与同尺寸源图像素一一对应
+        val src6 = intArrayOf(
+            0xFF112233.toInt(), 0xFF445566.toInt(), 0xFF778899.toInt(),
+            0xFF112233.toInt(), 0xFF445566.toInt(), 0xFF778899.toInt(),
+        )
+        val up = SegmentationPostprocess.cutoutPixels(src6, mask, 3, 1, outWidth = 3, outHeight = 2)
+        assertEquals(6, up.size)
+        assertEquals(0, up[0]); assertEquals(0, up[3])
+        assertEquals(0xFF445566.toInt(), up[1]); assertEquals(0xFF445566.toInt(), up[4])
+        assertEquals(0, up[2]); assertEquals(0, up[5])
+
+        // 非法输出尺寸返回空
+        assertEquals(0, SegmentationPostprocess.cutoutPixels(src, mask, 3, 1, 3, 0).size)
+    }
 }

@@ -410,6 +410,52 @@ fun SegmentationScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = vm::saveOverlay,
+                            enabled = !state.running && state.exporting == null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (state.exporting == SegmentationViewModel.EXPORT_OVERLAY) "正在保存掩码叠加图…"
+                                else "保存掩码叠加图"
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = vm::saveCutout,
+                            enabled = !state.running && state.exporting == null && res.foregroundFraction > 0f,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (state.exporting == SegmentationViewModel.EXPORT_CUTOUT) "正在保存透明背景抠图…"
+                                else "保存透明背景抠图 PNG"
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "掩码叠加图：把预览图与半透明彩色掩码合成后保存为不透明 PNG；透明背景抠图：保留非背景类别原图像素、背景类透明（RGBA PNG）。两者均经相册保存到 Pictures/Fern/，尺寸同预览图（最长边 ≤ 1024），保存后保留当前掩码叠加状态。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (res.foregroundFraction <= 0f) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "画面几乎全是背景，没有可抠出的前景区域，透明背景抠图不可用",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.savedMessage?.let { msg ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "推理 ${res.inferenceMs} ms（预处理 ${res.preprocessMs} ms）· 输入 ${res.inputWidth}×${res.inputHeight} ${res.inputDtype} ${res.inputLayout} · 掩码 ${res.maskWidth}×${res.maskHeight}×${res.classes} · ${res.runtime}",
