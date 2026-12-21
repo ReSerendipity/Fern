@@ -1,10 +1,13 @@
 package com.reserendipity.fern.core.model
 
+import com.reserendipity.fern.core.engine.litert.TfliteInputContract
 import org.tensorflow.lite.Interpreter
 import java.io.File
 
 /**
  * 导入的 .tflite 模型任务推断：用 LiteRT 解释器读取张量契约，再按纯规则映射到分类 / 检测 / 分割 / 通用。
+ * 输入布局支持 NHWC `[1,H,W,3]` 与 NCHW `[1,3,H,W]`（第 1 维与第 3 维同时为 3 的歧义形状按 NCHW 处理，
+ * 与分类/分割引擎的 [TfliteInputContract] 一致）；目标检测目前只支持 NHWC 输入。
  * 旧版本会把所有导入的 .tflite 一律登记为 CLASSIFY，这里也供历史记录迁移复用。
  */
 object TfliteTaskProbe {
@@ -12,12 +15,11 @@ object TfliteTaskProbe {
     /** 纯形状规则，直接由 JVM 单测覆盖（不依赖 Android / LiteRT 原生库）。 */
     fun inferTask(inputShapes: List<List<Int>>, outputShapes: List<List<Int>>): ModelTask {
         val input = inputShapes.singleOrNull() ?: return ModelTask.GENERIC
-        if (input.size != 4 || input[0] != 1 || input[3] != 3) return ModelTask.GENERIC
-        val h = input[1]
-        val w = input[2]
-        if (h <= 0 || w <= 0) return ModelTask.GENERIC
+        val spec = TfliteInputContract.resolveSpec(input.toIntArray()) ?: return ModelTask.GENERIC
+        val h = spec.height
+        val w = spec.width
 
-        if (isDetectionContract(outputShapes)) return ModelTask.DETECT
+        if (spec.layout == TfliteInputContract.Layout.NHWC && isDetectionContract(outputShapes)) return ModelTask.DETECT
 
         if (outputShapes.size == 1) {
             val out = outputShapes[0]

@@ -93,7 +93,7 @@ object ModelProbe {
                 ModelFormat.TFLITE, "B · 文件头特征", "FlatBuffer 标识 TFL3 @ offset 4", size,
                 listOf("容器" to "FlatBuffer (TFL3)"),
                 "TFLite / LiteRT 模型（.tflite）",
-                listOf("LiteRT 运行时已接入（litert 2.5.0 + litert-gpu，三页默认 CPU/XNNPACK，可在页面切 GPU/OpenCL，失败回退 CPU）：float32 / int8 / uint8 NHWC 输入的 .tflite 图像分类模型可在「图像分类」页加载（量化输入按 scale/zero_point 自动预处理与反量化，支持图内 softmax 概率输出），带 Detection_PostProcess 的 4 输出检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，单输出 [1,H,W,C] float32 / int8 / uint8 多类掩码模型（如 MediaPipe Selfie 6 类、DeepLabV3 int8 21 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
+                listOf("LiteRT 运行时已接入（litert 2.5.0 + litert-gpu，三页默认 CPU/XNNPACK，可在页面切 GPU/OpenCL，失败回退 CPU）：float32 / int8 / uint8 的 NHWC（[1,H,W,3]）或 NCHW（[1,3,H,W]）输入 .tflite 图像分类模型可在「图像分类」页加载（量化输入按 scale/zero_point 自动预处理与反量化，支持图内 softmax 概率输出），带 Detection_PostProcess 的 4 输出 NHWC 检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，NHWC / NCHW 输入、单输出 [1,H,W,C] float32 / int8 / uint8 多类掩码模型（如 MediaPipe Selfie 6 类、DeepLabV3 int8 21 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
             )
         }
 

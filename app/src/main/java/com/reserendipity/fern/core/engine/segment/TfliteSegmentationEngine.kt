@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.util.Log
 import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import com.reserendipity.fern.core.engine.litert.LiteRtQuantContract
+import com.reserendipity.fern.core.engine.litert.TfliteInputContract
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -19,7 +20,8 @@ import kotlin.math.max
  * LiteRT（TensorFlow Lite）图像分割封装：加载单输入单输出的多类分割 .tflite。
  *
  * 支持的模型契约：
- *  - 输入张量 0：FLOAT32 / INT8 / UINT8，shape [1, H, W, 3]（NHWC），H/W 从模型读取
+ *  - 输入张量 0：FLOAT32 / INT8 / UINT8，shape [1, H, W, 3]（NHWC）或 [1, 3, H, W]（NCHW），H/W 从模型读取
+ *    · 布局判定与打包见 [TfliteInputContract]（第 1 维与第 3 维同时为 3 的歧义形状按 NCHW 处理）
  *    · FLOAT32：按 MediaPipe Image Segmenter 约定归一化到 [0, 1]（像素 / 255）
  *    · INT8 / UINT8：按输入量化参数推断实数域并量化输入：
  *      - [0,1] → 像素 / 255 后量化（如 uint8 输入、scale=1/255、zp=0）
@@ -47,6 +49,7 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
     private var interpreter: Interpreter? = null
     private var gpu: LiteRtGpuSession? = null
     private var runtimeLabel: String = RUNTIME_LABEL
+    private var inputSpec: TfliteInputContract.Spec? = null
     private var inputWidth = 0
     private var inputHeight = 0
     private var inputDtype: DataType = DataType.FLOAT32
@@ -81,12 +84,12 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
                 require(inDtype == DataType.FLOAT32 || inDtype == DataType.UINT8 || inDtype == DataType.INT8) {
                     "图像分割仅支持 float32 / uint8 / int8 输入的 .tflite 模型（当前输入类型 $inDtype）"
                 }
-                require(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3) {
-                    "图像分割需要 NHWC 输入 [1,H,W,3]（当前输入形状 ${inShape.contentToString()}）"
+                val spec = TfliteInputContract.resolveSpec(inShape)
+                requireNotNull(spec) {
+                    "图像分割需要 NHWC [1,H,W,3] 或 NCHW [1,3,H,W] 输入（当前输入形状 ${inShape.contentToString()}）"
                 }
-                val h = inShape[1]
-                val w = inShape[2]
-                require(h > 0 && w > 0) { "模型输入高宽无效：${inShape.contentToString()}" }
+                val h = spec.height
+                val w = spec.width
 
                 val inQuantized = inDtype != DataType.FLOAT32
                 var inScale = 0f
@@ -153,6 +156,7 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
                     outputBuffer = ByteBuffer.allocateDirect(1 * h * w * c * bytesPerElement(outDtype))
                         .order(ByteOrder.nativeOrder())
                 }
+                inputSpec = spec
                 inputWidth = w
                 inputHeight = h
                 inputDtype = inDtype
@@ -177,7 +181,7 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
                     loadMs = elapsedMs,
                     runtime = label,
                     inputDtype = dtypeLabel(inDtype),
-                    inputLayout = "NHWC",
+                    inputLayout = spec.layout.label,
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
@@ -200,15 +204,25 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
         } finally {
             runCatching { scaled.recycle() }
         }
+        val spec = inputSpec ?: error("LiteRT 分割模型尚未加载")
         val gpuSession = gpu
         if (gpuSession != null) {
             if (inputDtype == DataType.FLOAT32) {
                 val floats = FloatArray(pixels.size * 3)
-                fillFloatInput(pixels, floats)
+                TfliteInputContract.packFloat(pixels, spec, inputPreprocess, floats)
                 gpuSession.inputs[0].writeFloat(floats)
             } else {
                 val bytes = ByteArray(pixels.size * 3)
-                fillQuantizedInput(pixels, bytes)
+                TfliteInputContract.packQuantized(
+                    pixels = pixels,
+                    spec = spec,
+                    preprocess = inputPreprocess,
+                    scale = inputScale,
+                    zeroPoint = inputZeroPoint,
+                    qMin = qMin(inputDtype),
+                    qMax = qMax(inputDtype),
+                    out = bytes,
+                )
                 gpuSession.inputs[0].writeInt8(bytes)
             }
             val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
@@ -238,12 +252,21 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
         if (inputDtype == DataType.FLOAT32) {
             val floats = input.asFloatBuffer()
             val values = FloatArray(pixels.size * 3)
-            fillFloatInput(pixels, values)
+            TfliteInputContract.packFloat(pixels, spec, inputPreprocess, values)
             floats.put(values)
             floats.rewind()
         } else {
             val bytes = ByteArray(pixels.size * 3)
-            fillQuantizedInput(pixels, bytes)
+            TfliteInputContract.packQuantized(
+                pixels = pixels,
+                spec = spec,
+                preprocess = inputPreprocess,
+                scale = inputScale,
+                zeroPoint = inputZeroPoint,
+                qMin = qMin(inputDtype),
+                qMax = qMax(inputDtype),
+                out = bytes,
+            )
             input.put(bytes)
         }
         input.rewind()
@@ -290,6 +313,7 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
         runtimeLabel = RUNTIME_LABEL
         inputBuffer = null
         outputBuffer = null
+        inputSpec = null
         inputWidth = 0
         inputHeight = 0
         inputDtype = DataType.FLOAT32
@@ -315,40 +339,9 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
             inputWidth = inputWidth,
             inputHeight = inputHeight,
             inputDtype = dtypeLabel(inputDtype),
-            inputLayout = "NHWC",
+            inputLayout = inputSpec?.layout?.label ?: TfliteInputContract.Layout.NHWC.label,
             classes = classes,
             runtime = runtimeLabel,
-        )
-    }
-
-    private fun fillFloatInput(pixels: IntArray, out: FloatArray) {
-        var idx = 0
-        for (p in pixels) {
-            out[idx++] = channelValue(p shr 16, MEAN_R, STD_R)
-            out[idx++] = channelValue(p shr 8, MEAN_G, STD_G)
-            out[idx++] = channelValue(p, MEAN_B, STD_B)
-        }
-    }
-
-    private fun fillQuantizedInput(pixels: IntArray, out: ByteArray) {
-        var idx = 0
-        for (p in pixels) {
-            out[idx++] = quantizeChannel(p shr 16, MEAN_R, STD_R).toByte()
-            out[idx++] = quantizeChannel(p shr 8, MEAN_G, STD_G).toByte()
-            out[idx++] = quantizeChannel(p, MEAN_B, STD_B).toByte()
-        }
-    }
-
-    private fun channelValue(channel8: Int, mean: Float, std: Float): Float =
-        LiteRtQuantContract.channelValue(inputPreprocess, channel8 and 0xFF, mean, std)
-
-    private fun quantizeChannel(channel8: Int, mean: Float, std: Float): Int {
-        return LiteRtQuantContract.quantize(
-            value = channelValue(channel8, mean, std),
-            scale = inputScale,
-            zeroPoint = inputZeroPoint,
-            qMin = qMin(inputDtype),
-            qMax = qMax(inputDtype),
         )
     }
 
@@ -379,13 +372,5 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
     companion object {
         private const val TAG = "TfliteSegmentationEngine"
         const val RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
-
-        // 与 MediaPipe / ImageNet 一致的归一化参数（仅量化输入落入 ImageNet 实数域时使用）
-        private const val MEAN_R = 0.485f
-        private const val MEAN_G = 0.456f
-        private const val MEAN_B = 0.406f
-        private const val STD_R = 0.229f
-        private const val STD_G = 0.224f
-        private const val STD_B = 0.225f
     }
 }

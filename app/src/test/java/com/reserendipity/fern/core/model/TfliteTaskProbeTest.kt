@@ -74,18 +74,54 @@ class TfliteTaskProbeTest {
     }
 
     @Test
-    fun unsupported_input_layout_or_multi_input_is_generic() {
-        val nchw = TfliteTaskProbe.inferTask(
+    fun nchw_inputs_are_recognized_as_classify_and_segment() {
+        val classify = TfliteTaskProbe.inferTask(
             inputShapes = listOf(listOf(1, 3, 224, 224)),
             outputShapes = listOf(listOf(1, 1000)),
         )
-        assertEquals(ModelTask.GENERIC, nchw)
+        assertEquals(ModelTask.CLASSIFY, classify)
+
+        val segment = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 3, 257, 257)),
+            outputShapes = listOf(listOf(1, 257, 257, 21)),
+        )
+        assertEquals(ModelTask.SEGMENT, segment)
+
+        // 输出高宽与 NCHW 输入的 h/w 不一致时不算分割
+        val mismatchSegment = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 3, 257, 257)),
+            outputShapes = listOf(listOf(1, 256, 256, 21)),
+        )
+        assertEquals(ModelTask.GENERIC, mismatchSegment)
+    }
+
+    @Test
+    fun nchw_detection_ambiguous_shapes_and_invalid_inputs() {
+        // 检测引擎目前只接 NHWC 输入，NCHW + 检测输出契约不登记为 DETECT
+        val nchwDetect = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 3, 320, 320)),
+            outputShapes = listOf(listOf(1, 10, 4), listOf(1, 10), listOf(1, 10), listOf(1)),
+        )
+        assertEquals(ModelTask.GENERIC, nchwDetect)
+
+        // 歧义形状（第 1 维与第 3 维同为 3）按 NCHW 处理，与引擎布局判定一致
+        val ambiguousClassify = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 3, 224, 3)),
+            outputShapes = listOf(listOf(1, 1000)),
+        )
+        assertEquals(ModelTask.CLASSIFY, ambiguousClassify)
 
         val multiInput = TfliteTaskProbe.inferTask(
             inputShapes = listOf(listOf(1, 224, 224, 3), listOf(1, 16)),
             outputShapes = listOf(listOf(1, 1000)),
         )
         assertEquals(ModelTask.GENERIC, multiInput)
+
+        val wrongChannels = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 4, 224, 224)),
+            outputShapes = listOf(listOf(1, 1000)),
+        )
+        assertEquals(ModelTask.GENERIC, wrongChannels)
     }
 
     @Test

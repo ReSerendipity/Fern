@@ -50,7 +50,7 @@ enum class ModelFormat(
         extensions = listOf("tflite"),
         engineName = "LiteRT 2.5.0（TFLite 解释器）",
         runnableInApp = true,
-        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 2.5.0 解释器（litert-gpu 加速器已随包），支持图像分类（float32 / int8 / uint8 NHWC）、目标检测（EfficientDet 量化输入）与图像分割（MediaPipe Selfie 6 类、DeepLabV3 int8 21 类），三页默认 CPU/XNNPACK，均可在页面切 GPU（OpenCL），失败自动回退 CPU",
+        note = "Google LiteRT / TFLite 容器；已接入 LiteRT 2.5.0 解释器（litert-gpu 加速器已随包），支持图像分类（float32 / int8 / uint8，NHWC / NCHW 输入）、目标检测（EfficientDet 量化输入，NHWC）与图像分割（NHWC / NCHW 输入；MediaPipe Selfie 6 类、DeepLabV3 int8 21 类），三页默认 CPU/XNNPACK，均可在页面切 GPU（OpenCL），失败自动回退 CPU",
     ),
     MNN(
         id = "mnn",

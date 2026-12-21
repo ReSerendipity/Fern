@@ -10,15 +10,15 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(26, ModelCatalog.models.size)
-        assertEquals(26, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(28, ModelCatalog.models.size)
+        assertEquals(28, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(14, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
-        assertEquals(2, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
+        assertEquals(4, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.EXECUTORCH })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.DETECT && it.format == ModelFormat.TFLITE })
@@ -109,6 +109,34 @@ class ModelCatalogTest {
         )
         assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", quantClassify.files.first { it.path == "imagenet_classes.txt" }.overrideRepo)
         assertTrue(quantClassify.description.contains("int8"))
+        // NCHW 分类模型 1：litert-community MobileNet-v2 int8 channelwise（int8 NCHW 输入、int8 logits 输出、许可证未声明）
+        val nchwV2 = ModelCatalog.byId("mobilenetv2-int8-tflite")
+        assertNotNull(nchwV2)
+        assertEquals(ModelTask.CLASSIFY, nchwV2!!.task)
+        assertEquals(ModelFormat.TFLITE, nchwV2.format)
+        assertEquals("litert-community/MobileNet-v2", nchwV2.sources[DownloadSource.HF_MIRROR])
+        assertEquals("mobilenet_v2_int8_channelwise.tflite", nchwV2.entryFile)
+        val nchwV2Main = nchwV2.files.first { it.path == "mobilenet_v2_int8_channelwise.tflite" }
+        assertEquals(4_005_520L, nchwV2Main.sizeBytes)
+        assertEquals("8ec776c5b4cd99a024f7dd3f2c9eced750d80f5ebeca6de7bc8021ecf922c9c3", nchwV2Main.sha256)
+        assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", nchwV2.files.first { it.path == "imagenet_classes.txt" }.overrideRepo)
+        assertTrue(nchwV2.description.contains("NCHW"))
+        assertTrue(nchwV2.description.contains("int8"))
+        assertTrue(nchwV2.license.contains("未声明"))
+        // NCHW 分类模型 2：Arm MobileNetV3-Small int8（float32 NCHW 输入、int8 logits 输出、BSD-3-Clause）
+        val nchwV3 = ModelCatalog.byId("mobilenetv3-small-int8-tflite")
+        assertNotNull(nchwV3)
+        assertEquals(ModelTask.CLASSIFY, nchwV3!!.task)
+        assertEquals(ModelFormat.TFLITE, nchwV3.format)
+        assertEquals("Arm/mobilenet-v3-small-int8-litert", nchwV3.sources[DownloadSource.HF_MIRROR])
+        assertEquals("mobilenet_v3_small_android_litert_optimized.tflite", nchwV3.entryFile)
+        val nchwV3Main = nchwV3.files.first { it.path == "mobilenet_v3_small_android_litert_optimized.tflite" }
+        assertEquals(2_952_376L, nchwV3Main.sizeBytes)
+        assertEquals("6a6b1d103220c1c2b45e297c58659b8dad5664850c0234791311ea8de6bfbb6e", nchwV3Main.sha256)
+        assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", nchwV3.files.first { it.path == "imagenet_classes.txt" }.overrideRepo)
+        assertTrue(nchwV3.description.contains("NCHW"))
+        assertTrue(nchwV3.description.contains("float32"))
+        assertTrue(nchwV3.license.contains("BSD-3-Clause"))
         // ExecuTorch 图像分类模型只在 HF 镜像有：入口为 .pte（xnnpack/ 子目录），标签复用同一 hf-mirror 上的 ImageNet 类别文件
         ModelCatalog.models.filter { it.format == ModelFormat.EXECUTORCH }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)

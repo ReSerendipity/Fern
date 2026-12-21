@@ -91,6 +91,8 @@ object ModelCatalog {
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_MOBILENETV4_INT8_TFLITE = "anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn"
     private const val REPO_DEEPLABV3_INT8_TFLITE = "anan19990108/deeplabv3-257-int8-onnx-tflite-qnn"
+    private const val REPO_MOBILENETV2_INT8_TFLITE = "litert-community/MobileNet-v2"
+    private const val REPO_MOBILENETV3_SMALL_INT8_TFLITE = "Arm/mobilenet-v3-small-int8-litert"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
     private const val REPO_MOBILENETV2_ONNX = "onnxmodelzoo/mobilenet_v2_Opset17"
     private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
@@ -421,6 +423,40 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("LiteRT", "MobileNetV4", "int8 量化", "ImageNet-1k"),
             license = "Apache-2.0（MobileNetV4 / timm；anan19990108 转换）",
+        ),
+        CatalogModel(
+            id = "mobilenetv2-int8-tflite",
+            name = "MobileNetV2 · int8 · LiteRT",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "MobileNetV2 · int8 · 1000 类",
+            description = "ImageNet-1k 图像分类模型（PyTorch torchvision MobileNetV2，静态 int8 W8A8 per-channel 权重量化，约 3.8 MB），输入 1×3×224×224 int8 NCHW（ImageNet mean/std 归一化），输出 int8 logits [1,1000]；由 LiteRT 2.5.0 解释器加载（默认 CPU/XNNPACK，模型卡标注不支持 GPU，页面切 GPU 或运行失败会自动回退 CPU），选择任意图片识别 Top-5 类别，用于验证 LiteRT NCHW 量化分类链路。",
+            files = listOf(
+                RemoteFile("mobilenet_v2_int8_channelwise.tflite", 4_005_520L, "8ec776c5b4cd99a024f7dd3f2c9eced750d80f5ebeca6de7bc8021ecf922c9c3"),
+                RemoteFile("imagenet_classes.txt", 10_472L, "1f386e0d1cb6e28b9c2dac651c3dea6801e98ad1b41a14ce6bb1a093d72069f5", overrideRepo = REPO_MOBILENETV4_TFLITE),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV2_INT8_TFLITE),
+            entryFile = "mobilenet_v2_int8_channelwise.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "MobileNetV2", "int8 量化", "NCHW", "ImageNet-1k"),
+            license = "未声明（上游模型卡注明原模型许可证缺失；原权重来自 torchvision MobileNetV2，BSD-3-Clause）",
+        ),
+        CatalogModel(
+            id = "mobilenetv3-small-int8-tflite",
+            name = "MobileNetV3-Small · int8 · LiteRT",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "MobileNetV3-Small · int8 · 1000 类",
+            description = "ImageNet-1k 图像分类模型（torchvision MobileNetV3-Small，Arm 静态 int8 per-channel 权重量化，约 2.8 MB；模型卡 ImageNet Top-1 65.28% / Top-5 86.01%），输入 1×3×224×224 float32 NCHW（ImageNet mean/std 归一化），输出 int8 logits [1,1000]（scale 0.165593、zp -14）；由 LiteRT 2.5.0 解释器加载（默认 CPU/XNNPACK，页面可切 GPU/OpenCL，失败回退 CPU），选择任意图片识别 Top-5 类别，用于验证 LiteRT NCHW float32 输入 + int8 输出链路。",
+            files = listOf(
+                RemoteFile("mobilenet_v3_small_android_litert_optimized.tflite", 2_952_376L, "6a6b1d103220c1c2b45e297c58659b8dad5664850c0234791311ea8de6bfbb6e"),
+                RemoteFile("imagenet_classes.txt", 10_472L, "1f386e0d1cb6e28b9c2dac651c3dea6801e98ad1b41a14ce6bb1a093d72069f5", overrideRepo = REPO_MOBILENETV4_TFLITE),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV3_SMALL_INT8_TFLITE),
+            entryFile = "mobilenet_v3_small_android_litert_optimized.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "MobileNetV3", "int8 量化", "NCHW", "ImageNet-1k"),
+            license = "BSD-3-Clause（Arm 模型卡声明；原模型 torchvision MobileNetV3-Small）",
         ),
         CatalogModel(
             id = "efficientnetv2s-executorch",

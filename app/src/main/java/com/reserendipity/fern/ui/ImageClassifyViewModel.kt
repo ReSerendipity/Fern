@@ -48,7 +48,7 @@ data class ClassifyUiState(
 )
 
 /**
- * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，float32 / int8 / uint8，中心裁剪面积重采样 NHWC）、ExecuTorch（NCHW 384）
+ * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，float32 / int8 / uint8，NHWC / NCHW 自适应，中心裁剪面积重采样）、ExecuTorch（NCHW 384）
  * 与 ONNX Runtime（NCHW/NHWC 自适应）三种已安装分类模型，按模型格式分发到对应引擎；
  * 同一时刻只保留一个引擎加载。
  */

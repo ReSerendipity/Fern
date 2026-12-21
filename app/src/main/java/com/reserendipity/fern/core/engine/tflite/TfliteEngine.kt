@@ -10,6 +10,7 @@ import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
 import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import com.reserendipity.fern.core.engine.litert.LiteRtQuantContract
+import com.reserendipity.fern.core.engine.litert.TfliteInputContract
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -18,14 +19,15 @@ import java.nio.ByteOrder
 import kotlin.math.max
 
 /**
- * LiteRT（TensorFlow Lite）解释器封装：加载 .tflite，执行 NHWC 图像分类。
+ * LiteRT（TensorFlow Lite）解释器封装：加载 .tflite，执行 NHWC / NCHW 图像分类。
  *
  * 支持的模型契约：
- *  - 输入张量 0：FLOAT32 / INT8 / UINT8，shape [1, H, W, 3]（NHWC），H/W 从模型读取
+ *  - 输入张量 0：FLOAT32 / INT8 / UINT8，shape [1, H, W, 3]（NHWC）或 [1, 3, H, W]（NCHW），H/W 从模型读取
+ *    · 布局判定与打包见 [TfliteInputContract]（第 1 维与第 3 维同时为 3 的歧义形状按 NCHW 处理）
  *    · 量化输入按张量量化参数（scale / zeroPoint）自动选择预处理：
  *      - 实数域 [0,1]：像素 / 255 后量化（如 MobileNetV4 int8，scale=1/255、zp=-128，归一化在图内）
  *      - 实数域 [-1,1]：像素 / 127.5 - 1 后量化
- *      - 其他：按 ImageNet mean/std 归一化后再量化（如外部归一化的静态 int8 MobileNetV2）
+ *      - 其他：按 ImageNet mean/std 归一化后再量化（如 litert-community MobileNetV2 int8 channelwise）
  *  - 输出张量 0：FLOAT32 / INT8 / UINT8，秩 1~3，元素数即类别数（ImageNet-1k 为 1000）
  *    · 量化输出先反量化；若数值是概率分布（图内已含 softmax），直接按概率排序并取 Top-5，
  *      否则对反量化后的 logits 做 softmax
@@ -50,6 +52,7 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
     private var interpreter: Interpreter? = null
     private var gpu: LiteRtGpuSession? = null
     private var runtimeLabel: String = CPU_RUNTIME_LABEL
+    private var inputSpec: TfliteInputContract.Spec? = null
     private var inputWidth = 0
     private var inputHeight = 0
     private var inputDtype: DataType = DataType.FLOAT32
@@ -88,12 +91,12 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                 require(inDtype == DataType.FLOAT32 || inDtype == DataType.UINT8 || inDtype == DataType.INT8) {
                     "仅支持 float32 / uint8 / int8 输入的 .tflite 分类模型（当前输入类型 $inDtype）"
                 }
-                require(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3) {
-                    "仅支持 NHWC 输入 [1,H,W,3]（当前输入形状 ${inShape.contentToString()}）"
+                val spec = TfliteInputContract.resolveSpec(inShape)
+                requireNotNull(spec) {
+                    "仅支持 NHWC [1,H,W,3] 或 NCHW [1,3,H,W] 的 4 维单图图像输入（当前输入形状 ${inShape.contentToString()}）"
                 }
-                val h = inShape[1]
-                val w = inShape[2]
-                require(h > 0 && w > 0) { "模型输入高宽无效：${inShape.contentToString()}" }
+                val h = spec.height
+                val w = spec.width
 
                 val inQuantized = inDtype != DataType.FLOAT32
                 var inScale = 0f
@@ -168,6 +171,7 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                     outputBuffer = ByteBuffer.allocateDirect(count * bytesPerElement(outDtype))
                         .order(ByteOrder.nativeOrder())
                 }
+                inputSpec = spec
                 inputWidth = w
                 inputHeight = h
                 inputDtype = inDtype
@@ -198,7 +202,7 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                     labelsFile = labelInfo.first,
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
                     runtime = label,
-                    inputLayout = "NHWC",
+                    inputLayout = spec.layout.label,
                     inputDtype = dtypeLabel(inDtype),
                 )
             } catch (t: Throwable) {
@@ -213,37 +217,57 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
     override fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
         val preStart = System.nanoTime()
         val pixels = TfliteImagePreprocess.centerCropAndResize(bitmap, inputWidth, inputHeight)
+        val spec = inputSpec ?: error("LiteRT 模型尚未加载")
+
         val gpuSession = gpu
         if (gpuSession != null) {
-            if (inputDtype == DataType.FLOAT32) {
-                val floats = FloatArray(pixels.size * 3)
-                fillFloatInput(pixels, floats)
-                gpuSession.inputs[0].writeFloat(floats)
-            } else {
-                val bytes = ByteArray(pixels.size * 3)
-                fillQuantizedInput(pixels, bytes)
-                gpuSession.inputs[0].writeInt8(bytes)
-            }
-            val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
-            val inferStart = System.nanoTime()
-            gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
-            val rawOutput = readGpuOutput(gpuSession)
-            val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
-            val predictions = predictions(rawOutput)
-            return ClassifyResult(
-                predictions = predictions,
-                preprocessMs = preprocessMs,
-                inferenceMs = inferenceMs,
-                inputWidth = inputWidth,
-                inputHeight = inputHeight,
-                outputCount = outputCount,
-                labelsSource = labelsFile,
-                threads = threads,
-                runtime = runtimeLabel,
-                inputLayout = "NHWC",
-                inputDtype = dtypeLabel(inputDtype),
-            )
+            val attempt = runCatching { classifyOnGpu(gpuSession, pixels, spec, preStart) }
+            if (attempt.isSuccess) return attempt.getOrThrow()
+            Log.w(TAG, "LiteRT classify GPU run failed, fallback CPU: ${attempt.exceptionOrNull()?.message}")
+            fallbackToCpuLocked("GPU 运行失败回退")
         }
+        classifyOnCpu(pixels, spec, preStart)
+    }
+
+    /** GPU（OpenCL）路径推理：布局只影响打包顺序，TensorBuffer 按模型输入形状的线性内存写入。 */
+    private fun classifyOnGpu(
+        gpuSession: LiteRtGpuSession,
+        pixels: IntArray,
+        spec: TfliteInputContract.Spec,
+        preStart: Long,
+    ): ClassifyResult {
+        if (inputDtype == DataType.FLOAT32) {
+            val floats = FloatArray(pixels.size * 3)
+            TfliteInputContract.packFloat(pixels, spec, inputPreprocess, floats)
+            gpuSession.inputs[0].writeFloat(floats)
+        } else {
+            val bytes = ByteArray(pixels.size * 3)
+            TfliteInputContract.packQuantized(
+                pixels = pixels,
+                spec = spec,
+                preprocess = inputPreprocess,
+                scale = inputScale,
+                zeroPoint = inputZeroPoint,
+                qMin = qMin(inputDtype),
+                qMax = qMax(inputDtype),
+                out = bytes,
+            )
+            gpuSession.inputs[0].writeInt8(bytes)
+        }
+        val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
+        val inferStart = System.nanoTime()
+        gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
+        val rawOutput = readGpuOutput(gpuSession)
+        val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
+        return buildResult(predictions(rawOutput), preprocessMs, inferenceMs, spec)
+    }
+
+    /** CPU / XNNPACK 路径推理。 */
+    private fun classifyOnCpu(
+        pixels: IntArray,
+        spec: TfliteInputContract.Spec,
+        preStart: Long,
+    ): ClassifyResult {
         val interp = interpreter ?: error("LiteRT 模型尚未加载")
         val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
         val outBuffer = outputBuffer ?: error("LiteRT 输出缓冲区尚未初始化")
@@ -251,12 +275,21 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         if (inputDtype == DataType.FLOAT32) {
             val floats = buffer.asFloatBuffer()
             val values = FloatArray(pixels.size * 3)
-            fillFloatInput(pixels, values)
+            TfliteInputContract.packFloat(pixels, spec, inputPreprocess, values)
             floats.put(values)
             floats.rewind()
         } else {
             val bytes = ByteArray(pixels.size * 3)
-            fillQuantizedInput(pixels, bytes)
+            TfliteInputContract.packQuantized(
+                pixels = pixels,
+                spec = spec,
+                preprocess = inputPreprocess,
+                scale = inputScale,
+                zeroPoint = inputZeroPoint,
+                qMin = qMin(inputDtype),
+                qMax = qMax(inputDtype),
+                out = bytes,
+            )
             buffer.put(bytes)
         }
         buffer.rewind()
@@ -268,20 +301,49 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
 
         val rawOutput = readCpuOutput(outBuffer)
-        val predictions = predictions(rawOutput)
-        ClassifyResult(
-            predictions = predictions,
-            preprocessMs = preprocessMs,
-            inferenceMs = inferenceMs,
-            inputWidth = inputWidth,
-            inputHeight = inputHeight,
-            outputCount = outputCount,
-            labelsSource = labelsFile,
-            threads = threads,
-            runtime = runtimeLabel,
-            inputLayout = "NHWC",
-            inputDtype = dtypeLabel(inputDtype),
-        )
+        return buildResult(predictions(rawOutput), preprocessMs, inferenceMs, spec)
+    }
+
+    private fun buildResult(
+        predictions: List<ClassPrediction>,
+        preprocessMs: Long,
+        inferenceMs: Long,
+        spec: TfliteInputContract.Spec,
+    ): ClassifyResult = ClassifyResult(
+        predictions = predictions,
+        preprocessMs = preprocessMs,
+        inferenceMs = inferenceMs,
+        inputWidth = inputWidth,
+        inputHeight = inputHeight,
+        outputCount = outputCount,
+        labelsSource = labelsFile,
+        threads = threads,
+        runtime = runtimeLabel,
+        inputLayout = spec.layout.label,
+        inputDtype = dtypeLabel(inputDtype),
+    )
+
+    /** GPU 运行期失败时关闭 GPU 会话，按原模型路径重建 CPU/XNNPACK 解释器与缓冲。 */
+    private fun fallbackToCpuLocked(note: String) {
+        val path = loadedModelPath ?: error("LiteRT 模型尚未加载")
+        runCatching { gpu?.close() }
+        gpu = null
+        val options = Interpreter.Options()
+            .setNumThreads(threads)
+            .setUseXNNPACK(true)
+        val interp = Interpreter(File(path), options)
+        try {
+            interp.allocateTensors()
+        } catch (t: Throwable) {
+            runCatching { interp.close() }
+            throw t
+        }
+        interpreter = interp
+        inputBuffer = ByteBuffer.allocateDirect(3 * inputWidth * inputHeight * bytesPerElement(inputDtype))
+            .order(ByteOrder.nativeOrder())
+        outputBuffer = ByteBuffer.allocateDirect(outputCount * bytesPerElement(outputDtype))
+            .order(ByteOrder.nativeOrder())
+        runtimeLabel = "$CPU_RUNTIME_LABEL · $threads 线程（$note）"
     }
 
     override fun unload() {
@@ -307,44 +369,11 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         labelsFile = null
         outputShape = IntArray(0)
         outputCount = 0
+        inputSpec = null
         inputWidth = 0
         inputHeight = 0
         loadedModelPath = null
         isLoaded = false
-    }
-
-    /** 按当前预处理方式把像素填成 float32（NHWC 连续排列）。 */
-    private fun fillFloatInput(pixels: IntArray, out: FloatArray) {
-        var idx = 0
-        for (p in pixels) {
-            out[idx++] = channelValue(p shr 16, MEAN_R, STD_R)
-            out[idx++] = channelValue(p shr 8, MEAN_G, STD_G)
-            out[idx++] = channelValue(p, MEAN_B, STD_B)
-        }
-    }
-
-    /** 按当前预处理方式与输入量化参数把像素填成 int8 / uint8 字节（NHWC 连续排列）。 */
-    private fun fillQuantizedInput(pixels: IntArray, out: ByteArray) {
-        var idx = 0
-        for (p in pixels) {
-            out[idx++] = quantizeChannel(p shr 16, MEAN_R, STD_R).toByte()
-            out[idx++] = quantizeChannel(p shr 8, MEAN_G, STD_G).toByte()
-            out[idx++] = quantizeChannel(p, MEAN_B, STD_B).toByte()
-        }
-    }
-
-    private fun channelValue(channel8: Int, mean: Float, std: Float): Float =
-        LiteRtQuantContract.channelValue(inputPreprocess, channel8 and 0xFF, mean, std)
-
-    private fun quantizeChannel(channel8: Int, mean: Float, std: Float): Int {
-        val value = channelValue(channel8, mean, std)
-        return LiteRtQuantContract.quantize(
-            value = value,
-            scale = inputScale,
-            zeroPoint = inputZeroPoint,
-            qMin = qMin(inputDtype),
-            qMax = qMax(inputDtype),
-        )
     }
 
     private fun readGpuOutput(session: LiteRtGpuSession): FloatArray = when (outputDtype) {
@@ -433,14 +462,6 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         const val TOP_K = 5
         private const val TAG = "TfliteEngine"
         private const val CPU_RUNTIME_LABEL = "LiteRT 2.5.0 · CPU/XNNPACK"
-
-        // timm / MobileNetV4 模型卡给出的 ImageNet 归一化参数
-        private const val MEAN_R = 0.485f
-        private const val MEAN_G = 0.456f
-        private const val MEAN_B = 0.406f
-        private const val STD_R = 0.229f
-        private const val STD_G = 0.224f
-        private const val STD_B = 0.225f
 
         private val LABEL_CANDIDATES = listOf("imagenet_classes.txt", "labels.txt", "classes.txt")
     }

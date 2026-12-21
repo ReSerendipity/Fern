@@ -27,7 +27,7 @@ data class SegmentResult(
     val inputHeight: Int,
     /** 输入张量数据类型（float32 / int8（量化）/ uint8（量化）） */
     val inputDtype: String,
-    /** 模型输入张量布局：NHWC */
+    /** 模型输入张量布局：NHWC 或 NCHW */
     val inputLayout: String,
     /** 模型输出通道数，即类别数（MediaPipe Selfie Multiclass 为 6，DeepLabV3 为 21） */
     val classes: Int,
@@ -56,7 +56,7 @@ data class SegmentationLoadInfo(
     val runtime: String,
     /** 输入张量数据类型：float32 / int8（量化）/ uint8（量化） */
     val inputDtype: String = "float32",
-    /** 输入张量布局：NHWC */
+    /** 输入张量布局：NHWC 或 NCHW */
     val inputLayout: String = "NHWC",
 ) {
     val summaryLine: String
