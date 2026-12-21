@@ -21,32 +21,25 @@ import java.nio.ShortBuffer
 import java.util.Collections
 import kotlin.math.max
 
-/** ONNX Runtime 会话使用的执行后端。AUTO 优先尝试 XNNPACK，失败回退 CPU；NNAPI / QNN 需手动选择。 */
+/**
+ * ONNX Runtime 会话使用的执行后端。
+ * `onnxruntime-android-qnn` AAR 仅内置 CPU 与 QNN EP，未内置 XNNPACK / NNAPI EP，
+ * 因此只提供 CPU 与 QNN NPU 两项（旧版本保存的 AUTO / XNNPACK / NNAPI 由 [parseStoredOnnxBackend] 迁移为 CPU）。
+ */
 enum class OnnxExecutionBackend(val label: String) {
-    AUTO("自动"),
     CPU("CPU"),
-    XNNPACK("XNNPACK"),
-    NNAPI("NNAPI"),
     QNN("QNN NPU"),
 }
+
+/** 兼容旧版本 `fern_litert_prefs/onnx_backend` 中已移除的 `AUTO` / `XNNPACK` / `NNAPI`：无法识别时回退 CPU。 */
+internal fun parseStoredOnnxBackend(raw: String?): OnnxExecutionBackend =
+    OnnxExecutionBackend.entries.firstOrNull { it.name == raw } ?: OnnxExecutionBackend.CPU
 
 internal data class OnnxBackendAttempt(val mode: OnnxExecutionBackend, val label: String)
 
 /** ONNX 会话尝试顺序（纯策略函数）：非 Qualcomm 设备直接跳过 QNN EP，避免触发不支持的厂商 EP。 */
 internal fun planOnnxAttempts(chosen: OnnxExecutionBackend, qnnSupported: Boolean): List<OnnxBackendAttempt> = when (chosen) {
     OnnxExecutionBackend.CPU -> listOf(OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU"))
-    OnnxExecutionBackend.AUTO -> listOf(
-        OnnxBackendAttempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
-        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
-    )
-    OnnxExecutionBackend.XNNPACK -> listOf(
-        OnnxBackendAttempt(OnnxExecutionBackend.XNNPACK, "XNNPACK+CPU"),
-        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（XNNPACK 回退）"),
-    )
-    OnnxExecutionBackend.NNAPI -> listOf(
-        OnnxBackendAttempt(OnnxExecutionBackend.NNAPI, "NNAPI+CPU"),
-        OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（NNAPI 回退）"),
-    )
     OnnxExecutionBackend.QNN -> if (!qnnSupported) {
         listOf(OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU（非 Qualcomm 设备，QNN 不可用回退）"))
     } else {
@@ -58,7 +51,7 @@ internal fun planOnnxAttempts(chosen: OnnxExecutionBackend, qnnSupported: Boolea
 }
 
 /**
- * ONNX Runtime 图像分类引擎（com.microsoft.onnxruntime:onnxruntime-android）。
+ * ONNX Runtime 图像分类引擎（com.microsoft.onnxruntime:onnxruntime-android-qnn）。
  *
  * 支持的模型契约（以 MobileNetV2 Opset17 ONNX 为例）：
  *  - 单输入单输出，输入/输出类型为 float32 / float16 / int8 / uint8（量化）；
@@ -67,7 +60,7 @@ internal fun planOnnxAttempts(chosen: OnnxExecutionBackend, qnnSupported: Boolea
  *  - 量化 I/O（int8 / uint8）的 scale / zero_point 从模型 protobuf 的量化注解或首/末层量化算子解析；
  *  - 输出元素数即类别数（秩 1~4，动态 batch 按 1 归一化，如 `[-1,1000]` → 1000 类）；
  *  - 预处理：拉伸缩放到 H×W（Canvas 双线性）→ ImageNet mean/std 归一化 → 按输入类型量化 / 转 float16；
- *  - 执行后端：CPU / XNNPACK / NNAPI / QNN NPU 可选（AUTO = XNNPACK → CPU 回退；QNN 使用 HTP，失败回退 CPU）；
+ *  - 执行后端：CPU / QNN NPU 可选（QNN 使用 HTP，失败回退 CPU；QNN 版 AAR 未内置 XNNPACK / NNAPI EP）；
  *  - 外置权重：同目录 `<模型名>.onnx.data` 会被 ONNX Runtime 自动加载，缺失时给出中文提示；
  *  - 后处理：量化输出先反量化，再 softmax + Top-5；模型文件目录（及上一级目录）的
  *    imagenet_classes.txt / labels.txt / classes.txt 作为类别名。
@@ -78,7 +71,7 @@ class OnnxClassifyEngine(
 
     /** 期望的执行后端；在 [load] 时读取，不直接改变已加载会话。 */
     @Volatile
-    var backend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO
+    var backend: OnnxExecutionBackend = OnnxExecutionBackend.CPU
 
     private val lock = Any()
 
@@ -380,9 +373,7 @@ class OnnxClassifyEngine(
             options.setInterOpNumThreads(1)
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             when (mode) {
-                OnnxExecutionBackend.CPU, OnnxExecutionBackend.AUTO -> Unit
-                OnnxExecutionBackend.XNNPACK -> options.addXnnpack(emptyMap())
-                OnnxExecutionBackend.NNAPI -> options.addNnapi()
+                OnnxExecutionBackend.CPU -> Unit
                 OnnxExecutionBackend.QNN -> options.addQnn(QNN_OPTIONS)
             }
         } catch (t: Throwable) {
@@ -394,10 +385,8 @@ class OnnxClassifyEngine(
 
     /**
      * 按 [chosen] 创建会话并返回（会话, 实际后端标签）。
-     *  - AUTO / XNNPACK：先加 XNNPACK EP，创建失败回退 CPU；
-     *  - NNAPI：加 NNAPI EP，失败回退 CPU；
-     *  - QNN：加 QNN EP（backend_type=htp），失败回退 CPU；
-     *  - CPU：只用 CPU EP。
+     *  - CPU：只用 CPU EP；
+     *  - QNN：加 QNN EP（backend_type=htp），非 Qualcomm 直接走 CPU，创建失败回退 CPU。
      */
     private fun openSession(
         env: OrtEnvironment,

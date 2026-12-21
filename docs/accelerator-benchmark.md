@@ -132,12 +132,14 @@
 
 - 依赖：`com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0` + 显式 `com.qualcomm.qti:qnn-runtime:2.43.0`
 - Manifest `uses-native-library`：`libcdsprpc.so` / `libadsprpc.so` / `libOpenCL.so` / `libvndksupport.so`（`required=false`）；`FernApp` 设置 `ADSP_LIBRARY_PATH`；`packaging.jniLibs.useLegacyPackaging = true`
-- `OnnxExecutionBackend.QNN("QNN NPU")`：`SessionOptions.addQnn(mapOf("backend_type" to "htp"))`，失败自动回退 CPU；分类页「执行后端」可手动选择
+- `OnnxExecutionBackend` 仅保留 `CPU("CPU")` 与 `QNN("QNN NPU")`：`QNN` 走 `SessionOptions.addQnn(mapOf("backend_type" to "htp"))`，失败自动回退 CPU；分类页「执行后端」为两枚胶囊「CPU / QNN NPU」，默认 CPU（2026-12-21 收尾，见下）
 - 关键发现：
   - 静态 QDQ 图 `mobilenetv2-12-qdq-static.onnx` 真正进入 HTP：profiling `qnnRefs=6, cpuRefs=3`，日志出现 FastRPC 加载 `libQnnHtpV79Skel.so`
   - 动态 batch 模型（如 `mobilenet_v2_Opset17.onnx`）会被 QNN 静默回退 CPU（`qnnRefs=0`）
-  - `onnxruntime-android-qnn` AAR 未内置 XNNPACK / NNAPI EP；`AUTO` / `XNNPACK` / `NNAPI` 均显示 `CPU（XNNPACK 回退）` / `CPU（NNAPI 回退）`
-- 最终 APK 回归（`benchmarkImageModels`，qnn-runtime 2.43.0）：`ONNX[AUTO]` load 55 ms / infer 1 ms / CPU（XNNPACK 回退）；`ONNX[CPU]` 17 ms / 2 ms；`ONNX[XNNPACK]` 18 ms / 2 ms；`ONNX[NNAPI]` 19 ms / 2 ms；`ONNX[QNN]` 475 ms / 1 ms / `QNN HTP+CPU` / `golden retriever 0.849`
+  - `onnxruntime-android-qnn` AAR 未内置 XNNPACK / NNAPI EP；此前 `AUTO` / `XNNPACK` / `NNAPI` 均会调用 `addXnnpack` / `addNnapi` 失败后回退 CPU（显示 `CPU（XNNPACK 回退）` / `CPU（NNAPI 回退）`），已从 UI 与枚举移除
+- 最终 APK 回归（`benchmarkImageModels`，qnn-runtime 2.43.0，收敛前）：`ONNX[AUTO]` load 55 ms / infer 1 ms / CPU（XNNPACK 回退）；`ONNX[CPU]` 17 ms / 2 ms；`ONNX[XNNPACK]` 18 ms / 2 ms；`ONNX[NNAPI]` 19 ms / 2 ms；`ONNX[QNN]` 475 ms / 1 ms / `QNN HTP+CPU` / `golden retriever 0.849`
+- 2026-12-21 多 EP 补齐可行性结论：官方 `onnxruntime-android:1.29.0`（标准包，含 XNNPACK / NNAPI，无 QNN）与 `onnxruntime-android-qnn:1.29.0`（含 CPU + QNN，无 XNNPACK / NNAPI）`classes.jar` 完全相同（141,135 B），且都提供同路径同 SONAME `jni/arm64-v8a/libonnxruntime.so`（标准版 32,120,992 B / 压缩 12,122,455 B，QNN 版 23,990,744 B / 压缩 9,049,268 B），不能在同一个 APK/进程共存；也没有官方组合 AAR 或独立 XNNPACK / NNAPI 插件库；自编合并包需 QNN SDK + NDK + ORT 源码长期维护，且 NNAPI 自 Android 15 起已废弃，不采用。因此枚举收敛为 `CPU` / `QNN`，旧持久化值 `AUTO` / `XNNPACK` / `NNAPI` 启动时迁移为 `CPU`（`parseStoredOnnxBackend`）
+- 收敛后真机 UI 回归（RMX5010，2026-12-21，临时导入 `mobilenetv2-12-qdq-static.onnx`）：`CPU` 加载 51–62 ms、金毛照片 `golden retriever 80.5%`、推理 8 ms（预处理 12 ms）；`QNN NPU` 加载 422 ms 显示 `QNN HTP+CPU`；注入旧值 `XNNPACK` 重启后自动选中 `CPU` 并写回 `onnx_backend=CPU`
 
 ## 体积与依赖变化
 

@@ -4,7 +4,9 @@ import com.reserendipity.fern.core.engine.executorch.execuTorchQnnLoadFailureMes
 import com.reserendipity.fern.core.engine.executorch.execuTorchQnnUnavailableMessage
 import com.reserendipity.fern.core.engine.llama.GgufBackend
 import com.reserendipity.fern.core.engine.llama.ggufBackendPlan
+import com.reserendipity.fern.core.engine.onnx.OnnxBackendAttempt
 import com.reserendipity.fern.core.engine.onnx.OnnxExecutionBackend
+import com.reserendipity.fern.core.engine.onnx.parseStoredOnnxBackend
 import com.reserendipity.fern.core.engine.onnx.planOnnxAttempts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,18 +86,30 @@ class DeviceCapabilityTest {
     }
 
     @Test
-    fun onnxAutoAndOtherBackendsDoNotDependOnQnnSupport() {
-        for (backend in listOf(
-            OnnxExecutionBackend.AUTO,
-            OnnxExecutionBackend.CPU,
-            OnnxExecutionBackend.XNNPACK,
-            OnnxExecutionBackend.NNAPI,
-        )) {
-            assertEquals(
-                planOnnxAttempts(backend, qnnSupported = true),
-                planOnnxAttempts(backend, qnnSupported = false),
-            )
-        }
+    fun onnxCpuPlanIsAlwaysPlainCpu() {
+        val expected = listOf(OnnxBackendAttempt(OnnxExecutionBackend.CPU, "CPU"))
+        assertEquals(expected, planOnnxAttempts(OnnxExecutionBackend.CPU, qnnSupported = true))
+        assertEquals(expected, planOnnxAttempts(OnnxExecutionBackend.CPU, qnnSupported = false))
+    }
+
+    @Test
+    fun onnxBackendEnumExposesOnlyCpuAndQnn() {
+        assertEquals(
+            listOf(OnnxExecutionBackend.CPU, OnnxExecutionBackend.QNN),
+            OnnxExecutionBackend.entries,
+        )
+        assertEquals(listOf("CPU", "QNN NPU"), OnnxExecutionBackend.entries.map { it.label })
+    }
+
+    @Test
+    fun onnxStoredBackendMigratesLegacyValuesToCpu() {
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend(null))
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend("CPU"))
+        assertEquals(OnnxExecutionBackend.QNN, parseStoredOnnxBackend("QNN"))
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend("AUTO"))
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend("XNNPACK"))
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend("NNAPI"))
+        assertEquals(OnnxExecutionBackend.CPU, parseStoredOnnxBackend("unknown"))
     }
 
     @Test

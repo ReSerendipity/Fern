@@ -13,6 +13,7 @@ import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
 import com.reserendipity.fern.core.engine.onnx.OnnxExecutionBackend
+import com.reserendipity.fern.core.engine.onnx.parseStoredOnnxBackend
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
@@ -41,8 +42,8 @@ data class ClassifyUiState(
     val running: Boolean = false,
     val result: ClassifyResult? = null,
     val error: String? = null,
-    /** ONNX 分类模型的执行后端（自动 / CPU / XNNPACK / NNAPI / QNN NPU），仅对 .onnx 模型生效 */
-    val onnxBackend: OnnxExecutionBackend = OnnxExecutionBackend.AUTO,
+    /** ONNX 分类模型的执行后端（CPU / QNN NPU），仅对 .onnx 模型生效；默认 CPU（QNN 版 AAR 未内置 XNNPACK / NNAPI EP） */
+    val onnxBackend: OnnxExecutionBackend = OnnxExecutionBackend.CPU,
     /** LiteRT 分类模型是否优先使用 GPU（OpenCL CompiledModel），仅对 .tflite 模型生效 */
     val liteRtGpu: Boolean = false,
 )
@@ -68,9 +69,12 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
 
     init {
-        val savedBackend = OnnxExecutionBackend.entries.firstOrNull {
-            it.name == prefs.getString(KEY_ONNX_BACKEND, null)
-        } ?: OnnxExecutionBackend.AUTO
+        val storedBackend = prefs.getString(KEY_ONNX_BACKEND, null)
+        val savedBackend = parseStoredOnnxBackend(storedBackend)
+        // 旧版本可能保存过已移除的 AUTO / XNNPACK / NNAPI，读取时迁移写回 CPU，避免每次启动重复回退
+        if (storedBackend != null && storedBackend != savedBackend.name) {
+            prefs.edit().putString(KEY_ONNX_BACKEND, savedBackend.name).apply()
+        }
         container.onnxClassifyEngine.backend = savedBackend
         _state.update {
             it.copy(

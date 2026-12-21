@@ -196,7 +196,7 @@ fun ImageClassifyScreen(
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = (if (vm.supportsQnnNpu) "" else "当前设备非 Qualcomm 平台：QNN NPU 不可用，选择后会回退 CPU；") +
-                                    "自动：优先 XNNPACK，创建失败回退 CPU；CPU 为纯 CPU EP；NNAPI / QNN NPU 可手动选择（失败同样回退 CPU；QNN AAR 未内置 XNNPACK / NNAPI EP，选它们会显示 CPU 回退；动态 batch 模型会被 QNN 静默回退 CPU）",
+                                    "当前 QNN 版 ONNX Runtime 仅内置 CPU 与 QNN EP，未内置 XNNPACK / NNAPI（已移除这两项）；CPU 为纯 CPU EP；QNN NPU 走 HTP，失败回退 CPU；动态 batch 模型会被 QNN 静默回退 CPU",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
