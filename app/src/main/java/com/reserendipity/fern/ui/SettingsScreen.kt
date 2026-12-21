@@ -3,8 +3,6 @@ package com.reserendipity.fern.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,12 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,20 +33,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.reserendipity.fern.BuildConfig
 import com.reserendipity.fern.FernApp
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.device.DeviceCapabilityDetector
-import com.reserendipity.fern.core.engine.t2i.LocalDreamConfig
-import com.reserendipity.fern.core.engine.t2i.T2iConnectionResult
+import com.reserendipity.fern.core.engine.t2i.T2iConfig
+import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.engine.llama.LlamaNative
 import com.reserendipity.fern.engine.mnn.MnnNative
 import com.reserendipity.fern.engine.ncnn.NcnnNative
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -60,10 +54,8 @@ fun SettingsScreen() {
     var llamaVersion by remember { mutableStateOf<String?>(null) }
     var mnnVersion by remember { mutableStateOf<String?>(null) }
     var ncnnVersion by remember { mutableStateOf<String?>(null) }
-    var t2iResult by remember { mutableStateOf<T2iConnectionResult?>(null) }
-    var t2iChecking by remember { mutableStateOf(true) }
-    var t2iActionMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val installed by container.modelStore.installed.collectAsState()
+    val t2iModels = installed.filter { it.task == ModelTask.T2I }
 
     LaunchedEffect(Unit) {
         llamaVersion = withContext(Dispatchers.IO) {
@@ -74,34 +66,6 @@ fun SettingsScreen() {
         }
         ncnnVersion = withContext(Dispatchers.IO) {
             runCatching { "ncnn " + NcnnNative.nativeVersion() }.getOrDefault("不可用")
-        }
-        t2iResult = withContext(Dispatchers.IO) { container.localDreamClient.probeConnection() }
-        t2iChecking = false
-    }
-
-    val refreshT2i: () -> Unit = {
-        if (!t2iChecking) {
-            t2iChecking = true
-            scope.launch {
-                t2iResult = withContext(Dispatchers.IO) { container.localDreamClient.probeConnection() }
-                t2iChecking = false
-            }
-        }
-    }
-    val activity = remember(context) { context.findComponentActivity() }
-    DisposableEffect(activity) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshT2i()
-        }
-        activity?.lifecycle?.addObserver(observer)
-        onDispose { activity?.lifecycle?.removeObserver(observer) }
-    }
-    val t2iStatus = when {
-        t2iChecking -> "检测中…"
-        else -> when (val r = t2iResult) {
-            is T2iConnectionResult.Connected -> "已连接（HTTP ${r.httpCode}，健康检查通过）"
-            is T2iConnectionResult.Unavailable -> "未连接：${r.reason}"
-            null -> "未检测"
         }
     }
 
@@ -219,62 +183,22 @@ fun SettingsScreen() {
             }
         }
 
-        // ---------------- 文生图（外接 Local Dream） ----------------
-        DeviceCard(title = "文生图（外接 Local Dream）", icon = R.drawable.ic_tab_t2i) {
-            InfoRow("服务地址", LocalDreamConfig.BASE_URL)
-            InfoRow("连接状态", t2iStatus)
+        // ---------------- 文生图（内置 CPU 引擎） ----------------
+        DeviceCard(title = "文生图（内置 CPU 引擎）", icon = R.drawable.ic_tab_t2i) {
+            InfoRow("引擎", "${T2iConfig.ENGINE_NAME}（MIT 许可）+ ggml · libfern_sd_jni.so · arm64-v8a 静态链接")
+            InfoRow("推理后端", "CPU（armv8-a 基线指令集，最多 8 线程，任意 arm64-v8a 设备可用；暂未提供 GPU / NPU 加速）")
+            InfoRow("采样参数", "euler_a / discrete · 默认 ${T2iConfig.STEPS_DEFAULT} 步（${T2iConfig.STEPS_MIN}–${T2iConfig.STEPS_MAX}）· CFG ${T2iConfig.CFG_DEFAULT}（${T2iConfig.CFG_MIN}–${T2iConfig.CFG_MAX}）")
             InfoRow(
-                "接入方式",
-                "Fern 仅通过本机 HTTP 调用 /health 与 /generate（SSE 进度 + base64 原始 RGB），不打包 Local Dream 代码、模型或原生库；需自行安装并打开 Local Dream（CC BY-NC 4.0 非商用许可），进入已导入的模型后服务才会启动。",
+                "模型",
+                if (t2iModels.isEmpty()) "未安装：请在「模型库」下载 DreamShaper 8 LCM（SD1.5 · Q4_0 · 约 1.55 GB）"
+                else "已安装 ${t2iModels.size} 个：${t2iModels.joinToString("、") { it.name }}",
             )
-            InfoRow("后台运行提示", LocalDreamConfig.BACKGROUND_FREEZE_HINT)
             Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedButton(
-                    onClick = refreshT2i,
-                    enabled = !t2iChecking,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    FernIcon(R.drawable.ic_refresh, size = 18.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (t2iChecking) "检测中…" else "检测连接")
-                }
-                OutlinedButton(
-                    onClick = {
-                        t2iActionMessage = null
-                        if (!LocalDreamLauncher.open(context)) {
-                            t2iActionMessage = "未安装 Local Dream（${LocalDreamLauncher.PACKAGE_NAME}），请先安装 3.0+ 版本"
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text("打开 Local Dream")
-                }
-                OutlinedButton(
-                    onClick = {
-                        t2iActionMessage = null
-                        if (!LocalDreamLauncher.isInstalled(context)) {
-                            t2iActionMessage = "未安装 Local Dream（${LocalDreamLauncher.PACKAGE_NAME}），请先安装 3.0+ 版本"
-                        } else if (!LocalDreamLauncher.openAppSettings(context)) {
-                            t2iActionMessage = "无法打开系统应用详情页，请手动到系统设置中调整 Local Dream 的耗电管理"
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text("后台权限设置")
-                }
-            }
-            t2iActionMessage?.let { msg ->
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            Text(
+                text = "Fern 自带完整推理引擎，模型下载校验后完全离线生成；不需要安装 Local Dream 等任何外部 App，也不再申请本机 HTTP 明文访问。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         // ---------------- 引擎信息 ----------------
@@ -284,10 +208,10 @@ fun SettingsScreen() {
             InfoRow("LiteRT-LM", "litertlm-android 0.19.1 · liblitertlm_jni.so · 对话页可切 GPU（OpenCL，失败自动回退 CPU）")
             InfoRow("LiteRT（TFLite）", "litert 2.5.0 + litert-gpu 2.5.0 · libLiteRt.so + liblitert_jni.so + libLiteRtClGlAccelerator.so · 图像分类 + 目标检测 + 图像分割（float32 / int8 / uint8 量化 I/O，页面可切 GPU OpenCL，失败回退 CPU/XNNPACK）")
             InfoRow("ExecuTorch", "executorch-android-qnn 1.5.1 · libexecutorch.so（XNNPACK + QNN 后端）+ libqnn_executorch_backend.so + libfbjni.so · 图像分类（QNN 导出的 .pte 自动走 Hexagon NPU）")
-            InfoRow("ONNX Runtime", "onnxruntime-android-qnn 1.29.0 · qnn-runtime 2.43.0 · libonnxruntime.so + libonnxruntime4j_jni.so + QNN HTP 厂商库 · 图像分类（自动 / CPU / XNNPACK / NNAPI / QNN NPU，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
+            InfoRow("ONNX Runtime", "onnxruntime-android-qnn 1.29.0 · qnn-runtime 2.43.0 · libonnxruntime.so + libonnxruntime4j_jni.so + QNN HTP 厂商库 · 图像分类（CPU / QNN NPU，float32 / float16 / int8·uint8 量化，支持 .onnx.data 外置权重）")
             InfoRow("MNN", "libllm.so + libfern_mnn_jni.so · ${mnnVersion ?: "检测中…"} · 默认 CPU（OpenCL 基准下无稳定收益，未暴露 UI）")
             InfoRow("ncnn", "libfern_ncnn_jni.so · 静态链接 ${ncnnVersion ?: "检测中…"} + glslang · Vulkan/CPU 图像超分")
-            InfoRow("文生图（外接）", "Local Dream · 127.0.0.1:8081 · /health 探测 + /generate SSE + QNN HTP NPU（第三方 App，Fern 不打包其代码与模型）")
+            InfoRow("文生图（内置）", "${T2iConfig.ENGINE_NAME} + ggml · libfern_sd_jni.so（CPU 静态链接，非商用外接已移除）")
             InfoRow("ABI 过滤", "arm64-v8a（只打包 arm64-v8a，真机需 64 位 ARM 设备）")
         }
 

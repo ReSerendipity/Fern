@@ -106,3 +106,32 @@ target_link_libraries(fern_ncnn_jni PRIVATE
     jnigraphics
     dl
 )
+
+# ---------------------------------------------------------------------------
+# Fern 的内置文生图 JNI 桥接层（静态链接 stable-diffusion.cpp 0.4.7 源码快照 + 其 ggml）
+# 头文件与静态库：third_party/stable-diffusion/include、third_party/stable-diffusion/lib/<abi>
+# 仅 CPU 后端（armv8-a 基线指令集，任意 arm64-v8a 设备可用）；libstable_diffusion 因单文件
+# 超过 GitHub 100 MiB 限制被拆成 01/02/03 三个分卷，链接时按组一起解析符号。
+# ---------------------------------------------------------------------------
+set(FERN_SD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/stable-diffusion)
+set(FERN_SD_LIB_DIR ${FERN_SD_DIR}/lib/${ANDROID_ABI})
+
+add_library(fern_sd_jni SHARED sd_jni.cpp)
+target_include_directories(fern_sd_jni PRIVATE ${FERN_SD_DIR}/include)
+target_compile_options(fern_sd_jni PRIVATE -O2 -fexceptions -frtti)
+target_link_options(fern_sd_jni PRIVATE
+    "-Wl,--gc-sections"
+    "-Wl,--exclude-libs,ALL"
+)
+target_link_libraries(fern_sd_jni PRIVATE
+    -Wl,--start-group
+    ${FERN_SD_LIB_DIR}/libstable_diffusion_01.a
+    ${FERN_SD_LIB_DIR}/libstable_diffusion_02.a
+    ${FERN_SD_LIB_DIR}/libstable_diffusion_03.a
+    ${FERN_SD_LIB_DIR}/libggml.a
+    ${FERN_SD_LIB_DIR}/libggml-base.a
+    ${FERN_SD_LIB_DIR}/libggml-cpu.a
+    -Wl,--end-group
+    android
+    log
+)

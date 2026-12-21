@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * 底部只保留 3 个一级入口（首页 / 模型库 / 设置）；
- * 对话、语音、图像超分、图像分类、目标检测、图像分割与外接文生图是二级页面，
+ * 对话、语音、图像超分、图像分类、目标检测、图像分割与内置文生图是二级页面，
  * 从首页快捷卡片或模型库进入，返回后回到原来的 Tab。
  * 这样后续增加模型类型时不会挤压底部导航空间。
  */
@@ -200,6 +200,7 @@ fun FernNavHost(
                     onOpenClassify = openClassify,
                     onOpenDetect = openDetect,
                     onOpenSegment = openSegment,
+                    onOpenT2i = openT2i,
                 )
             }
             composable(FernRoutes.SETTINGS) {
@@ -223,6 +224,7 @@ fun FernNavHost(
                 T2iScreen(
                     vm = t2iVm,
                     onBack = { nav.popBackStack() },
+                    onGoLibrary = goLibraryFromSecondary,
                 )
             }
             composable(

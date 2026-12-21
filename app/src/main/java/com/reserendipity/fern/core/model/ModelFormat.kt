@@ -24,9 +24,9 @@ enum class ModelFormat(
         id = "gguf",
         displayName = "GGUF",
         extensions = listOf("gguf"),
-        engineName = "llama.cpp（Snapdragon JNI）",
+        engineName = "llama.cpp / stable-diffusion.cpp（JNI）",
         runnableInApp = true,
-        note = "端侧 LLM / VLM 通用自包含格式；对话页可按模型选择 CPU / OpenCL GPU / Hexagon NPU（失败自动回退 CPU）",
+        note = "端侧 LLM / 扩散模型通用自包含格式；对话页为 llama.cpp，可按模型选择 CPU / OpenCL GPU / Hexagon NPU（失败自动回退 CPU）；文生图页为内置 stable-diffusion.cpp（CPU，SD1.5 LCM GGUF）",
     ),
     ONNX(
         id = "onnx",

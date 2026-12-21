@@ -10,8 +10,8 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(28, ModelCatalog.models.size)
-        assertEquals(28, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(29, ModelCatalog.models.size)
+        assertEquals(29, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(14, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
@@ -23,6 +23,30 @@ class ModelCatalogTest {
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.DETECT && it.format == ModelFormat.TFLITE })
         assertEquals(2, ModelCatalog.models.count { it.task == ModelTask.SEGMENT && it.format == ModelFormat.TFLITE })
+        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.T2I })
+    }
+
+    @Test
+    fun t2i_model_is_builtin_dreamshaper_lcm_with_official_checksum() {
+        val t2i = ModelCatalog.byId("dreamshaper8-lcm-q4_0")
+        assertNotNull(t2i)
+        t2i!!
+        assertEquals(ModelTask.T2I, t2i.task)
+        assertEquals(ModelFormat.GGUF, t2i.format)
+        assertEquals("DreamShaper8_LCM_q4_0.gguf", t2i.entryFile)
+        val file = t2i.files.single()
+        assertEquals("DreamShaper8_LCM_q4_0.gguf", file.path)
+        assertEquals(1_625_373_856L, file.sizeBytes)
+        assertEquals("a59b01541f145b1f799390922d99eb1182274e05f9e3037b7f627c5577b78866", file.sha256)
+        assertEquals(setOf(DownloadSource.HF_MIRROR), t2i.sources.keys)
+        assertEquals("haven-ai-companion/dreamshaper8-lcm-gguf", t2i.sources[DownloadSource.HF_MIRROR])
+        assertEquals(DownloadSource.HF_MIRROR, t2i.defaultSource)
+        assertEquals(
+            "https://hf-mirror.com/haven-ai-companion/dreamshaper8-lcm-gguf/resolve/main/DreamShaper8_LCM_q4_0.gguf",
+            t2i.buildUrl(DownloadSource.HF_MIRROR, file),
+        )
+        assertTrue(t2i.license.contains("CreativeML OpenRAIL-M"))
+        assertTrue(t2i.recommendedRam.isNotBlank())
     }
 
     @Test

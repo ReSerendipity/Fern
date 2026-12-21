@@ -5,12 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
 import com.reserendipity.fern.core.data.GallerySaver
-import com.reserendipity.fern.core.engine.t2i.LocalDreamConfig
-import com.reserendipity.fern.core.engine.t2i.LocalDreamConnectionException
-import com.reserendipity.fern.core.engine.t2i.LocalDreamException
-import com.reserendipity.fern.core.engine.t2i.T2iConnectionResult
-import com.reserendipity.fern.core.engine.t2i.T2iRequest
-import com.reserendipity.fern.core.engine.t2i.T2iScheduler
+import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.engine.t2i.T2iConfig
+import com.reserendipity.fern.core.model.ModelFormat
+import com.reserendipity.fern.core.model.ModelMemoryGuard
+import com.reserendipity.fern.core.model.ModelTask
+import com.reserendipity.fern.engine.sd.SdEngine
+import com.reserendipity.fern.engine.sd.SdGenRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,26 +21,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
 
-enum class T2iConnection { UNKNOWN, AVAILABLE, UNAVAILABLE }
+enum class T2iModelStatus { NO_MODEL, NOT_LOADED, LOADING, READY, FAILED }
 
 data class T2iUiState(
     val prompt: String = "",
     val negativePrompt: String = "",
-    val steps: Int = 20,
-    val cfg: Float = 7f,
-    val seedText: String = "42",
-    val width: Int = 512,
-    val height: Int = 512,
-    val scheduler: T2iScheduler = T2iScheduler.DPM_KARRAS,
-    val connection: T2iConnection = T2iConnection.UNKNOWN,
-    val connectionDetail: String? = null,
-    val probeLoading: Boolean = false,
+    val steps: Int = T2iConfig.STEPS_DEFAULT,
+    val cfg: Float = T2iConfig.CFG_DEFAULT,
+    val seedText: String = "",
+    val width: Int = T2iConfig.DEFAULT_SIZE.width,
+    val height: Int = T2iConfig.DEFAULT_SIZE.height,
+    val models: List<InstalledModel> = emptyList(),
+    val selectedModelId: String? = null,
+    val modelStatus: T2iModelStatus = T2iModelStatus.NO_MODEL,
+    val modelStatusText: String = "未安装文生图模型",
     val processing: Boolean = false,
     val progressDone: Int = 0,
     val progressTotal: Int = 0,
+    val stageText: String? = null,
     val outputBitmap: Bitmap? = null,
     val outputWidth: Int = 0,
     val outputHeight: Int = 0,
@@ -49,52 +51,130 @@ data class T2iUiState(
 )
 
 /**
- * 文生图页面状态：Fern 不加载本地扩散模型，而是调用另行安装的 Local Dream 本机 HTTP 服务
- * （127.0.0.1:8081，模型加载后才启动），解析 SSE 进度与 base64 原始 RGB 结果。
+ * 内置文生图页面状态：由 APK 内置的 stable-diffusion.cpp（CPU，JNI）加载模型库下载的
+ * SD1.5 LCM GGUF 模型，本机离线采样与 VAE 解码，不依赖任何外部 App 或本机服务。
  */
 class T2iViewModel(private val container: AppContainer) : ViewModel() {
     private val app = container.appContext
-    private val client = container.localDreamClient
+    private val store = container.modelStore
+    private val engine: SdEngine = container.sdEngine
 
     private val _state = MutableStateFlow(T2iUiState())
     val state: StateFlow<T2iUiState> = _state.asStateFlow()
 
-    private var probeJob: Job? = null
+    private var prepareJob: Job? = null
     private var generateJob: Job? = null
+    private var screenVisible = false
     @Volatile
-    private var generationSeq = 0
+    private var releaseAfterGeneration = false
 
     fun onScreenVisible() {
-        refreshConnection()
+        screenVisible = true
+        refreshModels()
+        maybePreload()
     }
 
     fun onScreenHidden() {
-        probeJob?.cancel()
-        if (_state.value.processing) cancelActiveGeneration()
+        screenVisible = false
+        prepareJob?.cancel()
+        if (_state.value.processing) {
+            releaseAfterGeneration = true
+        } else {
+            releaseEngineAsync()
+        }
     }
 
-    fun refreshConnection() {
-        if (probeJob?.isActive == true) return
-        probeJob = viewModelScope.launch {
-            _state.update { it.copy(probeLoading = true) }
-            val result = withContext(Dispatchers.IO) { client.probeConnection() }
-            _state.update { s ->
-                when (result) {
-                    is T2iConnectionResult.Connected -> s.copy(
-                        probeLoading = false,
-                        connection = T2iConnection.AVAILABLE,
-                        connectionDetail = "127.0.0.1:8081 健康检查通过（HTTP ${result.httpCode}），Local Dream 服务已启动",
-                        // 之前因断连/冻结产生的错误卡在恢复连接后清掉；与连接无关的生成错误保留
-                        error = if (s.connection == T2iConnection.UNAVAILABLE) null else s.error,
-                    )
-                    is T2iConnectionResult.Unavailable -> s.copy(
-                        probeLoading = false,
-                        connection = T2iConnection.UNAVAILABLE,
-                        connectionDetail = result.reason,
+    /** 重新读取已安装的文生图模型（模型库下载完成后回到本页即可看到）。 */
+    fun refreshModels() {
+        val models = store.installed.value.filter { it.task == ModelTask.T2I && File(it.entryFile).length() > 0L }
+        val prev = _state.value.selectedModelId
+        val selected = models.firstOrNull { it.id == prev } ?: models.firstOrNull()
+        val loadedSame = selected != null && engine.isLoaded && engine.loadedModelPath == selected.entryFile
+        _state.update { s ->
+            when {
+                selected == null -> s.copy(
+                    models = models,
+                    selectedModelId = null,
+                    modelStatus = T2iModelStatus.NO_MODEL,
+                    modelStatusText = "未安装文生图模型",
+                    outputBitmap = if (s.processing) s.outputBitmap else null,
+                )
+                loadedSame && s.modelStatus != T2iModelStatus.LOADING && s.modelStatus != T2iModelStatus.READY -> s.copy(
+                    models = models,
+                    selectedModelId = selected.id,
+                    modelStatus = T2iModelStatus.READY,
+                    modelStatusText = readyText(),
+                )
+                else -> s.copy(
+                    models = models,
+                    selectedModelId = selected.id,
+                    modelStatus = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) T2iModelStatus.NOT_LOADED else s.modelStatus,
+                    modelStatusText = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) "模型未加载（进入页面自动加载）" else s.modelStatusText,
+                )
+            }
+        }
+    }
+
+    private fun maybePreload() {
+        val s = _state.value
+        if (s.processing) return
+        val model = s.models.firstOrNull { it.id == s.selectedModelId } ?: return
+        if (engine.isLoaded && engine.loadedModelPath == model.entryFile) {
+            _state.update {
+                it.copy(modelStatus = T2iModelStatus.READY, modelStatusText = readyText())
+            }
+            return
+        }
+        if (prepareJob?.isActive == true) return
+        prepareJob = viewModelScope.launch {
+            _state.update {
+                it.copy(modelStatus = T2iModelStatus.LOADING, modelStatusText = "正在加载模型…", error = null)
+            }
+            try {
+                val ms = withContext(Dispatchers.IO) { loadModel(model) }
+                _state.update {
+                    it.copy(modelStatus = T2iModelStatus.READY, modelStatusText = readyText(ms))
+                }
+            } catch (e: CancellationException) {
+                // 页面离开/切换模型时取消；原生加载无法中断，返回页面后 refreshModels 会复用已加载的上下文
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        modelStatus = T2iModelStatus.FAILED,
+                        modelStatusText = "模型加载失败",
+                        error = T2iConfig.friendlyErrorMessage(t, action = "加载模型失败"),
                     )
                 }
             }
         }
+    }
+
+    /** 重新尝试加载当前选中的模型。 */
+    fun retryLoad() {
+        val s = _state.value
+        if (s.processing || s.selectedModelId == null) return
+        prepareJob?.cancel()
+        _state.update { it.copy(modelStatus = T2iModelStatus.NOT_LOADED, error = null) }
+        maybePreload()
+    }
+
+    fun selectModel(modelId: String) {
+        val s = _state.value
+        if (s.processing || s.modelStatus == T2iModelStatus.LOADING) return
+        if (s.selectedModelId == modelId) return
+        prepareJob?.cancel()
+        _state.update {
+            it.copy(
+                selectedModelId = modelId,
+                modelStatus = T2iModelStatus.NOT_LOADED,
+                modelStatusText = "模型未加载",
+                outputBitmap = null,
+                outputNote = null,
+                savedMessage = null,
+                error = null,
+            )
+        }
+        maybePreload()
     }
 
     fun setPrompt(value: String) {
@@ -109,16 +189,12 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setSteps(value: Int) {
         if (_state.value.processing) return
-        _state.update {
-            it.copy(steps = value.coerceIn(LocalDreamConfig.STEPS_MIN, LocalDreamConfig.STEPS_MAX))
-        }
+        _state.update { it.copy(steps = T2iConfig.clampSteps(value)) }
     }
 
     fun setCfg(value: Float) {
         if (_state.value.processing) return
-        val clamped = value.coerceIn(LocalDreamConfig.CFG_MIN, LocalDreamConfig.CFG_MAX)
-        val stepped = (clamped / LocalDreamConfig.CFG_STEP).roundToInt() * LocalDreamConfig.CFG_STEP
-        _state.update { it.copy(cfg = stepped) }
+        _state.update { it.copy(cfg = T2iConfig.clampCfg(value)) }
     }
 
     fun setSeedText(value: String) {
@@ -128,12 +204,8 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setSize(width: Int, height: Int) {
         if (_state.value.processing) return
+        if (!T2iConfig.isSupportedSize(width, height)) return
         _state.update { it.copy(width = width, height = height) }
-    }
-
-    fun setScheduler(scheduler: T2iScheduler) {
-        if (_state.value.processing) return
-        _state.update { it.copy(scheduler = scheduler) }
     }
 
     fun startGenerate() {
@@ -144,150 +216,124 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(error = "请输入提示词") }
             return
         }
-        val seed: Long? = snapshot.seedText.trim().let { text ->
-            if (text.isEmpty()) {
-                null
-            } else {
-                val parsed = text.toLongOrNull()
-                if (parsed == null || parsed !in 0L..LocalDreamConfig.MAX_SEED) {
-                    _state.update {
-                        it.copy(error = "随机种子需为 0–${LocalDreamConfig.MAX_SEED} 的整数，留空则随机")
-                    }
-                    return
-                }
-                parsed
+        val seed: Long? = when (val parsed = T2iConfig.parseSeed(snapshot.seedText)) {
+            T2iConfig.SeedParse.Random -> null
+            is T2iConfig.SeedParse.Fixed -> parsed.seed
+            T2iConfig.SeedParse.Invalid -> {
+                _state.update { it.copy(error = T2iConfig.seedErrorText()) }
+                return
             }
         }
-        val request = T2iRequest(
-            prompt = prompt,
-            negativePrompt = snapshot.negativePrompt.trim(),
-            steps = snapshot.steps,
-            cfg = snapshot.cfg,
-            seed = seed,
-            width = snapshot.width,
-            height = snapshot.height,
-            scheduler = snapshot.scheduler,
-        )
-        request.validate()?.let { message ->
-            _state.update { it.copy(error = message) }
+        val model = snapshot.models.firstOrNull { it.id == snapshot.selectedModelId }
+        if (model == null) {
+            _state.update { it.copy(error = "请先在模型库下载文生图模型", modelStatus = T2iModelStatus.NO_MODEL) }
             return
         }
+        val request = SdGenRequest(
+            prompt = prompt,
+            negativePrompt = snapshot.negativePrompt.trim(),
+            width = snapshot.width,
+            height = snapshot.height,
+            steps = snapshot.steps,
+            cfgScale = snapshot.cfg,
+            seed = seed ?: -1L,
+            sampleMethod = T2iConfig.SAMPLE_METHOD,
+            scheduler = T2iConfig.SCHEDULER,
+        )
 
         generationSeq += 1
         val seq = generationSeq
-        generateJob?.cancel()
+        releaseAfterGeneration = false
+        prepareJob?.cancel()
+        _state.update {
+            it.copy(
+                processing = true,
+                progressDone = 0,
+                progressTotal = 0,
+                stageText = if (it.modelStatus == T2iModelStatus.READY) "正在采样…" else "正在加载模型…",
+                error = null,
+                savedMessage = null,
+                outputBitmap = null,
+                outputWidth = 0,
+                outputHeight = 0,
+                outputNote = null,
+            )
+        }
         generateJob = viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    processing = true,
-                    progressDone = 0,
-                    progressTotal = 0,
-                    error = null,
-                    savedMessage = null,
-                    outputBitmap = null,
-                    outputWidth = 0,
-                    outputHeight = 0,
-                    outputNote = null,
-                )
-            }
-            val startedAt = System.nanoTime()
             try {
-                // 先走一次 3 秒上限的 /health 探测：若 Local Dream 已被系统冻结，
-                // 直接快速失败并给出后台权限指引，避免 /generate 连接挂到 120 秒读超时。
-                val preflight = withContext(Dispatchers.IO) { client.probeConnection() }
-                if (preflight is T2iConnectionResult.Unavailable) {
-                    if (seq == generationSeq) {
+                val result = withContext(Dispatchers.IO) {
+                    if (!(engine.isLoaded && engine.loadedModelPath == model.entryFile)) {
                         _state.update {
                             it.copy(
-                                processing = false,
-                                error = "${preflight.reason}。${LocalDreamConfig.BACKGROUND_FREEZE_HINT}",
-                                connection = T2iConnection.UNAVAILABLE,
-                                connectionDetail = preflight.reason,
+                                modelStatus = T2iModelStatus.LOADING,
+                                modelStatusText = "正在加载模型…",
+                                stageText = "正在加载模型（需约 2 GB 可用内存）…",
+                            )
+                        }
+                        val ms = loadModel(model)
+                        _state.update {
+                            it.copy(
+                                modelStatus = T2iModelStatus.READY,
+                                modelStatusText = readyText(ms),
+                                stageText = "正在采样…",
                             )
                         }
                     }
-                    return@launch
-                }
-                if (preflight is T2iConnectionResult.Connected && seq == generationSeq) {
-                    _state.update {
-                        it.copy(
-                            connection = T2iConnection.AVAILABLE,
-                            connectionDetail = "127.0.0.1:8081 健康检查通过（HTTP ${preflight.httpCode}），Local Dream 服务已启动",
-                        )
-                    }
-                }
-                val result = withContext(Dispatchers.IO) {
-                    client.generate(request) { progress ->
+                    engine.generate(request) { step, steps, _ ->
                         if (seq == generationSeq) {
                             _state.update {
-                                it.copy(progressDone = progress.step, progressTotal = progress.totalSteps)
+                                it.copy(
+                                    progressDone = step.coerceAtMost(steps),
+                                    progressTotal = steps,
+                                    stageText = if (step >= steps) "正在解码图像（VAE）…" else "CPU 采样中…",
+                                )
                             }
                         }
                     }
                 }
-                val bitmap = withContext(Dispatchers.Default) {
-                    val pixels = result.image.toArgbIntArray()
-                    Bitmap.createBitmap(pixels, result.image.width, result.image.height, Bitmap.Config.ARGB_8888)
-                }
-                val wallMs = (System.nanoTime() - startedAt) / 1_000_000L
                 val note = buildString {
-                    append("${result.image.width}×${result.image.height}")
-                    append(" · ${request.scheduler.label}")
-                    result.seed?.let { append(" · seed $it") }
-                    result.generationTimeMs?.let { append(" · 服务端 ${formatSeconds(it)}") }
-                    result.firstStepTimeMs?.let { append("（首步 ${it} ms）") }
-                    append(" · 墙钟 ${formatSeconds(wallMs)}")
+                    append("${result.width}×${result.height}")
+                    append(" · ${request.steps} 步")
+                    append(" · CFG ${String.format(Locale.US, "%.1f", request.cfgScale)}")
+                    append(" · ${T2iConfig.SAMPLE_METHOD}")
+                    append(" · seed ${result.seed}")
+                    append(" · 用时 ${formatSeconds(result.elapsedMs)}")
+                    append("（${engine.threads} 线程 CPU）")
                 }
                 if (seq == generationSeq) {
                     _state.update {
                         it.copy(
                             processing = false,
                             progressDone = it.progressTotal.coerceAtLeast(it.progressDone),
-                            outputBitmap = bitmap,
-                            outputWidth = result.image.width,
-                            outputHeight = result.image.height,
+                            stageText = null,
+                            outputBitmap = result.bitmap,
+                            outputWidth = result.width,
+                            outputHeight = result.height,
                             outputNote = note,
-                            connection = T2iConnection.AVAILABLE,
-                            connectionDetail = "127.0.0.1:8081 健康检查通过，最近一次生成成功",
                             error = null,
                         )
                     }
                 }
             } catch (e: CancellationException) {
                 if (seq == generationSeq) {
-                    _state.update { it.copy(processing = false, outputNote = "已取消本次生成") }
+                    _state.update { it.copy(processing = false, stageText = null, outputNote = "已取消本次生成") }
                 }
             } catch (t: Throwable) {
                 if (seq == generationSeq) {
-                    val message = friendlyMessage(t)
-                    _state.update { state ->
-                        if (t is LocalDreamConnectionException) {
-                            state.copy(
-                                processing = false,
-                                error = message,
-                                connection = T2iConnection.UNAVAILABLE,
-                                connectionDetail = message,
-                            )
-                        } else {
-                            state.copy(processing = false, error = message)
-                        }
+                    _state.update {
+                        it.copy(
+                            processing = false,
+                            stageText = null,
+                            error = T2iConfig.friendlyErrorMessage(t),
+                        )
                     }
                 }
+            } finally {
+                if ((releaseAfterGeneration || !screenVisible) && seq == generationSeq) {
+                    releaseAfterGeneration = false
+                    releaseEngineAsync()
+                }
             }
-        }
-    }
-
-    fun cancelGenerate() {
-        if (!_state.value.processing) return
-        cancelActiveGeneration()
-    }
-
-    private fun cancelActiveGeneration() {
-        generationSeq += 1
-        client.cancel()
-        generateJob?.cancel()
-        _state.update {
-            if (it.processing) it.copy(processing = false, outputNote = "已取消本次生成") else it
         }
     }
 
@@ -306,19 +352,54 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun friendlyMessage(t: Throwable): String = when (t) {
-        is OutOfMemoryError -> "图像解码失败：内存不足，请关闭后台应用或降低输出尺寸后重试"
-        is LocalDreamException -> t.message ?: "Local Dream 服务返回错误"
-        else -> "生成失败：${t.message ?: t.javaClass.simpleName}"
+    /** 在 IO 线程阻塞加载当前模型；包含内存门槛检查。返回本次加载耗时（已加载则 0）。 */
+    private fun loadModel(model: InstalledModel): Long {
+        if (engine.isLoaded && engine.loadedModelPath == model.entryFile) return 0L
+        val size = File(model.entryFile).length().takeIf { it > 0L } ?: model.sizeBytes
+        ModelMemoryGuard.awaitLoadError(
+            modelSizeBytes = size,
+            formatId = ModelFormat.GGUF.id,
+            readAvailableBytes = { ModelMemoryGuard.readAvailableBytes(app) },
+        )?.let { throw IllegalStateException(it) }
+        val ok = engine.load(model.entryFile)
+        if (!ok) {
+            val reason = engine.lastError().ifBlank { "无法加载模型文件" }
+            throw kotlin.IllegalStateException(reason)
+        }
+        return engine.loadMs
+    }
+
+    private fun releaseEngineAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            engine.release()
+            _state.update {
+                if (it.processing) it else it.copy(
+                    modelStatus = if (it.models.isEmpty()) T2iModelStatus.NO_MODEL else T2iModelStatus.NOT_LOADED,
+                    modelStatusText = if (it.models.isEmpty()) "未安装文生图模型" else "模型未加载（进入页面自动加载）",
+                )
+            }
+        }
+    }
+
+    private fun readyText(loadMs: Long? = null): String {
+        val details = buildString {
+            append("${engine.threads} 线程 CPU")
+            val ms = loadMs?.takeIf { it > 0L } ?: engine.loadMs
+            if (ms > 0L) append(" · 加载 ${formatSeconds(ms)}")
+        }
+        return "模型已就绪（$details）"
     }
 
     private fun formatSeconds(ms: Long): String = String.format(Locale.US, "%.2f s", ms / 1000.0)
 
+    private var generationSeq = 0
+
     override fun onCleared() {
         generationSeq += 1
-        client.cancel()
+        prepareJob?.cancel()
         generateJob?.cancel()
-        probeJob?.cancel()
+        // 释放可能阻塞在正在进行的原生加载/生成之后，放到后台线程避免卡住主线程
+        Thread({ engine.release() }, "fern-sd-release").start()
         super.onCleared()
     }
 }

@@ -15,9 +15,9 @@ import com.reserendipity.fern.core.engine.ncnn.NcnnEngine
 import com.reserendipity.fern.core.engine.onnx.OnnxClassifyEngine
 import com.reserendipity.fern.core.engine.segment.TfliteSegmentationEngine
 import com.reserendipity.fern.core.engine.speech.SpeechEngine
-import com.reserendipity.fern.core.engine.t2i.LocalDreamClient
 import com.reserendipity.fern.core.engine.tflite.TfliteDetectionEngine
 import com.reserendipity.fern.core.engine.tflite.TfliteEngine
+import com.reserendipity.fern.engine.sd.SdEngine
 import java.io.File
 
 /** 应用级依赖容器：全局单例的模型仓库、下载器与引擎。 */
@@ -45,8 +45,8 @@ class AppContainer(context: Context) {
     val classifyEngines: List<ImageClassifyEngine> = listOf(tfliteEngine, executorchEngine, onnxClassifyEngine)
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
-    /** 外接 Local Dream 本机 HTTP 服务（文生图）；Fern 不打包其代码或模型 */
-    val localDreamClient by lazy { LocalDreamClient() }
+    /** 内置文生图引擎（stable-diffusion.cpp，CPU JNI）；模型来自模型库下载，不依赖任何外部 App */
+    val sdEngine by lazy { SdEngine() }
 
     val cacheDir: File get() = appContext.cacheDir
 }

@@ -65,6 +65,7 @@ fun LibraryScreen(
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
     onOpenSegment: (String?) -> Unit,
+    onOpenT2i: () -> Unit,
 ) {
     val installed by vm.installed.collectAsState()
     val downloads by vm.downloads.collectAsState()
@@ -126,6 +127,7 @@ fun LibraryScreen(
                         onOpenClassify = onOpenClassify,
                         onOpenDetect = onOpenDetect,
                         onOpenSegment = onOpenSegment,
+                        onOpenT2i = onOpenT2i,
                         onDelete = { vm.deleteModel(m) },
                     )
                 }
@@ -147,6 +149,7 @@ fun LibraryScreen(
                     onOpenClassify = onOpenClassify,
                     onOpenDetect = onOpenDetect,
                     onOpenSegment = onOpenSegment,
+                    onOpenT2i = onOpenT2i,
                 )
             }
         }
@@ -398,6 +401,7 @@ private fun InstalledCard(
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
     onOpenSegment: (String?) -> Unit,
+    onOpenT2i: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -459,6 +463,12 @@ private fun InstalledCard(
                         FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("分割")
+                    }
+                } else if (model.task == ModelTask.T2I) {
+                    Button(onClick = onOpenT2i) {
+                        FernIcon(R.drawable.ic_tab_t2i, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("开始绘画")
                     }
                 }
                 // 入口按已登记任务收敛：导入的 .tflite 已按真实张量契约识别为分类 / 检测 / 分割，不再提供跨任务入口
@@ -528,6 +538,7 @@ private fun CatalogCard(
     onOpenClassify: (String?) -> Unit,
     onOpenDetect: (String?) -> Unit,
     onOpenSegment: (String?) -> Unit,
+    onOpenT2i: () -> Unit,
 ) {
     var source by remember(model.id) { mutableStateOf(model.defaultSource) }
     val running = dl?.status == DownloadStatus.RUNNING
@@ -714,6 +725,15 @@ private fun CatalogCard(
                                 FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text("分割")
+                            }
+                        } else if (model.task == ModelTask.T2I) {
+                            Button(
+                                onClick = onOpenT2i,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            ) {
+                                FernIcon(R.drawable.ic_tab_t2i, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("绘画")
                             }
                         }
                     }

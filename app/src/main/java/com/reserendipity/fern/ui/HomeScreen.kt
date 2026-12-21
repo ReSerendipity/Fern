@@ -54,6 +54,7 @@ fun HomeScreen(
     val classifyModels = installed.filter { it.task == ModelTask.CLASSIFY }
     val detectModels = installed.filter { it.task == ModelTask.DETECT }
     val segmentModels = installed.filter { it.task == ModelTask.SEGMENT }
+    val t2iModels = installed.filter { it.task == ModelTask.T2I }
 
     Column(
         modifier = Modifier
@@ -80,7 +81,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 外接 Local Dream NPU 文生图 · ${ModelFormat.all.size} 种端侧模型格式识别",
+                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 内置 CPU 文生图 · ${ModelFormat.all.size} 种端侧模型格式识别",
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -100,7 +101,7 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("分割 ${segmentModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                     Pill("格式识别 ${ModelFormat.all.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("文生图 外接", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill("文生图 ${t2iModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
@@ -162,8 +163,9 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_t2i,
-            title = "AI 绘画（外接 Local Dream）",
-            subtitle = "调用本机 NPU 服务 127.0.0.1:8081 · 512×512 实测约 2–4 秒，不打包第三方代码与模型",
+            title = "AI 绘画（内置文生图）",
+            subtitle = if (t2iModels.isEmpty()) "在模型库下载 DreamShaper 8 LCM（约 1.55 GB），本机 CPU 离线出图，无需外接 App"
+            else "${t2iModels.first().name} 已就绪 · 512×512 · 4 步 · 内置 CPU 引擎",
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoT2i() }
 
@@ -205,6 +207,7 @@ fun HomeScreen(
                             ModelTask.CLASSIFY -> onGoClassify(model.id)
                             ModelTask.DETECT -> onGoDetect(model.id)
                             ModelTask.SEGMENT -> onGoSegment(model.id)
+                            ModelTask.T2I -> onGoT2i()
                             else -> {}
                         }
                     },
@@ -328,6 +331,7 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
                         ModelTask.CLASSIFY -> "分类"
                         ModelTask.DETECT -> "检测"
                         ModelTask.SEGMENT -> "分割"
+                        ModelTask.T2I -> "绘画"
                         else -> ""
                     },
                     style = MaterialTheme.typography.labelLarge,

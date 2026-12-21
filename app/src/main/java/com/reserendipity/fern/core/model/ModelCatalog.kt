@@ -10,6 +10,7 @@ enum class ModelTask(val label: String, val badge: String) {
     CLASSIFY("图像分类", "分类"),
     DETECT("目标检测", "检测"),
     SEGMENT("图像分割", "分割"),
+    T2I("文生图", "T2I"),
     GENERIC("通用模型", "MODEL"),
 }
 
@@ -87,6 +88,7 @@ object ModelCatalog {
     private const val REPO_PHI4_MINI = "bartowski/microsoft_Phi-4-mini-instruct-GGUF"
     private const val REPO_QWEN3_06_LITERTLM = "litert-community/Qwen3-0.6B"
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
+    private const val REPO_DREAMSHAPER8_LCM = "haven-ai-companion/dreamshaper8-lcm-gguf"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_MOBILENETV4_INT8_TFLITE = "anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn"
@@ -372,6 +374,26 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("MNN", "Qwen3", "HQQ 4-bit"),
             license = "Apache-2.0",
+        ),
+        CatalogModel(
+            id = "dreamshaper8-lcm-q4_0",
+            name = "DreamShaper 8 LCM",
+            task = ModelTask.T2I,
+            format = ModelFormat.GGUF,
+            paramsLabel = "SD1.5 · LCM · Q4_0",
+            description = "SD1.5 蒸馏模型 DreamShaper 8 LCM 的 GGUF 量化版（Q4_0，约 1.55 GB），由 APK 内置的 stable-diffusion.cpp（CPU JNI）直接加载：LCM 只需 4 步、CFG 1.5 即可出图，默认 512×512，也可选 512×768 / 768×512 / 768×768；下载后完全离线运行，不需要安装 Local Dream 等任何外部 App。",
+            files = listOf(
+                RemoteFile(
+                    "DreamShaper8_LCM_q4_0.gguf",
+                    1_625_373_856L,
+                    "a59b01541f145b1f799390922d99eb1182274e05f9e3037b7f627c5577b78866",
+                ),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_DREAMSHAPER8_LCM),
+            entryFile = "DreamShaper8_LCM_q4_0.gguf",
+            recommendedRam = "≥ 6 GB（峰值约 2 GB）",
+            tags = listOf("文生图", "SD1.5", "LCM 4 步", "CPU"),
+            license = "CreativeML OpenRAIL-M",
         ),
         CatalogModel(
             id = "realesrgan-x4plus-anime-ncnn",
