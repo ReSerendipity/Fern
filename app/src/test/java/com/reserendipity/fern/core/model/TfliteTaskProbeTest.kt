@@ -16,6 +16,22 @@ class TfliteTaskProbeTest {
     }
 
     @Test
+    fun quantized_mobilenetv4_and_deeplabv3_shapes_map_to_classify_and_segment() {
+        // 量化只改变 dtype 与量化参数，不改变 NHWC 形状规则；导入探测只按形状推断任务
+        val classify = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 224, 224, 3)),
+            outputShapes = listOf(listOf(1, 1000)),
+        )
+        assertEquals(ModelTask.CLASSIFY, classify)
+
+        val segment = TfliteTaskProbe.inferTask(
+            inputShapes = listOf(listOf(1, 257, 257, 3)),
+            outputShapes = listOf(listOf(1, 257, 257, 21)),
+        )
+        assertEquals(ModelTask.SEGMENT, segment)
+    }
+
+    @Test
     fun efficientdet_four_outputs_is_detect() {
         val task = TfliteTaskProbe.inferTask(
             inputShapes = listOf(listOf(1, 320, 320, 3)),

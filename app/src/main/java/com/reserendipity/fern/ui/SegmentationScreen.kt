@@ -75,7 +75,7 @@ fun SegmentationScreen(
     ) {
         ScreenHeader(
             title = "图像分割",
-            subtitle = "LiteRT（TFLite）离线人像分割 · MediaPipe Selfie Multiclass 6 类区域着色，图片不离开手机",
+            subtitle = "LiteRT（TFLite）离线图像分割 · 人像 6 类 / PASCAL VOC 21 类区域着色，图片不离开手机",
             onBack = onBack,
         )
 
@@ -116,7 +116,7 @@ fun SegmentationScreen(
 
                 if (state.models.isEmpty()) {
                     Text(
-                        text = "还没有可用的 .tflite 分割模型。可在模型库下载 MediaPipe Selfie · LiteRT（约 15.6 MB，6 类人像区域），下载后会自动加载。",
+                        text = "还没有可用的 .tflite 分割模型。可在模型库下载 MediaPipe Selfie · LiteRT（约 15.6 MB，人像 6 类）或 DeepLabV3 · int8 · LiteRT（约 1.0 MB，PASCAL VOC 21 类），下载后会自动加载。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -176,8 +176,13 @@ fun SegmentationScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(3.dp))
+                        val classHint = when (info.classes) {
+                            6 -> "类别：内置 6 类（背景 / 头发 / 身体皮肤 / 面部皮肤 / 衣服 / 其他配饰）· 逐像素 argmax"
+                            21 -> "类别：PASCAL VOC 21 类（背景 / 飞机 / 自行车 / … / 狗 / 人 / 电视）· 逐像素 argmax"
+                            else -> "类别：共 ${info.classes} 类（无内置标签时显示类别序号）· 逐像素 argmax"
+                        }
                         Text(
-                            text = "类别：内置 6 类（背景 / 头发 / 身体皮肤 / 面部皮肤 / 衣服 / 其他配饰）· 逐像素 argmax",
+                            text = classHint,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -198,7 +203,13 @@ fun SegmentationScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("选择图片", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Pill("人像 6 类", Color(0xFFE6DDF5), Color(0xFF3F2A69))
+                    val classPill = when (state.engineInfo?.classes) {
+                        6 -> "人像 6 类"
+                        21 -> "PASCAL 21 类"
+                        null -> "语义分割"
+                        else -> "语义 ${state.engineInfo?.classes} 类"
+                    }
+                    Pill(classPill, Color(0xFFE6DDF5), Color(0xFF3F2A69))
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -226,7 +237,7 @@ fun SegmentationScreen(
                             state.overlayBitmap?.let { overlay ->
                                 Image(
                                     bitmap = overlay.asImageBitmap(),
-                                    contentDescription = "人像分割掩码叠加层",
+                                    contentDescription = "分割掩码叠加层",
                                     contentScale = ContentScale.FillBounds,
                                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                                 )
@@ -333,19 +344,32 @@ fun SegmentationScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = String.format(
-                            Locale.US,
-                            "人物主体（非背景区域）占画面 %.1f%%，共 %d 类逐像素分类",
-                            res.foregroundFraction * 100f,
-                            res.classes,
-                        ),
+                        text = if (res.classes == 6) {
+                            String.format(
+                                Locale.US,
+                                "人物主体（非背景区域）占画面 %.1f%%，共 %d 类逐像素分类",
+                                res.foregroundFraction * 100f,
+                                res.classes,
+                            )
+                        } else {
+                            String.format(
+                                Locale.US,
+                                "非背景区域占画面 %.1f%%，共 %d 类逐像素分类",
+                                res.foregroundFraction * 100f,
+                                res.classes,
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (res.foregroundFraction < 0.01f) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "画面几乎全是背景：没有找到人物主体。该模型针对人像训练，动物、风景等图片通常会被整张判为背景。",
+                            text = if (res.classes == 6) {
+                                "画面几乎全是背景：没有找到人物主体。该模型针对人像训练，动物、风景等图片通常会被整张判为背景。"
+                            } else {
+                                "画面几乎全是背景：没有识别出明显的非背景区域，可换一张主体更清晰的图片再试。"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

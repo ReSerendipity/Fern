@@ -233,7 +233,7 @@ class ModelStore(context: Context) {
     private fun tfliteSummary(task: ModelTask): String = when (task) {
         ModelTask.DETECT -> "TFLite / LiteRT 目标检测模型（4 输出 boxes/classes/scores/count，Detection_PostProcess）"
         ModelTask.SEGMENT -> "TFLite / LiteRT 图像分割模型（单输出 [1,H,W,C] 多类掩码，输出高宽需与输入一致）"
-        ModelTask.CLASSIFY -> "TFLite / LiteRT 图像分类模型（float32 NHWC 输入、1~3 维 float32 输出）"
+        ModelTask.CLASSIFY -> "TFLite / LiteRT 图像分类模型（float32 / int8 / uint8 NHWC 输入、1~3 维 float32 / int8 / uint8 输出）"
         else -> "TFLite / LiteRT 模型（未匹配分类/检测/分割契约，仅保存；当前仅支持三类图像模型）"
     }
 

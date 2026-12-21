@@ -116,7 +116,7 @@ fun ImageClassifyScreen(
 
                 if (state.models.isEmpty()) {
                     Text(
-                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）、EfficientNetV2-S · ExecuTorch（约 32 MB）或 MobileNetV2 · ONNX（约 14 MB），均为 ImageNet-1k 1000 类。",
+                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）、int8 量化版 MobileNetV4（约 4.0 MB）、EfficientNetV2-S · ExecuTorch（约 32 MB）或 MobileNetV2 · ONNX（约 14 MB），均为 ImageNet-1k 1000 类。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

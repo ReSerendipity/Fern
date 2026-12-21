@@ -10,19 +10,19 @@ class ModelCatalogTest {
 
     @Test
     fun catalog_has_expected_models() {
-        assertEquals(24, ModelCatalog.models.size)
-        assertEquals(24, ModelCatalog.models.map { it.id }.toSet().size)
+        assertEquals(26, ModelCatalog.models.size)
+        assertEquals(26, ModelCatalog.models.map { it.id }.toSet().size)
         assertEquals(14, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.GGUF })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.LITERT_LM })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CHAT && it.format == ModelFormat.MNN })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.ASR && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.TTS && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.UPSCALE && it.format == ModelFormat.NCNN })
-        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
+        assertEquals(2, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.TFLITE })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.EXECUTORCH })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.CLASSIFY && it.format == ModelFormat.ONNX })
         assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.DETECT && it.format == ModelFormat.TFLITE })
-        assertEquals(1, ModelCatalog.models.count { it.task == ModelTask.SEGMENT && it.format == ModelFormat.TFLITE })
+        assertEquals(2, ModelCatalog.models.count { it.task == ModelTask.SEGMENT && it.format == ModelFormat.TFLITE })
     }
 
     @Test
@@ -58,7 +58,7 @@ class ModelCatalogTest {
             assertTrue(it.files.any { f -> f.path == "$base.bin" })
             assertEquals(ModelTask.UPSCALE, it.task)
         }
-        // TFLite 模型都只在 HF 镜像有：入口为 .tflite；图像分类附带 imagenet_classes.txt，目标检测用内置 COCO 标签，图像分割用内置 6 类标签
+        // TFLite 模型都只在 HF 镜像有：入口为 .tflite；图像分类附带 imagenet_classes.txt，目标检测用内置 COCO 标签，图像分割用内置 6 / 21 类标签
         ModelCatalog.models.filter { it.format == ModelFormat.TFLITE }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)
             assertEquals(DownloadSource.HF_MIRROR, it.defaultSource)
@@ -71,14 +71,32 @@ class ModelCatalogTest {
                 }
                 ModelTask.SEGMENT -> {
                     assertEquals(1, it.files.size)
-                    assertEquals(16_371_837L, it.totalBytes)
-                    assertTrue(it.description.contains("6 类"))
-                    assertEquals("selfie-multiclass-tflite", it.id)
-                    assertEquals("litert-community/MediaPipe-Selfie-Segmentation", it.sources[DownloadSource.HF_MIRROR])
+                    when (it.id) {
+                        "selfie-multiclass-tflite" -> {
+                            assertEquals(16_371_837L, it.totalBytes)
+                            assertTrue(it.description.contains("6 类"))
+                            assertEquals("litert-community/MediaPipe-Selfie-Segmentation", it.sources[DownloadSource.HF_MIRROR])
+                        }
+                        "deeplabv3-257-int8-tflite" -> {
+                            assertEquals(1_025_056L, it.totalBytes)
+                            assertTrue(it.description.contains("21 类"))
+                            assertEquals("anan19990108/deeplabv3-257-int8-onnx-tflite-qnn", it.sources[DownloadSource.HF_MIRROR])
+                        }
+                        else -> throw AssertionError("unexpected TFLite segment model ${it.id}")
+                    }
                 }
                 else -> throw AssertionError("unexpected TFLite task ${it.task} for ${it.id}")
             }
         }
+        // LiteRT 量化分类模型：int8 NHWC 输入 + 图内 softmax 的 int8 概率输出，标签复用同一 ImageNet 标签文件
+        val quantClassify = ModelCatalog.byId("mobilenetv4-int8-tflite")
+        assertNotNull(quantClassify)
+        assertEquals(ModelTask.CLASSIFY, quantClassify!!.task)
+        assertEquals(ModelFormat.TFLITE, quantClassify.format)
+        assertEquals("anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn", quantClassify.sources[DownloadSource.HF_MIRROR])
+        assertEquals(4_152_048L, quantClassify.files.first { it.path == "model.tflite" }.sizeBytes)
+        assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", quantClassify.files.first { it.path == "imagenet_classes.txt" }.overrideRepo)
+        assertTrue(quantClassify.description.contains("int8"))
         // ExecuTorch 图像分类模型只在 HF 镜像有：入口为 .pte（xnnpack/ 子目录），标签复用同一 hf-mirror 上的 ImageNet 类别文件
         ModelCatalog.models.filter { it.format == ModelFormat.EXECUTORCH }.forEach {
             assertEquals(setOf(DownloadSource.HF_MIRROR), it.sources.keys)

@@ -11,15 +11,28 @@ import kotlin.math.roundToInt
 class SegmentationPostprocessTest {
 
     @Test
-    fun labels_and_palette_cover_six_classes() {
+    fun labels_and_palette_cover_six_and_twenty_one_classes() {
         assertEquals(listOf("背景", "头发", "身体皮肤", "面部皮肤", "衣服", "其他（配饰）"), SegmentationPostprocess.LABELS)
+        assertEquals(21, SegmentationPostprocess.PASCAL_VOC_LABELS.size)
+        assertEquals("狗", SegmentationPostprocess.PASCAL_VOC_LABELS[12])
+        assertEquals("人", SegmentationPostprocess.PASCAL_VOC_LABELS[15])
+        assertEquals(SegmentationPostprocess.LABELS, SegmentationPostprocess.labelsFor(6))
+        assertEquals(SegmentationPostprocess.PASCAL_VOC_LABELS, SegmentationPostprocess.labelsFor(21))
+        assertTrue(SegmentationPostprocess.labelsFor(3).isEmpty())
         assertEquals(6, SegmentationPostprocess.COLORS.size)
         assertEquals(SegmentationPostprocess.COLORS[0], SegmentationPostprocess.paletteColor(0))
         assertEquals(SegmentationPostprocess.COLORS[5], SegmentationPostprocess.paletteColor(5))
-        // 越界下标按调色板长度取模，不抛异常
-        assertEquals(SegmentationPostprocess.COLORS[0], SegmentationPostprocess.paletteColor(6))
+        // 负数下标按 6 类基础调色板取模，不抛异常
         assertEquals(SegmentationPostprocess.COLORS[5], SegmentationPostprocess.paletteColor(-1))
-        // 每类颜色互不相同
+        // 超过 6 类（PASCAL VOC 21 类）时按色相生成新颜色：全不透明且互不相同
+        assertEquals(0xFF, SegmentationPostprocess.paletteColor(6) ushr 24)
+        val palette21 = (0..20).map { SegmentationPostprocess.paletteColor(it) }
+        assertEquals(21, palette21.toSet().size)
+        // 背景类在覆盖层保持透明，21 类非背景也能着色
+        val overlay = SegmentationPostprocess.overlayPixels(intArrayOf(0, 12, 15), 3, 1, 3, 1)
+        assertEquals(0, overlay[0])
+        assertTrue(overlay[1] != 0 && overlay[2] != 0 && overlay[1] != overlay[2])
+        // 每类基础颜色互不相同
         assertEquals(6, SegmentationPostprocess.COLORS.toSet().size)
     }
 
@@ -54,6 +67,29 @@ class SegmentationPostprocessTest {
         // 非法参数
         assertEquals(0, SegmentationPostprocess.argmaxMask(logits, pixelCount = 0, classes = 6).size)
         assertEquals(0, SegmentationPostprocess.argmaxMask(logits, pixelCount = 3, classes = 0).size)
+    }
+
+    @Test
+    fun argmax_quantized_handles_signed_and_unsigned_codes() {
+        // 2 像素 × 3 类，int8 码：像素 0 的通道 1 最大（10）；像素 1 的通道 2 最大（-3 > -100、-128）
+        val signed = byteArrayOf(-128, 10, 5, -100, -128, -3)
+        assertArrayEquals(
+            intArrayOf(1, 2),
+            SegmentationPostprocess.argmaxMaskFromQuantized(signed, pixelCount = 2, classes = 3, unsigned = false),
+        )
+        // uint8 码：250 / 255 必须按无符号解释（若误按有符号会变成负数而选错）
+        val unsigned = byteArrayOf(2, 250.toByte(), 5, 9, 8, 255.toByte())
+        assertArrayEquals(
+            intArrayOf(1, 2),
+            SegmentationPostprocess.argmaxMaskFromQuantized(unsigned, pixelCount = 2, classes = 3, unsigned = true),
+        )
+        // 输入不足按背景（0）补齐；非法参数返回空
+        assertArrayEquals(
+            intArrayOf(1, 0),
+            SegmentationPostprocess.argmaxMaskFromQuantized(byteArrayOf(1, 5, 3), pixelCount = 2, classes = 3, unsigned = false),
+        )
+        assertEquals(0, SegmentationPostprocess.argmaxMaskFromQuantized(signed, 0, 3, false).size)
+        assertEquals(0, SegmentationPostprocess.argmaxMaskFromQuantized(signed, 2, 0, false).size)
     }
 
     @Test

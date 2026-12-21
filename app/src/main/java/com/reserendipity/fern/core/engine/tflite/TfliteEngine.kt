@@ -2,15 +2,14 @@ package com.reserendipity.fern.core.engine.tflite
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import android.util.Log
+import com.reserendipity.fern.core.engine.classify.ClassPrediction
 import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyPostprocess
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
 import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
+import com.reserendipity.fern.core.engine.litert.LiteRtQuantContract
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -19,13 +18,19 @@ import java.nio.ByteOrder
 import kotlin.math.max
 
 /**
- * LiteRT（TensorFlow Lite）解释器封装：加载 .tflite，执行 float32 NHWC 图像分类。
+ * LiteRT（TensorFlow Lite）解释器封装：加载 .tflite，执行 NHWC 图像分类。
  *
- * 当前支持的模型契约（以 MobileNetV4 Conv Small TFLite 为例）：
- *  - 输入张量 0：FLOAT32，shape [1, H, W, 3]（NHWC），H/W 从模型读取（MobileNetV4 为 224×224）
- *  - 输出张量 0：FLOAT32，秩 1~3，元素数即类别数（ImageNet-1k 为 1000）
- *  - 预处理：拉伸缩放到 H×W，按 ImageNet mean/std 归一化（与模型卡一致）
- *  - 后处理：对输出 logits 做 softmax，取 Top-5
+ * 支持的模型契约：
+ *  - 输入张量 0：FLOAT32 / INT8 / UINT8，shape [1, H, W, 3]（NHWC），H/W 从模型读取
+ *    · 量化输入按张量量化参数（scale / zeroPoint）自动选择预处理：
+ *      - 实数域 [0,1]：像素 / 255 后量化（如 MobileNetV4 int8，scale=1/255、zp=-128，归一化在图内）
+ *      - 实数域 [-1,1]：像素 / 127.5 - 1 后量化
+ *      - 其他：按 ImageNet mean/std 归一化后再量化（如外部归一化的静态 int8 MobileNetV2）
+ *  - 输出张量 0：FLOAT32 / INT8 / UINT8，秩 1~3，元素数即类别数（ImageNet-1k 为 1000）
+ *    · 量化输出先反量化；若数值是概率分布（图内已含 softmax），直接按概率排序并取 Top-5，
+ *      否则对反量化后的 logits 做 softmax
+ *  - 图片预处理：按目标宽高比中心裁剪后面积重采样（antialias）到 H×W，对齐模型卡流程
+ *  - 非量化 float32 输入保持既有 ImageNet mean/std 归一化，后处理对 logits 做 softmax 取 Top-5
  *  - 同目录若存在 imagenet_classes.txt / labels.txt / classes.txt，则用作类别名
  */
 class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
@@ -47,12 +52,21 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
     private var runtimeLabel: String = CPU_RUNTIME_LABEL
     private var inputWidth = 0
     private var inputHeight = 0
+    private var inputDtype: DataType = DataType.FLOAT32
+    private var inputScale = 0f
+    private var inputZeroPoint = 0
+    private var inputPreprocess: LiteRtQuantContract.PixelPreprocess =
+        LiteRtQuantContract.PixelPreprocess.IMAGENET_MEAN_STD
+    private var outputDtype: DataType = DataType.FLOAT32
+    private var outputScale = 0f
+    private var outputZeroPoint = 0
     private var outputShape: IntArray = IntArray(0)
     private var outputCount = 0
     private var labels: List<String> = emptyList()
     private var labelsFile: String? = null
     private var threads = 2
     private var inputBuffer: ByteBuffer? = null
+    private var outputBuffer: ByteBuffer? = null
 
     override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result<ClassifyLoadInfo> = runCatching {
         synchronized(lock) {
@@ -70,8 +84,9 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
             try {
                 val inTensor = interp.getInputTensor(0)
                 val inShape = inTensor.shape()
-                require(inTensor.dataType() == DataType.FLOAT32) {
-                    "仅支持 float32 输入的 .tflite 模型（当前输入类型 ${inTensor.dataType()}）；量化模型暂不支持"
+                val inDtype = inTensor.dataType()
+                require(inDtype == DataType.FLOAT32 || inDtype == DataType.UINT8 || inDtype == DataType.INT8) {
+                    "仅支持 float32 / uint8 / int8 输入的 .tflite 分类模型（当前输入类型 $inDtype）"
                 }
                 require(inShape.size == 4 && inShape[0] == 1 && inShape[3] == 3) {
                     "仅支持 NHWC 输入 [1,H,W,3]（当前输入形状 ${inShape.contentToString()}）"
@@ -80,9 +95,42 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                 val w = inShape[2]
                 require(h > 0 && w > 0) { "模型输入高宽无效：${inShape.contentToString()}" }
 
+                val inQuantized = inDtype != DataType.FLOAT32
+                var inScale = 0f
+                var inZeroPoint = 0
+                if (inQuantized) {
+                    val qp = inTensor.quantizationParams()
+                    inScale = qp.scale
+                    inZeroPoint = qp.zeroPoint
+                    require(inScale > 0f) {
+                        "量化输入模型的 scale 无效（$inScale），无法量化图像像素"
+                    }
+                }
+                val inPreprocess = LiteRtQuantContract.inferPreprocess(
+                    quantized = inQuantized,
+                    scale = inScale,
+                    zeroPoint = inZeroPoint,
+                    qMin = qMin(inDtype),
+                    qMax = qMax(inDtype),
+                    floatDefault = LiteRtQuantContract.PixelPreprocess.IMAGENET_MEAN_STD,
+                )
+
+                // 输出张量（尤其是量化参数 / 动态 shape）在 allocateTensors() 之后读取才可靠
+                interp.allocateTensors()
                 val outTensor = interp.getOutputTensor(0)
-                require(outTensor.dataType() == DataType.FLOAT32) {
-                    "仅支持 float32 输出的 .tflite 模型（当前输出类型 ${outTensor.dataType()}）"
+                val outDtype = outTensor.dataType()
+                require(outDtype == DataType.FLOAT32 || outDtype == DataType.UINT8 || outDtype == DataType.INT8) {
+                    "仅支持 float32 / uint8 / int8 输出的 .tflite 分类模型（当前输出类型 $outDtype）"
+                }
+                var outScale = 0f
+                var outZeroPoint = 0
+                if (outDtype != DataType.FLOAT32) {
+                    val qp = outTensor.quantizationParams()
+                    outScale = qp.scale
+                    outZeroPoint = qp.zeroPoint
+                    require(outScale > 0f) {
+                        "量化输出模型的 scale 无效（$outScale），无法反量化分类结果"
+                    }
                 }
                 val outShape = outTensor.shape()
                 require(outShape.isNotEmpty() && outShape.size <= 3) {
@@ -112,13 +160,23 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                     gpu = gpuSession
                     interpreter = null
                     inputBuffer = null
+                    outputBuffer = null
                 } else {
                     interpreter = interp
-                    inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * 4)
+                    inputBuffer = ByteBuffer.allocateDirect(1 * h * w * 3 * bytesPerElement(inDtype))
+                        .order(ByteOrder.nativeOrder())
+                    outputBuffer = ByteBuffer.allocateDirect(count * bytesPerElement(outDtype))
                         .order(ByteOrder.nativeOrder())
                 }
                 inputWidth = w
                 inputHeight = h
+                inputDtype = inDtype
+                inputScale = inScale
+                inputZeroPoint = inZeroPoint
+                inputPreprocess = inPreprocess
+                outputDtype = outDtype
+                outputScale = outScale
+                outputZeroPoint = outZeroPoint
                 outputShape = outShape
                 outputCount = count
                 labels = labelInfo.second
@@ -141,6 +199,7 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                     labelsCount = labelInfo.second.size.coerceAtMost(count),
                     runtime = label,
                     inputLayout = "NHWC",
+                    inputDtype = dtypeLabel(inDtype),
                 )
             } catch (t: Throwable) {
                 runCatching { interp.close() }
@@ -153,35 +212,24 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
 
     override fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
         val preStart = System.nanoTime()
-        val scaled = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(inputWidth * inputHeight)
-        try {
-            val canvas = Canvas(scaled)
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-            canvas.drawBitmap(bitmap, null, Rect(0, 0, inputWidth, inputHeight), paint)
-            scaled.getPixels(pixels, 0, inputWidth, 0, 0, inputWidth, inputHeight)
-        } finally {
-            runCatching { scaled.recycle() }
-        }
+        val pixels = TfliteImagePreprocess.centerCropAndResize(bitmap, inputWidth, inputHeight)
         val gpuSession = gpu
         if (gpuSession != null) {
-            val floats = FloatArray(pixels.size * 3)
-            var idx = 0
-            for (p in pixels) {
-                val r = ((p shr 16) and 0xFF) / 255f
-                val g = ((p shr 8) and 0xFF) / 255f
-                val b = (p and 0xFF) / 255f
-                floats[idx++] = (r - MEAN_R) / STD_R
-                floats[idx++] = (g - MEAN_G) / STD_G
-                floats[idx++] = (b - MEAN_B) / STD_B
+            if (inputDtype == DataType.FLOAT32) {
+                val floats = FloatArray(pixels.size * 3)
+                fillFloatInput(pixels, floats)
+                gpuSession.inputs[0].writeFloat(floats)
+            } else {
+                val bytes = ByteArray(pixels.size * 3)
+                fillQuantizedInput(pixels, bytes)
+                gpuSession.inputs[0].writeInt8(bytes)
             }
             val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
             val inferStart = System.nanoTime()
-            gpuSession.inputs[0].writeFloat(floats)
             gpuSession.model.run(gpuSession.inputs, gpuSession.outputs)
-            val logits = gpuSession.outputs[0].readFloat()
+            val rawOutput = readGpuOutput(gpuSession)
             val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
-            val predictions = ClassifyPostprocess.topK(logits, labels, TOP_K)
+            val predictions = predictions(rawOutput)
             return ClassifyResult(
                 predictions = predictions,
                 preprocessMs = preprocessMs,
@@ -193,40 +241,34 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
                 threads = threads,
                 runtime = runtimeLabel,
                 inputLayout = "NHWC",
+                inputDtype = dtypeLabel(inputDtype),
             )
         }
         val interp = interpreter ?: error("LiteRT 模型尚未加载")
         val buffer = inputBuffer ?: error("LiteRT 输入缓冲区尚未初始化")
+        val outBuffer = outputBuffer ?: error("LiteRT 输出缓冲区尚未初始化")
         buffer.rewind()
-        val floats = buffer.asFloatBuffer()
-        for (p in pixels) {
-            val r = ((p shr 16) and 0xFF) / 255f
-            val g = ((p shr 8) and 0xFF) / 255f
-            val b = (p and 0xFF) / 255f
-            floats.put((r - MEAN_R) / STD_R)
-            floats.put((g - MEAN_G) / STD_G)
-            floats.put((b - MEAN_B) / STD_B)
+        if (inputDtype == DataType.FLOAT32) {
+            val floats = buffer.asFloatBuffer()
+            val values = FloatArray(pixels.size * 3)
+            fillFloatInput(pixels, values)
+            floats.put(values)
+            floats.rewind()
+        } else {
+            val bytes = ByteArray(pixels.size * 3)
+            fillQuantizedInput(pixels, bytes)
+            buffer.put(bytes)
         }
-        floats.rewind()
         buffer.rewind()
+        outBuffer.rewind()
         val preprocessMs = max(0L, (System.nanoTime() - preStart) / 1_000_000)
 
-        val outputObj: Any = when (outputShape.size) {
-            1 -> FloatArray(outputCount)
-            2 -> Array(outputShape[0]) { FloatArray(outputShape[1]) }
-            3 -> Array(outputShape[0]) { Array(outputShape[1]) { FloatArray(outputShape[2]) } }
-            else -> error("不支持的输出秩 ${outputShape.size}")
-        }
         val inferStart = System.nanoTime()
-        interp.run(buffer, outputObj)
+        interp.runForMultipleInputsOutputs(arrayOf(buffer), mapOf(0 to outBuffer))
         val inferenceMs = max(0L, (System.nanoTime() - inferStart) / 1_000_000)
 
-        val logits: FloatArray = when (outputObj) {
-            is FloatArray -> outputObj
-            is Array<*> -> flatten(logits = outputObj, expected = outputCount)
-            else -> error("未知输出缓冲区")
-        }
-        val predictions = ClassifyPostprocess.topK(logits, labels, TOP_K)
+        val rawOutput = readCpuOutput(outBuffer)
+        val predictions = predictions(rawOutput)
         ClassifyResult(
             predictions = predictions,
             preprocessMs = preprocessMs,
@@ -238,6 +280,7 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
             threads = threads,
             runtime = runtimeLabel,
             inputLayout = "NHWC",
+            inputDtype = dtypeLabel(inputDtype),
         )
     }
 
@@ -252,6 +295,14 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         gpu = null
         runtimeLabel = CPU_RUNTIME_LABEL
         inputBuffer = null
+        outputBuffer = null
+        inputDtype = DataType.FLOAT32
+        inputScale = 0f
+        inputZeroPoint = 0
+        inputPreprocess = LiteRtQuantContract.PixelPreprocess.IMAGENET_MEAN_STD
+        outputDtype = DataType.FLOAT32
+        outputScale = 0f
+        outputZeroPoint = 0
         labels = emptyList()
         labelsFile = null
         outputShape = IntArray(0)
@@ -260,6 +311,81 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         inputHeight = 0
         loadedModelPath = null
         isLoaded = false
+    }
+
+    /** 按当前预处理方式把像素填成 float32（NHWC 连续排列）。 */
+    private fun fillFloatInput(pixels: IntArray, out: FloatArray) {
+        var idx = 0
+        for (p in pixels) {
+            out[idx++] = channelValue(p shr 16, MEAN_R, STD_R)
+            out[idx++] = channelValue(p shr 8, MEAN_G, STD_G)
+            out[idx++] = channelValue(p, MEAN_B, STD_B)
+        }
+    }
+
+    /** 按当前预处理方式与输入量化参数把像素填成 int8 / uint8 字节（NHWC 连续排列）。 */
+    private fun fillQuantizedInput(pixels: IntArray, out: ByteArray) {
+        var idx = 0
+        for (p in pixels) {
+            out[idx++] = quantizeChannel(p shr 16, MEAN_R, STD_R).toByte()
+            out[idx++] = quantizeChannel(p shr 8, MEAN_G, STD_G).toByte()
+            out[idx++] = quantizeChannel(p, MEAN_B, STD_B).toByte()
+        }
+    }
+
+    private fun channelValue(channel8: Int, mean: Float, std: Float): Float =
+        LiteRtQuantContract.channelValue(inputPreprocess, channel8 and 0xFF, mean, std)
+
+    private fun quantizeChannel(channel8: Int, mean: Float, std: Float): Int {
+        val value = channelValue(channel8, mean, std)
+        return LiteRtQuantContract.quantize(
+            value = value,
+            scale = inputScale,
+            zeroPoint = inputZeroPoint,
+            qMin = qMin(inputDtype),
+            qMax = qMax(inputDtype),
+        )
+    }
+
+    private fun readGpuOutput(session: LiteRtGpuSession): FloatArray = when (outputDtype) {
+        DataType.FLOAT32 -> session.outputs[0].readFloat()
+        DataType.INT8, DataType.UINT8 -> dequantizeBytes(session.outputs[0].readInt8())
+        else -> error("不支持的输出类型 $outputDtype")
+    }
+
+    private fun readCpuOutput(buffer: ByteBuffer): FloatArray {
+        buffer.rewind()
+        return when (outputDtype) {
+            DataType.FLOAT32 -> {
+                val floats = FloatArray(outputCount)
+                buffer.asFloatBuffer().get(floats)
+                floats
+            }
+            DataType.INT8, DataType.UINT8 -> {
+                val bytes = ByteArray(outputCount)
+                buffer.get(bytes)
+                dequantizeBytes(bytes)
+            }
+            else -> error("不支持的输出类型 $outputDtype")
+        }
+    }
+
+    private fun dequantizeBytes(bytes: ByteArray): FloatArray {
+        val unsigned = outputDtype == DataType.UINT8
+        return FloatArray(bytes.size) { i ->
+            val q = if (unsigned) bytes[i].toInt() and 0xFF else bytes[i].toInt()
+            LiteRtQuantContract.dequantize(q, outputScale, outputZeroPoint)
+        }
+    }
+
+    private fun predictions(rawOutput: FloatArray): List<ClassPrediction> {
+        val alreadyProbabilities = outputDtype != DataType.FLOAT32 &&
+            ClassifyPostprocess.looksLikeProbabilities(rawOutput)
+        return if (alreadyProbabilities) {
+            ClassifyPostprocess.topKFromProbabilities(rawOutput, labels, TOP_K)
+        } else {
+            ClassifyPostprocess.topK(rawOutput, labels, TOP_K)
+        }
     }
 
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {
@@ -275,17 +401,28 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         return null to emptyList()
     }
 
-    private fun flatten(logits: Array<*>, expected: Int): FloatArray {
-        val out = FloatArray(expected)
-        var idx = 0
-        fun visit(node: Any?) {
-            when (node) {
-                is FloatArray -> for (v in node) if (idx < out.size) out[idx++] = v
-                is Array<*> -> for (child in node) visit(child)
-            }
-        }
-        visit(logits)
-        return out
+    private fun qMin(dtype: DataType): Int = when (dtype) {
+        DataType.UINT8 -> 0
+        DataType.INT8 -> -128
+        else -> 0
+    }
+
+    private fun qMax(dtype: DataType): Int = when (dtype) {
+        DataType.UINT8 -> 255
+        DataType.INT8 -> 127
+        else -> 0
+    }
+
+    private fun bytesPerElement(dtype: DataType): Int = when (dtype) {
+        DataType.FLOAT32 -> 4
+        else -> 1
+    }
+
+    private fun dtypeLabel(dtype: DataType): String = when (dtype) {
+        DataType.FLOAT32 -> "float32"
+        DataType.UINT8 -> "uint8（量化）"
+        DataType.INT8 -> "int8（量化）"
+        else -> dtype.toString()
     }
 
     companion object {

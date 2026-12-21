@@ -156,7 +156,7 @@ fun HomeScreen(
         QuickActionRow(
             icon = R.drawable.ic_tab_segment,
             title = "图像分割",
-            subtitle = if (segmentModels.isEmpty()) "下载 MediaPipe Selfie（约 15.6 MB），6 类人像区域着色" else "${segmentModels.first().name} 已就绪",
+            subtitle = if (segmentModels.isEmpty()) "下载 MediaPipe Selfie 或 DeepLabV3（约 1–15.6 MB），人像 6 类 / PASCAL 21 类区域着色" else "${segmentModels.first().name} 已就绪",
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoSegment(null) }
         Spacer(Modifier.height(12.dp))

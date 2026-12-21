@@ -89,6 +89,8 @@ object ModelCatalog {
     private const val REPO_QWEN3_06_MNN = "MNN/Qwen3-0.6B-MNN"
     private const val REPO_REALESRGAN_ANIME_NCNN = "HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN"
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
+    private const val REPO_MOBILENETV4_INT8_TFLITE = "anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn"
+    private const val REPO_DEEPLABV3_INT8_TFLITE = "anan19990108/deeplabv3-257-int8-onnx-tflite-qnn"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
     private const val REPO_MOBILENETV2_ONNX = "onnxmodelzoo/mobilenet_v2_Opset17"
     private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
@@ -404,6 +406,23 @@ object ModelCatalog {
             license = "Apache-2.0（MobileNetV4 / timm）",
         ),
         CatalogModel(
+            id = "mobilenetv4-int8-tflite",
+            name = "MobileNetV4 Conv Small · int8 · LiteRT",
+            task = ModelTask.CLASSIFY,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "MobileNetV4 · int8 · 1000 类",
+            description = "ImageNet-1k 图像分类模型（timm MobileNetV4 Conv Small，静态 int8 量化 W8A8，约 4.0 MB），输入 1×224×224×3 int8 NHWC（图内完成 RGB 归一化），输出 int8 概率（图内已含 softmax）；由 LiteRT 2.5.0 解释器加载（默认 CPU/XNNPACK，页面可切 GPU/OpenCL），选择任意图片识别 Top-5 类别，用于验证 LiteRT 量化模型链路。",
+            files = listOf(
+                RemoteFile("model.tflite", 4_152_048L, "3ec2f2c8969dab274d9cf4c85bb381d03d2b9ff3181b68764d8d6f4b710f15b9"),
+                RemoteFile("imagenet_classes.txt", 10_472L, "1f386e0d1cb6e28b9c2dac651c3dea6801e98ad1b41a14ce6bb1a093d72069f5", overrideRepo = REPO_MOBILENETV4_TFLITE),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV4_INT8_TFLITE),
+            entryFile = "model.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "MobileNetV4", "int8 量化", "ImageNet-1k"),
+            license = "Apache-2.0（MobileNetV4 / timm；anan19990108 转换）",
+        ),
+        CatalogModel(
             id = "efficientnetv2s-executorch",
             name = "EfficientNetV2-S · ExecuTorch",
             task = ModelTask.CLASSIFY,
@@ -464,6 +483,22 @@ object ModelCatalog {
             recommendedRam = "≥ 4 GB",
             tags = listOf("LiteRT", "MediaPipe", "人像 6 类"),
             license = "Apache-2.0（MediaPipe Selfie Segmentation）",
+        ),
+        CatalogModel(
+            id = "deeplabv3-257-int8-tflite",
+            name = "DeepLabV3 · int8 · LiteRT",
+            task = ModelTask.SEGMENT,
+            format = ModelFormat.TFLITE,
+            paramsLabel = "DeepLabV3 · PASCAL VOC 21 类 · int8",
+            description = "TensorFlow DeepLabv3 PASCAL VOC 21 类语义分割模型（257×257，静态 int8 W8A8，约 1.0 MB），输入 1×257×257×3 int8 NHWC（像素 / 127.5 - 1），输出 [1,257,257,21] int8 logits：背景 / 飞机 / 自行车 / … / 狗 / 人 / … / 电视；由 LiteRT 2.5.0 解释器加载（默认 CPU/XNNPACK，页面可切 GPU/OpenCL），选图后在图上叠加 21 类彩色半透明掩码。",
+            files = listOf(
+                RemoteFile("model.tflite", 1_025_056L, "3824742bb0a5711d992dec09f188c51c7c42438c48a61bab71ac8980d3c2fdfb"),
+            ),
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_DEEPLABV3_INT8_TFLITE),
+            entryFile = "model.tflite",
+            recommendedRam = "≥ 4 GB",
+            tags = listOf("LiteRT", "DeepLabV3", "int8 量化", "PASCAL VOC 21 类"),
+            license = "Apache-2.0（DeepLabV3 / TensorFlow；anan19990108 转换）",
         ),
         CatalogModel(
             id = "sensevoice-small-int8",

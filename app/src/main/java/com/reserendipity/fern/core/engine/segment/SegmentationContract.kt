@@ -25,18 +25,18 @@ data class SegmentResult(
     val inferenceMs: Long,
     val inputWidth: Int,
     val inputHeight: Int,
-    /** 输入张量数据类型（当前分割模型为 float32） */
+    /** 输入张量数据类型（float32 / int8（量化）/ uint8（量化）） */
     val inputDtype: String,
     /** 模型输入张量布局：NHWC */
     val inputLayout: String,
-    /** 模型输出通道数，即类别数（MediaPipe Selfie Multiclass 为 6） */
+    /** 模型输出通道数，即类别数（MediaPipe Selfie Multiclass 为 6，DeepLabV3 为 21） */
     val classes: Int,
     val runtime: String,
 ) {
     /** 占比最大的类别（主区域） */
     val dominant: SegmentClassShare? get() = shares.maxByOrNull { it.fraction }
 
-    /** 所有非背景类别的占比之和，即人物主体占画面的比例（0..1） */
+    /** 所有非背景类别的占比之和，即非背景主体占画面的比例（0..1） */
     val foregroundFraction: Float
         get() = shares.filter { it.classIndex != SegmentationPostprocess.BACKGROUND_CLASS }
             .sumOf { it.fraction.toDouble() }
@@ -54,9 +54,13 @@ data class SegmentationLoadInfo(
     val threads: Int,
     val loadMs: Long,
     val runtime: String,
+    /** 输入张量数据类型：float32 / int8（量化）/ uint8（量化） */
+    val inputDtype: String = "float32",
+    /** 输入张量布局：NHWC */
+    val inputLayout: String = "NHWC",
 ) {
     val summaryLine: String
-        get() = "$runtime · 输入 $inputShape（float32 NHWC）· 输出 $outputShape · $classes 类 · 加载 $loadMs ms"
+        get() = "$runtime · 输入 $inputShape（$inputDtype $inputLayout）· 输出 $outputShape · $classes 类 · 加载 $loadMs ms"
 }
 
 /** 图像分割引擎接口（当前由 LiteRT / TFLite 解释器实现）。 */

@@ -245,9 +245,9 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
         val w = decoded.width
         val h = decoded.height
         val note = if (scaled) {
-            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时拉伸到模型输入尺寸并归一化到 [0, 1]（像素 / 255）"
+            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时拉伸到模型输入尺寸"
         } else {
-            "原图 ${w}×${h}；推理时拉伸到模型输入尺寸并归一化到 [0, 1]（像素 / 255）"
+            "原图 ${w}×${h}；推理时拉伸到模型输入尺寸"
         }
         return DecodedInput(decoded, w, h, note)
     }
@@ -263,7 +263,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
         val model = s.models.firstOrNull { it.id == s.selectedModelId }
         val file = modelFile(model)
         if (model == null || file == null) {
-            _state.update { it.copy(error = "请先下载并选择图像分割模型（MediaPipe Selfie · LiteRT）") }
+            _state.update { it.copy(error = "请先下载并选择图像分割模型（如 MediaPipe Selfie / DeepLabV3 · LiteRT）") }
             return
         }
         segmentJob?.cancel()

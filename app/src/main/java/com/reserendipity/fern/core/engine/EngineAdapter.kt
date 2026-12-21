@@ -49,7 +49,7 @@ object EngineRegistry {
         override val displayName = "LiteRT（TFLite 解释器 2.5.0）"
         override val supportedFormats = setOf(ModelFormat.TFLITE)
         override val available = true
-        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 NHWC 分类模型（如 MobileNetV4 224×224）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie Multiclass 256×256 → 6 类掩码）→ Top-5、画框或彩色半透明掩码叠加（页面默认 CPU/XNNPACK，可切 GPU OpenCL，失败回退 CPU）"
+        override val note = "图像分类 / 目标检测 / 图像分割：加载 float32 / int8 / uint8 NHWC 分类模型（如 MobileNetV4 float32 或 int8）、带 Detection_PostProcess 的量化检测模型（EfficientDet-Lite0 320×320）或单输出 [1,H,W,C] 分割模型（MediaPipe Selfie 6 类 / DeepLabV3 int8 21 类）→ Top-5、画框或彩色半透明掩码叠加（页面默认 CPU/XNNPACK，可切 GPU OpenCL，失败回退 CPU）"
     }
     val mnn = object : EngineAdapter {
         override val displayName = "MNN（libllm 3.6.2 JNI）"

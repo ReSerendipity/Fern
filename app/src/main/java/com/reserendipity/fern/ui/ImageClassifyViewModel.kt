@@ -48,7 +48,7 @@ data class ClassifyUiState(
 )
 
 /**
- * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，拉伸缩放 NHWC/NCHW）、ExecuTorch（NCHW 384）
+ * 图像分类页 ViewModel：统一管理 LiteRT（TFLite，float32 / int8 / uint8，中心裁剪面积重采样 NHWC）、ExecuTorch（NCHW 384）
  * 与 ONNX Runtime（NCHW/NHWC 自适应）三种已安装分类模型，按模型格式分发到对应引擎；
  * 同一时刻只保留一个引擎加载。
  */
@@ -317,9 +317,9 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         val w = decoded.width
         val h = decoded.height
         val note = if (scaled) {
-            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时按所选模型预处理并做 ImageNet 归一化"
+            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化"
         } else {
-            "原图 ${w}×${h}；推理时按所选模型预处理（拉伸或等比中心裁剪）并做 ImageNet 归一化（mean/std）"
+            "原图 ${w}×${h}；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化（如 ImageNet mean/std 或图内量化）"
         }
         return DecodedInput(decoded, w, h, note)
     }

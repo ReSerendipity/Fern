@@ -34,6 +34,44 @@ object ClassifyPostprocess {
     fun topK(logits: FloatArray, labels: List<String>, k: Int = 5): List<ClassPrediction> {
         if (logits.isEmpty() || k <= 0) return emptyList()
         val probs = softmax(logits)
+        return rank(probs, labels, k)
+    }
+
+    /**
+     * 判断模型输出是否已经是概率分布（例如图内带 softmax 的量化分类模型）：
+     * 所有值必须是有限数且落在 [0, 1] 附近，总和接近 1（允许量化舍入误差）。
+     */
+    fun looksLikeProbabilities(values: FloatArray): Boolean {
+        if (values.isEmpty()) return false
+        var sum = 0f
+        for (v in values) {
+            if (v.isNaN() || v.isInfinite()) return false
+            if (v < -0.05f || v > 1.05f) return false
+            sum += v
+        }
+        return sum in 0.5f..1.5f
+    }
+
+    /**
+     * 直接对模型已输出的概率做 Top-K（不再做 softmax），并按总和归一化以抵消量化舍入；
+     * 缺少标签时回退为类别序号。
+     */
+    fun topKFromProbabilities(probabilities: FloatArray, labels: List<String>, k: Int = 5): List<ClassPrediction> {
+        if (probabilities.isEmpty() || k <= 0) return emptyList()
+        val clamped = FloatArray(probabilities.size) {
+            val v = probabilities[it]
+            if (v.isFinite() && v > 0f) v else 0f
+        }
+        val sum = clamped.sum()
+        val probs = if (sum > 0f) {
+            FloatArray(clamped.size) { clamped[it] / sum }
+        } else {
+            FloatArray(clamped.size) { 1f / clamped.size }
+        }
+        return rank(probs, labels, k)
+    }
+
+    private fun rank(probs: FloatArray, labels: List<String>, k: Int): List<ClassPrediction> {
         val order = probs.indices
             .sortedWith(compareByDescending<Int> { probs[it] }.thenBy { it })
             .take(k)

@@ -1,5 +1,6 @@
 package com.reserendipity.fern.core.engine.segment
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -13,12 +14,29 @@ object SegmentationPostprocess {
 
     const val BACKGROUND_CLASS = 0
 
-    /** 内置 6 类标签（下标 = 模型输出通道）。 */
+    /** 内置 MediaPipe Selfie Multiclass 6 类标签（下标 = 模型输出通道）。 */
     val LABELS: List<String> = listOf("背景", "头发", "身体皮肤", "面部皮肤", "衣服", "其他（配饰）")
 
     /**
-     * 6 类调色板（不透明 ARGB）。背景在预览图上不着色，仅用于图例色块；
+     * PASCAL VOC 21 类标签（下标 = 模型输出通道；DeepLabV3 int8 使用）。
+     * 0 背景，1 飞机 … 12 狗、15 人 … 20 电视。
+     */
+    val PASCAL_VOC_LABELS: List<String> = listOf(
+        "背景", "飞机", "自行车", "鸟", "船", "瓶子", "公交车", "汽车", "猫", "椅子", "牛",
+        "餐桌", "狗", "马", "摩托车", "人", "盆栽", "羊", "沙发", "火车", "电视",
+    )
+
+    /** 按类别数返回内置标签；未知类别数返回空列表，由 [shares] 回退为「类别 #n」。 */
+    fun labelsFor(classes: Int): List<String> = when (classes) {
+        LABELS.size -> LABELS
+        PASCAL_VOC_LABELS.size -> PASCAL_VOC_LABELS
+        else -> emptyList()
+    }
+
+    /**
+     * 基础 6 类调色板（不透明 ARGB）。背景在预览图上不着色，仅用于图例色块；
      * 其余 5 类取色相差异明显的红 / 橙 / 黄 / 蓝 / 紫，叠加半透明后仍易于区分。
+     * 超过 6 类（如 PASCAL VOC 21 类）时由 [paletteColor] 按黄金角生成其余类别的颜色。
      */
     val COLORS: IntArray = intArrayOf(
         0xFF90A4AE.toInt(), // 0 背景（图例用蓝灰，不在图上叠加）
@@ -32,8 +50,37 @@ object SegmentationPostprocess {
     /** 预览图上叠加的半透明掩码不透明度（0..1）。 */
     const val OVERLAY_ALPHA = 0.55f
 
-    /** 类别下标对应的不透明 ARGB 颜色；越界下标按调色板长度取模，保证不会崩溃。 */
-    fun paletteColor(classIndex: Int): Int = COLORS[Math.floorMod(classIndex, COLORS.size)]
+    /**
+     * 类别下标对应的不透明 ARGB 颜色：
+     * - 0..5 保持与内置 6 类人像分割一致的固定配色；
+     * - 6 及以上按黄金角（137.508°）在 HSV 色环上生成不同色相，保证 21 类语义分割也能区分；
+     * - 负数按 6 类调色板取模，保证不会崩溃。
+     */
+    fun paletteColor(classIndex: Int): Int {
+        if (classIndex < COLORS.size) return COLORS[Math.floorMod(classIndex, COLORS.size)]
+        val hue = (classIndex * 137.508f) % 360f
+        return hsvToArgb(hue = hue, saturation = 0.62f, value = 0.88f)
+    }
+
+    private fun hsvToArgb(hue: Float, saturation: Float, value: Float): Int {
+        val h = ((hue % 360f) + 360f) % 360f
+        val c = value * saturation
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = value - c
+        val sector = (h / 60f).toInt().coerceIn(0, 5)
+        val (r1, g1, b1) = when (sector) {
+            0 -> Triple(c, x, 0f)
+            1 -> Triple(x, c, 0f)
+            2 -> Triple(0f, c, x)
+            3 -> Triple(0f, x, c)
+            4 -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((r1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((g1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
 
     /**
      * 逐像素 argmax：把展平的 [pixels × classes] logits 变成每像素类别下标。
@@ -63,8 +110,41 @@ object SegmentationPostprocess {
         return out
     }
 
+    /**
+     * 量化输出（int8 / uint8）逐像素 argmax：scale 为正时量化码的大小顺序与反量化后的 logits 一致，
+     * 可直接比较原始码值，无需展开成 FloatArray。输入不足时剩余像素按背景（0）处理。
+     *
+     * @param codes 模型原始输出字节，布局为逐像素连续存放 classes 个通道
+     * @param unsigned true 表示 uint8（0..255），false 表示 int8（-128..127）
+     */
+    fun argmaxMaskFromQuantized(
+        codes: ByteArray,
+        pixelCount: Int,
+        classes: Int,
+        unsigned: Boolean,
+    ): IntArray {
+        if (pixelCount <= 0 || classes <= 0) return IntArray(0)
+        val usable = minOf(pixelCount, codes.size / classes)
+        val out = IntArray(pixelCount)
+        for (p in 0 until usable) {
+            val base = p * classes
+            var best = 0
+            var bestVal = Int.MIN_VALUE
+            for (c in 0 until classes) {
+                val raw = codes[base + c].toInt()
+                val v = if (unsigned) raw and 0xFF else raw
+                if (v > bestVal) {
+                    bestVal = v
+                    best = c
+                }
+            }
+            out[p] = best
+        }
+        return out
+    }
+
     /** 统计每个类别的像素数与占比（按类别下标升序，包含占比为 0 的类别）。 */
-    fun shares(mask: IntArray, classes: Int, labels: List<String> = LABELS): List<SegmentClassShare> {
+    fun shares(mask: IntArray, classes: Int, labels: List<String> = labelsFor(classes)): List<SegmentClassShare> {
         if (classes <= 0) return emptyList()
         val counts = IntArray(classes)
         var valid = 0
