@@ -31,7 +31,7 @@ import kotlin.math.max
  *      否则对反量化后的 logits 做 softmax
  *  - 图片预处理：按目标宽高比中心裁剪后面积重采样（antialias）到 H×W，对齐模型卡流程
  *  - 非量化 float32 输入保持既有 ImageNet mean/std 归一化，后处理对 logits 做 softmax 取 Top-5
- *  - 同目录若存在 imagenet_classes.txt / labels.txt / classes.txt，则用作类别名
+ *  - 同目录或上一级模型目录若存在 imagenet_classes.txt / labels.txt / classes.txt，则用作类别名
  */
 class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
 
@@ -388,15 +388,19 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         }
     }
 
+    /** 标签查找顺序：模型同目录 → 上一级模型目录（内置嵌套目录模型如 `tflite/model.tflite` 的标签在模型根目录） */
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {
         if (dir == null) return null to emptyList()
-        for (name in LABEL_CANDIDATES) {
-            val f = File(dir, name)
-            if (!f.exists() || f.length() == 0L || f.length() > 4 * 1024 * 1024) continue
-            val list = runCatching {
-                ClassifyPostprocess.parseLabels(f.readText(Charsets.UTF_8)).take(expected)
-            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: continue
-            return name to list
+        val dirs = listOfNotNull(dir, dir.parentFile)
+        for (d in dirs) {
+            for (name in LABEL_CANDIDATES) {
+                val f = File(d, name)
+                if (!f.exists() || f.length() == 0L || f.length() > 4 * 1024 * 1024) continue
+                val list = runCatching {
+                    ClassifyPostprocess.parseLabels(f.readText(Charsets.UTF_8)).take(expected)
+                }.getOrNull()?.takeIf { it.isNotEmpty() } ?: continue
+                return name to list
+            }
         }
         return null to emptyList()
     }

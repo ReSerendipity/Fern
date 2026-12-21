@@ -79,6 +79,12 @@ class ModelCatalogTest {
                         }
                         "deeplabv3-257-int8-tflite" -> {
                             assertEquals(1_025_056L, it.totalBytes)
+                            assertEquals("tflite/model.tflite", it.entryFile)
+                            assertEquals("tflite/model.tflite", it.files.single().path)
+                            assertTrue(
+                                it.buildUrl(DownloadSource.HF_MIRROR, it.files.single())!!
+                                    .endsWith("/resolve/main/tflite/model.tflite"),
+                            )
                             assertTrue(it.description.contains("21 类"))
                             assertEquals("anan19990108/deeplabv3-257-int8-onnx-tflite-qnn", it.sources[DownloadSource.HF_MIRROR])
                         }
@@ -94,7 +100,13 @@ class ModelCatalogTest {
         assertEquals(ModelTask.CLASSIFY, quantClassify!!.task)
         assertEquals(ModelFormat.TFLITE, quantClassify.format)
         assertEquals("anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn", quantClassify.sources[DownloadSource.HF_MIRROR])
-        assertEquals(4_152_048L, quantClassify.files.first { it.path == "model.tflite" }.sizeBytes)
+        assertEquals("tflite/model.tflite", quantClassify.entryFile)
+        val quantMain = quantClassify.files.first { it.path == "tflite/model.tflite" }
+        assertEquals(4_152_048L, quantMain.sizeBytes)
+        assertTrue(
+            quantClassify.buildUrl(DownloadSource.HF_MIRROR, quantMain)!!
+                .endsWith("/resolve/main/tflite/model.tflite"),
+        )
         assertEquals("byoussef/MobileNetV4_Conv_Small_TFLite_224", quantClassify.files.first { it.path == "imagenet_classes.txt" }.overrideRepo)
         assertTrue(quantClassify.description.contains("int8"))
         // ExecuTorch 图像分类模型只在 HF 镜像有：入口为 .pte（xnnpack/ 子目录），标签复用同一 hf-mirror 上的 ImageNet 类别文件
