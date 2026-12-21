@@ -187,22 +187,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         val threads = container.deviceCapability.recommendedThreads
-        val memoryError = runCatching {
-            ModelMemoryGuard.memoryLoadError(
-                ModelMemoryGuard.readAvailableBytes(container.appContext),
-                inst.sizeBytes,
-                inst.formatId,
-            )
-        }.getOrNull()
-        if (memoryError != null) {
-            _state.value = ChatUiState(
-                modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
-                formatId = inst.formatId, loadStatus = LoadStatus.FAILED, nThreads = threads,
-                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
-                ggufDisableThinking = cur.ggufDisableThinking, loadError = memoryError,
-            )
-            return
-        }
         _state.value = ChatUiState(
             modelId = modelId, modelName = inst.name, modelPath = inst.entryFile,
             formatId = inst.formatId, loadStatus = LoadStatus.LOADING, nThreads = threads,
@@ -211,51 +195,72 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         )
         loadJob = viewModelScope.launch {
             stopGenerationAndWait()
-            val result: Result<LlamaModelInfo> = withContext(Dispatchers.IO) {
+            var memoryError: String? = null
+            val result: Result<LlamaModelInfo>? = withContext(Dispatchers.IO) {
                 container.llamaEngine.unload()
                 container.litertLmEngine.unload()
                 container.mnnEngine.unload()
-                when (fmt) {
-                    ModelFormat.LITERT_LM -> container.litertLmEngine.load(
-                        path = inst.entryFile,
-                        nThreads = threads,
-                        systemPrompt = LitertLmEngine.DEFAULT_SYSTEM_PROMPT,
-                        maxNumTokens = LitertLmEngine.DEFAULT_MAX_NUM_TOKENS,
-                        preferGpu = cur.litertLmGpu,
-                    ).map {
-                        LlamaModelInfo(
-                            desc = "LiteRT-LM 运行时 · ${inst.summary}",
-                            nCtx = container.litertLmEngine.maxNumTokens,
-                            nCtxTrain = 0,
-                            nVocab = 0,
-                            hasTemplate = true,
-                            backend = container.litertLmEngine.actualBackend,
+                // 必须先卸载旧引擎再检查内存：刚 unload() 后系统回收 DSP/GPU 内存需要时间，
+                // awaitLoadError 会短暂重试，避免切换模型或后端时被瞬时低可用内存误拦。
+                val error = ModelMemoryGuard.awaitLoadError(
+                    modelSizeBytes = inst.sizeBytes,
+                    formatId = inst.formatId,
+                ) { ModelMemoryGuard.readAvailableBytes(container.appContext) }
+                if (error != null) {
+                    memoryError = error
+                    null
+                } else {
+                    when (fmt) {
+                        ModelFormat.LITERT_LM -> container.litertLmEngine.load(
+                            path = inst.entryFile,
+                            nThreads = threads,
+                            systemPrompt = LitertLmEngine.DEFAULT_SYSTEM_PROMPT,
+                            maxNumTokens = LitertLmEngine.DEFAULT_MAX_NUM_TOKENS,
+                            preferGpu = cur.litertLmGpu,
+                        ).map {
+                            LlamaModelInfo(
+                                desc = "LiteRT-LM 运行时 · ${inst.summary}",
+                                nCtx = container.litertLmEngine.maxNumTokens,
+                                nCtxTrain = 0,
+                                nVocab = 0,
+                                hasTemplate = true,
+                                backend = container.litertLmEngine.actualBackend,
+                            )
+                        }
+                        ModelFormat.MNN -> container.mnnEngine.load(
+                            configPath = inst.entryFile,
+                            nThreads = threads,
+                            maxTokens = MnnEngine.DEFAULT_MAX_TOKENS,
+                        ).map {
+                            LlamaModelInfo(
+                                desc = "MNN 3.6.2 运行时 · ${inst.summary}",
+                                nCtx = it.nCtx,
+                                nCtxTrain = 0,
+                                nVocab = 0,
+                                hasTemplate = true,
+                            )
+                        }
+                        else -> container.llamaEngine.load(
+                            path = inst.entryFile,
+                            nThreads = threads,
+                            nCtx = LlamaEngine.DEFAULT_CONTEXT,
+                            nBatch = 512,
+                            backend = cur.ggufBackend,
                         )
                     }
-                    ModelFormat.MNN -> container.mnnEngine.load(
-                        configPath = inst.entryFile,
-                        nThreads = threads,
-                        maxTokens = MnnEngine.DEFAULT_MAX_TOKENS,
-                    ).map {
-                        LlamaModelInfo(
-                            desc = "MNN 3.6.2 运行时 · ${inst.summary}",
-                            nCtx = it.nCtx,
-                            nCtxTrain = 0,
-                            nVocab = 0,
-                            hasTemplate = true,
-                        )
-                    }
-                    else -> container.llamaEngine.load(
-                        path = inst.entryFile,
-                        nThreads = threads,
-                        nCtx = LlamaEngine.DEFAULT_CONTEXT,
-                        nBatch = 512,
-                        backend = cur.ggufBackend,
-                    )
                 }
             }
             val now = _state.value
             if (now.modelId != modelId || now.loadStatus != LoadStatus.LOADING) return@launch
+            if (result == null) {
+                _state.update { st ->
+                    if (st.modelId != modelId) st else st.copy(
+                        loadStatus = LoadStatus.FAILED,
+                        loadError = memoryError ?: "可用内存不足，请关闭后台应用或换用更小的模型后重试",
+                    )
+                }
+                return@launch
+            }
             result.onSuccess { info ->
                 _state.update { st ->
                     if (st.modelId != modelId) st else st.copy(

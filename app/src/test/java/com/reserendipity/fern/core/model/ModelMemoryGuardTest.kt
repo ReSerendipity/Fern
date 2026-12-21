@@ -60,4 +60,72 @@ class ModelMemoryGuardTest {
         assertEquals(0L, ModelMemoryGuard.parseMemAvailableBytes("MemTotal: 15469988 kB\n"))
         assertEquals(0L, ModelMemoryGuard.parseMemAvailableBytes("MemAvailable: not-a-number kB\n"))
     }
+
+    @Test
+    fun await_load_returns_when_reclaimed_memory_becomes_sufficient() {
+        val size = 4_372_812_000L
+        val required = ModelMemoryGuard.requiredBytes(size, ModelFormat.GGUF.id)
+        val available = ArrayDeque(listOf(3_000L * mib, 4_000L * mib, required + 1))
+        val sleeps = mutableListOf<Long>()
+        var reads = 0
+        val error = ModelMemoryGuard.awaitLoadError(
+            modelSizeBytes = size,
+            formatId = ModelFormat.GGUF.id,
+            maxAttempts = 5,
+            retryDelayMs = 250L,
+            sleep = { sleeps += it },
+            readAvailableBytes = {
+                reads++
+                available.removeFirst()
+            },
+        )
+        assertNull(error)
+        assertEquals(3, reads)
+        assertEquals(listOf(250L, 250L), sleeps)
+    }
+
+    @Test
+    fun await_load_returns_error_after_retries_are_exhausted() {
+        val size = 4_372_812_000L
+        val sleeps = mutableListOf<Long>()
+        var reads = 0
+        val error = ModelMemoryGuard.awaitLoadError(
+            modelSizeBytes = size,
+            formatId = ModelFormat.GGUF.id,
+            maxAttempts = 4,
+            retryDelayMs = 250L,
+            sleep = { sleeps += it },
+            readAvailableBytes = {
+                reads++
+                2_000L * mib
+            },
+        )
+        assertNotNull(error)
+        assertTrue(error!!.contains("可用内存不足"))
+        assertEquals(4, reads)
+        assertEquals(listOf(250L, 250L, 250L), sleeps)
+    }
+
+    @Test
+    fun await_load_does_not_delay_when_memory_is_sufficient_or_unreadable() {
+        val size = 100L * mib
+        var sleeps = 0
+        val ok = ModelMemoryGuard.awaitLoadError(
+            modelSizeBytes = size,
+            formatId = ModelFormat.GGUF.id,
+            sleep = { sleeps++ },
+            readAvailableBytes = { 8_000L * mib },
+        )
+        assertNull(ok)
+        assertEquals(0, sleeps)
+
+        val unreadable = ModelMemoryGuard.awaitLoadError(
+            modelSizeBytes = size,
+            formatId = ModelFormat.GGUF.id,
+            sleep = { sleeps++ },
+            readAvailableBytes = { error("proc meminfo unavailable") },
+        )
+        assertNull(unreadable)
+        assertEquals(0, sleeps)
+    }
 }

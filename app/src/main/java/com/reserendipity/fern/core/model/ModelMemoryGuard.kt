@@ -54,6 +54,33 @@ object ModelMemoryGuard {
     }
 
     /**
+     * 在卸载旧模型 / 切换后端后等待系统回收内存，再决定是否拦截加载。
+     * 刚 `unload()` 后 DSP / GPU 占用的内存可能尚未被系统完全回收，立即检查会瞬时低估可用内存；
+     * 这里最多探测 [maxAttempts] 次、每次间隔 [retryDelayMs] 毫秒，直到内存充足或次数用尽。
+     * 读取失败（抛异常或返回 <= 0）时按原规则放行，避免统计异常误伤加载。
+     */
+    fun awaitLoadError(
+        modelSizeBytes: Long,
+        formatId: String,
+        maxAttempts: Int = 12,
+        retryDelayMs: Long = 250L,
+        sleep: (Long) -> Unit = { Thread.sleep(it) },
+        readAvailableBytes: () -> Long,
+    ): String? {
+        val attempts = maxAttempts.coerceAtLeast(1)
+        var lastError: String? = null
+        repeat(attempts) { attempt ->
+            val availBytes = runCatching { readAvailableBytes() }.getOrDefault(0L)
+            lastError = memoryLoadError(availBytes, modelSizeBytes, formatId)
+            if (lastError == null) return null
+            if (attempt < attempts - 1 && retryDelayMs > 0L) {
+                runCatching { sleep(retryDelayMs) }
+            }
+        }
+        return lastError
+    }
+
+    /**
      * 读取当前可用内存。Android 的 [ActivityManager.MemoryInfo.availMem] 在部分机型（如 Android 16 +
      * KReclaimable 较大时）只统计 MemFree + Cached，会明显低于内核的 MemAvailable；这里同时读取
      * `/proc/meminfo` 的 MemAvailable，取两者较大值，避免把可回收内存误判为不足。
