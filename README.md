@@ -671,7 +671,7 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
   - 生命周期：返回首页后约 3 s 内 logcat 出现 `FernSd: nativeFree done`（引擎已释放）。
   - 设置页：出现「文生图（内置 CPU 引擎）」卡（引擎 `stable-diffusion.cpp 0.4.7（MIT 许可）+ ggml · libfern_sd_jni.so · arm64-v8a 静态链接`；推理后端 `CPU（armv8-a 基线指令集 + 8 线程…）`；采样参数 `euler_a / discrete · 默认 4 步（2–12）· CFG 1.5（1.0–4.0）`；模型 `已安装 1 个：DreamShaper 8 LCM`），引擎卡含「文生图（内置）」行，全页无 Local Dream 入口；首页/模型库/设置均不再出现外接依赖。
   - 无模型状态：临时换回 19 个模型索引（不含文生图）启动，首页入口仍显示下载引导；AI 绘画页模型卡显示 `未安装`、提示「尚未安装文生图模型…不需要再安装 Local Dream 等外部 App…约 1.55 GB」并提供「去模型库下载文生图模型」按钮，点击跳转模型库页。验证后已恢复 20 个模型索引。
-  - 注：最终 clean APK 的改动仅为耗时提示文案与设置页「最多 8 线程」措辞（相对真机实测 APK 仅两处文本），功能逻辑一致；**设备临时文件清理（`/data/local/tmp/ds_lcm.gguf`、临时 APK、测试模型目录与测试相册图）待设备下次连接后执行**。
+  - 最终 clean APK 复验与清理：设备重连后已覆盖安装最终 APK（`173,620,505 B`），AI 绘画页显示 `模型已就绪（8 线程 CPU · 加载 0.70 s）`（logcat `threads=8`），耗时提示文案（`512×512 / 4 步实测约 1 分 46 秒（RMX5010，8 线程 CPU）`）已生效；随后已清理设备临时文件（`/data/local/tmp` 下的 `ds_lcm.gguf`、`fern.apk`、`installed_before/after.json`、`sd-cli`、`sd-cli-base`、`sd15.gguf`、`taesd.safetensors`、`t2i_*.png`、`fern_ui.*`）、移除测试用 `dreamshaper8-lcm-q4_0` 模型目录并恢复 19 个原有已安装模型索引、删除测试相册图 `fern_t2i_1797870061939.png`（设备需在模型库重新下载 DreamShaper 8 LCM 后才可生成，模型下载流程与校验已由目录单测与 hf-mirror 校验覆盖）。
 
 
 ### APK 体积优化（2026-12-19 · 保留全部适配性）
