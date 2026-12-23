@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 
 import android.graphics.Bitmap
@@ -54,6 +55,7 @@ data class ClassifyUiState(
  * 同一时刻只保留一个引擎加载。
  */
 class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() {
+    @SuppressLint("StaticFieldLeak") // container.appContext 是 Application Context，不随 ViewModel 泄漏
     private val app = container.appContext
     private val engines = container.classifyEngines
     private val store = container.modelStore

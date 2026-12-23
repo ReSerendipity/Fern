@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -54,6 +55,7 @@ data class UpscaleUiState(
 )
 
 class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
+    @SuppressLint("StaticFieldLeak") // container.appContext 是 Application Context，不随 ViewModel 泄漏
     private val app = container.appContext
     private val engine = container.ncnnEngine
     private val store = container.modelStore

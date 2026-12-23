@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,6 +56,7 @@ data class T2iUiState(
  * SD1.5 LCM GGUF 模型，本机离线采样与 VAE 解码，不依赖任何外部 App 或本机服务。
  */
 class T2iViewModel(private val container: AppContainer) : ViewModel() {
+    @SuppressLint("StaticFieldLeak") // container.appContext 是 Application Context，不随 ViewModel 泄漏
     private val app = container.appContext
     private val store = container.modelStore
     private val engine: SdEngine = container.sdEngine

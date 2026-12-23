@@ -337,7 +337,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
 
                 if (ttsModels.isEmpty()) {
                     Text(
-                        text = "还没有安装 ONNX 语音合成模型。推荐 VITS-zh-ll 中文 TTS（约 116 MB，多说话人，离线生成 WAV）。",
+                        text = "还没有安装 ONNX 语音合成模型。推荐 MeloTTS 中英 TTS（约 60.6 MB，MIT 许可，离线生成 WAV）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

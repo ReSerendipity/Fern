@@ -93,14 +93,13 @@ object ModelCatalog {
     private const val REPO_MOBILENETV4_TFLITE = "byoussef/MobileNetV4_Conv_Small_TFLite_224"
     private const val REPO_MOBILENETV4_INT8_TFLITE = "anan19990108/mobilenetv4-conv-small-int8-onnx-tflite-qnn"
     private const val REPO_DEEPLABV3_INT8_TFLITE = "anan19990108/deeplabv3-257-int8-onnx-tflite-qnn"
-    private const val REPO_MOBILENETV2_INT8_TFLITE = "litert-community/MobileNet-v2"
     private const val REPO_MOBILENETV3_SMALL_INT8_TFLITE = "Arm/mobilenet-v3-small-int8-litert"
     private const val REPO_EFFICIENTNETV2S_EXECUTORCH = "software-mansion/EfficientNetV2-S-ExecuTorch"
     private const val REPO_MOBILENETV2_ONNX = "onnxmodelzoo/mobilenet_v2_Opset17"
     private const val REPO_EFFICIENTDET_TFLITE = "litert-community/efficientdet"
     private const val REPO_SELFIE_SEG = "litert-community/MediaPipe-Selfie-Segmentation"
     private const val REPO_SENSEVOICE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
-    private const val REPO_VITS_ZH = "csukuangfj/sherpa-onnx-vits-zh-ll"
+    private const val REPO_TTS_MELO = "csukuangfj/vits-melo-tts-zh_en"
 
     val models: List<CatalogModel> = listOf(
         CatalogModel(
@@ -447,23 +446,6 @@ object ModelCatalog {
             license = "Apache-2.0（MobileNetV4 / timm；anan19990108 转换）",
         ),
         CatalogModel(
-            id = "mobilenetv2-int8-tflite",
-            name = "MobileNetV2 · int8 · LiteRT",
-            task = ModelTask.CLASSIFY,
-            format = ModelFormat.TFLITE,
-            paramsLabel = "MobileNetV2 · int8 · 1000 类",
-            description = "ImageNet-1k 图像分类模型（PyTorch torchvision MobileNetV2，静态 int8 W8A8 per-channel 权重量化，约 3.8 MB），输入 1×3×224×224 int8 NCHW（ImageNet mean/std 归一化），输出 int8 logits [1,1000]；由 LiteRT 2.5.0 解释器加载（默认 CPU/XNNPACK，模型卡标注不支持 GPU，页面切 GPU 或运行失败会自动回退 CPU），选择任意图片识别 Top-5 类别，用于验证 LiteRT NCHW 量化分类链路。",
-            files = listOf(
-                RemoteFile("mobilenet_v2_int8_channelwise.tflite", 4_005_520L, "8ec776c5b4cd99a024f7dd3f2c9eced750d80f5ebeca6de7bc8021ecf922c9c3"),
-                RemoteFile("imagenet_classes.txt", 10_472L, "1f386e0d1cb6e28b9c2dac651c3dea6801e98ad1b41a14ce6bb1a093d72069f5", overrideRepo = REPO_MOBILENETV4_TFLITE),
-            ),
-            sources = mapOf(DownloadSource.HF_MIRROR to REPO_MOBILENETV2_INT8_TFLITE),
-            entryFile = "mobilenet_v2_int8_channelwise.tflite",
-            recommendedRam = "≥ 4 GB",
-            tags = listOf("LiteRT", "MobileNetV2", "int8 量化", "NCHW", "ImageNet-1k"),
-            license = "未声明（上游模型卡注明原模型许可证缺失；原权重来自 torchvision MobileNetV2，BSD-3-Clause）",
-        ),
-        CatalogModel(
             id = "mobilenetv3-small-int8-tflite",
             name = "MobileNetV3-Small · int8 · LiteRT",
             task = ModelTask.CLASSIFY,
@@ -576,26 +558,26 @@ object ModelCatalog {
             license = "Apache-2.0（FunASR MODEL_LICENSE，需署名并保留模型名）",
         ),
         CatalogModel(
-            id = "vits-zh-ll",
-            name = "VITS-zh-ll 中文 TTS",
+            id = "vits-melo-tts-zh-en",
+            name = "MeloTTS 中英 TTS",
             task = ModelTask.TTS,
             format = ModelFormat.ONNX,
-            paramsLabel = "VITS · 116 MB",
-            description = "中文多说话人语音合成（sherpa-onnx vits-zh-ll），带数字/日期文本正则规则，离线合成 WAV。",
+            paramsLabel = "MeloTTS · 60.6 MB",
+            description = "中英双语语音合成（MeloTTS 转 sherpa-onnx VITS int8 导出，MIT 许可），单女声，带数字/日期文本正则规则，离线合成 WAV。",
             files = listOf(
-                RemoteFile("model.onnx", 121_100_803L, "6c349bdd73dc928234dd7bc86929748bba32cd5264d32d915bf7b7aa0595965b"),
-                RemoteFile("tokens.txt", 331L, "34b035b9aeb070df6188b022f29c00e0e142c7ade9f25611ced65db5e9cc8402"),
-                RemoteFile("lexicon.txt", 376_868L, "b3a82f16b286c424953dea3686039e7ab465fa8e15d87ef8abd0ec69175beb21"),
+                RemoteFile("model.int8.onnx", 53_517_430L, "f085f5079e05f039b800aeb542f5253c26a303211b0c6465d0d9387977855a63"),
+                RemoteFile("tokens.txt", 655L, "d18664a7e12bd7ea1022ddaf951e534e136815016c5a809d6b64156bffb4369d"),
+                RemoteFile("lexicon.txt", 6_837_671L, "7236884b02435ac5d10cf69b4be40a61b45aa676b5300f0e412f185748fee528"),
                 RemoteFile("phone.fst", 88_630L, "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"),
                 RemoteFile("date.fst", 59_154L, "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718"),
                 RemoteFile("number.fst", 64_482L, "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"),
                 RemoteFile("new_heteronym.fst", 21_974L, "ca14b2127e27baa571664e4bb791e143e7425f56a6bc29db08d74f97e6aa4e29"),
             ),
-            sources = mapOf(DownloadSource.HF_MIRROR to REPO_VITS_ZH),
-            entryFile = "model.onnx",
+            sources = mapOf(DownloadSource.HF_MIRROR to REPO_TTS_MELO),
+            entryFile = "model.int8.onnx",
             recommendedRam = "≥ 4 GB",
-            tags = listOf("TTS", "中文", "多说话人"),
-            license = "未声明（上游未声明许可证，仅建议个人学习）",
+            tags = listOf("TTS", "中英双语", "MeloTTS", "MIT"),
+            license = "MIT（MeloTTS · MyShell.ai）",
         ),
     )
 

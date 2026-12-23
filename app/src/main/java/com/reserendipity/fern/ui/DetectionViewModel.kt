@@ -1,5 +1,6 @@
 package com.reserendipity.fern.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 
 import android.graphics.Bitmap
@@ -67,6 +68,7 @@ data class DetectionUiState(
  * 只列出任务为「目标检测」的已安装 .tflite 模型（导入时会按张量契约自动识别，不再混入分类模型）。
  */
 class DetectionViewModel(private val container: AppContainer) : ViewModel() {
+    @SuppressLint("StaticFieldLeak") // container.appContext 是 Application Context，不随 ViewModel 泄漏
     private val app = container.appContext
     private val engine = container.tfliteDetectionEngine
     private val store = container.modelStore

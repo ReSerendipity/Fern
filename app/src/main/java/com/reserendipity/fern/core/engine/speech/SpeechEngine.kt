@@ -36,7 +36,7 @@ data class TtsResult(
 /**
  * 基于 sherpa-onnx（自编译 JNI：libsherpa-onnx-jni.so）的离线语音引擎。
  *  - ASR：SenseVoice-Small（model.int8.onnx + tokens.txt）
- *  - TTS：VITS-zh-ll（model.onnx + tokens.txt + lexicon.txt + *.fst）
+ *  - TTS：MeloTTS 中英 TTS（model.int8.onnx / model.onnx + tokens.txt + lexicon.txt + *.fst）
  * 所有方法都会做阻塞式原生调用，请务必在 Dispatchers.IO 上调用。
  */
 class SpeechEngine {
@@ -121,10 +121,13 @@ class SpeechEngine {
 
     @Synchronized
     fun loadTts(modelDir: File, numThreads: Int = 2): Result<Unit> = runCatching {
-        val model = File(modelDir, "model.onnx")
+        // 优先 int8 导出（内置 MeloTTS 为 model.int8.onnx），兼容 fp32 的 model.onnx
+        val model = listOf("model.int8.onnx", "model.onnx")
+            .map { File(modelDir, it) }
+            .firstOrNull { it.exists() && it.length() > 0 }
         val tokens = File(modelDir, "tokens.txt")
         val lexicon = File(modelDir, "lexicon.txt")
-        require(model.exists() && model.length() > 0) { "缺少 TTS 模型文件 model.onnx" }
+        require(model != null) { "缺少 TTS 模型文件 model.int8.onnx / model.onnx" }
         require(tokens.exists()) { "缺少 TTS tokens.txt" }
         require(lexicon.exists()) { "缺少 TTS lexicon.txt" }
         if (tts != null && ttsDir == modelDir.absolutePath) return@runCatching

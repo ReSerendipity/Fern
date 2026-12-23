@@ -302,7 +302,7 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
         }
         if (!s.ttsLoaded) {
             _state.update {
-                it.copy(ttsError = if (s.loadingTts) "语音合成模型还在加载中，请稍后再试" else "还没有可用的语音合成模型，请先到模型库下载 VITS 中文 TTS")
+                it.copy(ttsError = if (s.loadingTts) "语音合成模型还在加载中，请稍后再试" else "还没有可用的语音合成模型，请先到模型库下载 MeloTTS 中英 TTS")
             }
             return
         }
