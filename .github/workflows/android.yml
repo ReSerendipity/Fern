@@ -31,12 +31,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
+        # 不用 android-actions/setup-android@v3：它会尝试安装已下线的 `tools` 包直接 exit 1；
+        # GitHub 托管的 ubuntu runner 已预装 Android SDK / cmdline-tools，直接用 sdkmanager 补装即可
         run: |
-          sdkmanager --install \
+          SDKMGR="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/cmdline-tools/*/bin/sdkmanager | tail -n 1)"
+          fi
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" --install \
             "platforms;android-36" \
             "build-tools;36.1.0" \
             "ndk;27.0.12077973" \
