@@ -248,6 +248,16 @@ pwsh -File scripts\build-sherpa-android.ps1              # 增量编译、安装
 
 > realme RMX5010（ColorOS）上 `adb install -r` 会被系统安装向导拦截，改用 `adb push app-debug.apk /data/local/tmp/fern.apk` + `adb shell pm install -r /data/local/tmp/fern.apk` 可直接安装；`pm grant` 授予 `RECORD_AUDIO` 会被 ColorOS 拒绝，需在录音时点系统弹窗「使用时允许」。
 
+### 真机复验（2026-12-23 · R8 release 包 · realme RMX5010 / Android 16）
+
+> 被测包为 debug 签名（`-PfernUseDebugSigning=true`）的 R8 release 产物，覆盖安装保留原有 19 个模型数据。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 内置模型目录 | 28 个内置模型；MeloTTS 中英 TTS（60.6 MB · MIT）卡片正常展示，内置目录中已无 MobileNetV2 int8 TFLite 条目（设备上此前安装的 `mobilenetv2-int8-tflite` 仍按已安装模型列出） |
+| 首页 / 模型库 | 冷启动 COLD 179–208 ms 无崩溃；预置 MeloTTS 后首页「已安装 20 个模型 · 语音 1」、语音工具卡片「识别 0 · 合成 1」 |
+| 语音合成（MeloTTS） | 设备当时无法解析 hf-mirror.com，改用 PC 下载 7 个文件（SHA-256 与内置目录一致）经 `run-as` 预置到 `files/models/vits-melo-tts-zh-en/` 并登记 `installed.json` → 语音页显示「已加载 · MeloTTS 中英 TTS · 57.8 MB · HF 镜像」→「合成并播放」→ 已合成 3.64 秒音频 · 采样率 44100 Hz · 耗时 6.15 秒，播放进度 0:03 / 0:03，无崩溃 |
+
 ### 真机实测记录（2026-12-18 ~ 12-19 · realme RMX5010 · Android 16 / API 36 · SM8750 · 14.75 GB RAM）
 
 > 下表保留 2026-12-18 ~ 12-19 各功能落地时的实测记录与当时版本号；2026-12-19 的硬件加速调研与接入已将依赖升级为 LiteRT 2.5.0 + litert-gpu、ExecuTorch QNN AAR、ONNX Runtime QNN 1.29.0 + qnn-runtime 2.43.0，并把 GGUF Snapdragon（OpenCL/Hexagon）、LiteRT 2.5 GPU 页面、LiteRT-LM GPU 开关、ExecuTorch QNN NPU 接入应用，完整数据见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md) 与下节「硬件加速调研与接入」。
