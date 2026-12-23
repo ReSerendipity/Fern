@@ -171,7 +171,7 @@ $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot'
 
 - 正式 release：`.\gradlew.bat :app:assembleRelease`（R8 压缩/混淆 + 资源压缩，keep 规则见 `app/proguard-rules.pro`）；签名读仓库根目录 `keystore.properties`（`storeFile / storePassword / keyAlias / keyPassword`，已 gitignore；keystore 文件在 `keystore/fern-release.jks`。**请自行备份 keystore 与密码，丢失后已发布应用无法升级**）。没有 `keystore.properties` 时产出未签名 APK。
 - 真机回归用：`-PfernUseDebugSigning=true` 让 release 包改用 debug 签名，可在已装 debug 版的设备上 `adb install -r` 覆盖安装（保留已装模型）验证 R8 产物；正式发版不要带该参数。R8 后的 release 变体不跑 androidTest（AGP 给 test APK 的 mapping 只改写类名不改写成员名，instrumented 会批量 `NoSuchMethodError`），真机 instrumented 回归跑 debug 变体。
-- CI：`.github/workflows/android.yml`（push / PR 触发：`testDebugUnitTest` + `lintDebug` + `assembleDebug`，需要 `third_party/llama.cpp` 按固定 commit 浅克隆）；工作流仅本地静态编写，未在 GitHub Actions 上实测过。
+- CI：`.github/workflows/android.yml`（push / PR 触发：`testDebugUnitTest` + `lintDebug` + `assembleDebug`，checkout 开启 `lfs: true`，`third_party/llama.cpp` 按固定 commit 浅克隆，SDK 包用 runner 预装的 `sdkmanager` 补装）；2026-12-23 已在 GitHub Actions 实测通过（`success`，3m55s）。
 - 原生大二进制（`*.so` / `*.a`）已迁入 Git LFS（`.gitattributes`）：克隆前先装 `git-lfs`，克隆后如缺文件执行 `git lfs pull`。
 
 ### 第三方源码与 MNN 预编译库
