@@ -14,3 +14,9 @@ local.properties
 third_party/llama.cpp/
 third_party/sherpa-onnx/
 third_party/sherpa-onnx-build/
+
+# 发布签名材料（务必另行备份；丢失后无法升级已发布的应用）
+keystore/
+keystore.properties
+*.jks
+*.keystore

@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// 发布签名来自仓库根目录的 keystore.properties（不入库，见 .gitignore）：
+//   storeFile / storePassword / keyAlias / keyPassword
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) keystorePropertiesFile.inputStream().use { load(it) }
+}
+// 真机回归专用：-PfernUseDebugSigning=true 时 release 包改用 debug 签名，便于在已装 debug 版
+// 的设备上覆盖安装（保留已装模型）验证 R8 压缩产物；正式发版不要带该参数。
+val fernUseDebugSigning = (project.findProperty("fernUseDebugSigning") as String?) == "true"
 
 android {
     namespace = "com.reserendipity.fern"
@@ -54,8 +66,36 @@ android {
     }
 
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8 压缩/混淆 + 资源压缩；JNI 回调与第三方推理运行时的 keep 规则见 proguard-rules.pro
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = when {
+                fernUseDebugSigning -> signingConfigs.getByName("debug")
+                keystorePropertiesFile.exists() -> signingConfigs.getByName("release")
+                else -> null // 无 keystore.properties 时产出未签名 APK（CI 只构建 debug）
+            }
+        }
     }
 
     packaging {
