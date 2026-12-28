@@ -1,6 +1,5 @@
 *.iml
 .gradle/
-.idea/
 .kotlin/
 build/
 app/.cxx/
