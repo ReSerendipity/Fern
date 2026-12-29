@@ -1,0 +1,32 @@
+# 依赖与 GitHub Actions 自动更新（§12.5 条款 3 + §19）
+# 口径：cooldown.default-days 不得低于 7；minor/patch 合并为单个 PR；open-pull-requests-limit ≤ 5。
+# 注：github-actions 生态的 cooldown 只支持 default-days（写 semver-* 会被判配置非法）。
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]

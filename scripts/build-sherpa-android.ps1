@@ -13,10 +13,9 @@
          third_party/sherpa-onnx/build-android-arm64-v8a/1.28.2-static/{lib/libonnxruntime.a, include}
        （可用 -OnnxRuntimeStaticDir 指定其他位置）。
     3. CMake >= 3.24：sherpa-onnx 的 kaldifst 用到 $<LINK_LIBRARY:WHOLE_ARCHIVE>，SDK 自带 3.22.1 会配置失败；
-       本机使用便携版 C:\Users\Doro\AppData\Local\fern-tools\cmake-3.31.5-windows-x86_64。
-       注意 CMake 安装路径不要含空格（toolchain 调 ninja 会失败）。
-    4. Ninja：便携 CMake 不带 ninja，使用 SDK 里的 cmake/3.22.1/bin/ninja.exe。
-    5. Android NDK r27（27.0.12077973）。
+       请安装 CMake >= 3.24 并通过 PATH 或 -CmakeExe 指定。注意安装路径不要含空格（toolchain 调 ninja 会失败）。
+    4. Ninja：可通过 PATH 或 -NinjaExe 指定；默认从 ANDROID_HOME 下的 cmake/3.22.1/bin/ninja.exe 解析。
+    5. Android NDK r27（27.0.12077973），从 ANDROID_HOME 或 -NdkDir 解析。
     6. sherpa-onnx 用 FetchContent 拉取 12 个依赖包，Windows 上 CMake 内置下载常因 schannel 拿到 0 字节文件。
        请用 Invoke-WebRequest 预先下载到 build 目录（脚本会检查并列出缺失项）。
 
@@ -26,16 +25,29 @@
 #>
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$NdkDir = 'C:\Users\Doro\AppData\Local\Android\Sdk\ndk\27.0.12077973',
-    [string]$CmakeExe = 'C:\Users\Doro\AppData\Local\fern-tools\cmake-3.31.5-windows-x86_64\bin\cmake.exe',
-    [string]$NinjaExe = 'C:\Users\Doro\AppData\Local\Android\Sdk\cmake\3.22.1\bin\ninja.exe',
-    [string]$JavaHome = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot',
+    [string]$NdkDir = '',
+    [string]$CmakeExe = '',
+    [string]$NinjaExe = '',
+    [string]$JavaHome = '',
     [string]$OnnxRuntimeStaticDir = '',
     [int]$Jobs = 12,
     [switch]$Configure
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 工具链一律从环境变量 / PATH 解析，不写死个人机器路径（§14）
+$androidSdk = $env:ANDROID_HOME
+if (-not $androidSdk) { $androidSdk = $env:ANDROID_SDK_ROOT }
+if (-not $androidSdk) { throw '缺少 ANDROID_HOME / ANDROID_SDK_ROOT，请设置或通过 -NdkDir / -NinjaExe 指定' }
+if (-not $NdkDir) { $NdkDir = Join-Path $androidSdk 'ndk\27.0.12077973' }
+if (-not $NinjaExe) { $NinjaExe = Join-Path $androidSdk 'cmake\3.22.1\bin\ninja.exe' }
+if (-not $CmakeExe) {
+    $cmakeCmd = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmakeCmd) { $CmakeExe = $cmakeCmd.Source } else { throw '找不到 cmake（>= 3.24），请加入 PATH 或通过 -CmakeExe 指定' }
+}
+if (-not $JavaHome) { $JavaHome = $env:JAVA_HOME }
+if (-not $JavaHome) { throw '缺少 JAVA_HOME，请设置或通过 -JavaHome 指定' }
 
 $sherpaSrc = Join-Path $RepoRoot 'third_party\sherpa-onnx'
 $buildDir = Join-Path $RepoRoot 'third_party\sherpa-onnx-build\android-arm64-v8a'

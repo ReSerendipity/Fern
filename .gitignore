@@ -19,3 +19,14 @@ keystore/
 keystore.properties
 *.jks
 *.keystore
+
+
+# --- 治理容器规则（§13.1 / ADR-0019 四段式）---
+/local/*
+!/local/agents/
+/local/agents/*
+!/local/agents/GOTCHAS.md
+!/local/agents/REVISION_LOG.md
+
+# §7：AGENTS.md 家族一律仅本地保留（无斜线模式，匹配任意深度）
+AGENTS.md
