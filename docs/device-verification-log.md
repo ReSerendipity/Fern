@@ -505,3 +505,25 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
 | `docs/assets/readme-fern-5-chat-20261229.png` | 对话页：GGUF 后端、自动（当前 Hexagon NPU）、模型加载完成欢迎语 | 点击「开始对话」等待模型加载完成后真实界面 |
 
 采集时按 §8.1.4 排除了加载中、键盘遮挡、含 `<lim_end|>` 原始 token 的半完成回复等候选画面；设置页因显示设备型号 / SoC 等本机专属硬件信息（§8.1.2）未作为展示图。三张图均为新文件名，未覆盖既有 `readme-fern-*-20261229-r1.svg`。
+
+### 竖屏展示图换版与来源清单（2026-12-29 · MuMu 模拟器 · A 类截图）
+
+按所有者要求改用竖屏，替换上节三张真机横屏截图（旧文件 `readme-fern-3-home-20261229.png` / `readme-fern-4-features-20261229.png` / `readme-fern-5-chat-20261229.png` 在同一提交删除，新文件带 `-r2` 后缀避免 jsDelivr gcore 同名缓存；上节真机横屏核验数据作为历史沿革保留）：
+
+| 项目 | 值 |
+| --- | --- |
+| 运行环境 | MuMu 模拟器 12（C 盘默认安装路径）；`23113RKC6C` · Android 15 / API 35 · `x86_64,arm64-v8a,x86`（ARM 翻译）· 1080×1920 竖屏 |
+| 屏幕方向固定 | `settings put system accelerometer_rotation 0` + `settings put system user_rotation 0`（关闭自动旋转，消除 MuMu 默认横置） |
+| adb 连接 | `adb connect 127.0.0.1:7555`（本机回环，无云会话 / 云 OS / hostname / 外部服务 / 外部端口） |
+| 被测包 | `app/build/outputs/apk/debug/app-debug.apk`（173,620,505 B），`adb -s 127.0.0.1:7555 install -r` 安装成功 |
+| 启动命令 | `adb -s 127.0.0.1:7555 shell am start -n com.reserendipity.fern/.MainActivity` |
+| 截图工具 | `adb -s 127.0.0.1:7555 exec-out screencap -p`（原始 1080×1920 PNG，未注入或改动任何界面状态） |
+| 模型加载状态 | 应用内由 ModelScope 内置目录下载 `Qwen3-0.6B`（`unsloth/Qwen3-0.6B-GGUF`，378.3 MB，0.6B · Q4_K_M · GGUF），登记为「已安装 1」；对话页显示 `GGUF · CPU · 2 线程 · ctx 4096 · 词表 151936`、后端「自动（当前 CPU）」、欢迎语「模型「Qwen3-0.6B」已加载到本机，可以开始对话了」 |
+
+| 展示图 | 画面内容 | 采集时机 |
+| --- | --- | --- |
+| `docs/assets/readme-fern-3-home-20261229-r2.png` | 竖屏首页：能力总览、已安装 1 / 可对话 1、7 类功能入口卡片与底部导航 | 关闭自动旋转后首页稳定画面 |
+| `docs/assets/readme-fern-4-library-20261229-r2.png` | 竖屏模型库：导入本地模型、已安装 `Qwen3-0.6B`、28 个内置可下载模型 | 模型下载完成后模型库页面 |
+| `docs/assets/readme-fern-5-chat-20261229-r2.png` | 竖屏对话页：GGUF 后端、Qwen3-0.6B、CPU 2 线程、加载完成欢迎语 | 进入对话页等待模型加载完成后 |
+
+按 §8.1.4 排除了自动旋转导致的横置画面、模型下载中 / 加载中画面；设置页同前未作为展示图。既有两张 B 类源码架构图 `readme-fern-*-20261229-r1.svg` 未覆盖。
