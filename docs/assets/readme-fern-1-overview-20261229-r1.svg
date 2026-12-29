@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="'Noto Sans CJK SC','Noto Sans',-apple-system,'Segoe UI',sans-serif">
+  <title>Fern 能力总览：7 种端侧格式 → 4 类离线任务</title>
+  <desc>依据 app/src/main/java/com/reserendipity/fern/core/model/ModelProbe.kt、core/engine/ 与 app/build.gradle.kts 绘制：Fern 在 Android arm64-v8a 上识别 GGUF / ONNX / LiteRT-LM / TFLite / ncnn / MNN / ExecuTorch 七种格式，离线完成对话、语音、视觉与文生图。</desc>
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1200" height="640" fill="#ffffff"/>
+  <text x="40" y="44" font-size="27" font-weight="700" fill="#1f2328">Fern · 端侧 AI 能力总览</text>
+  <text x="40" y="70" font-size="14" fill="#57606a">依据真实源码绘制（B 类架构图）：Kotlin + Compose · Android API 28+ · 仅 arm64-v8a · 模型与数据全程留在设备</text>
+
+  <!-- 格式识别层 -->
+  <rect x="40" y="104" width="1120" height="184" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+  <rect x="40" y="104" width="230" height="30" rx="8" fill="#0969da"/>
+  <text x="155" y="124" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">ModelProbe · 7 种格式识别</text>
+  <g font-size="12.5" fill="#24292f">
+    <rect x="64" y="150" width="208" height="118" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="78" y="174" font-size="14" font-weight="700">GGUF</text>
+    <text x="78" y="196" fill="#57606a">magic GGUF + v2/v3 KV</text>
+    <text x="78" y="216" fill="#57606a">llama.cpp CPU / Snapdragon</text>
+    <text x="78" y="236" fill="#57606a">stable-diffusion.cpp CPU</text>
+    <text x="78" y="256" fill="#0969da">对话 · 文生图</text>
+
+    <rect x="284" y="150" width="208" height="118" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="298" y="174" font-size="14" font-weight="700">ONNX</text>
+    <text x="298" y="196" fill="#57606a">protobuf wire 结构</text>
+    <text x="298" y="216" fill="#57606a">sherpa-onnx JNI / ORT 1.29</text>
+    <text x="298" y="236" fill="#57606a">CPU / QNN NPU · .onnx.data</text>
+    <text x="298" y="256" fill="#0969da">语音 · 图像分类</text>
+
+    <rect x="504" y="150" width="208" height="118" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="518" y="174" font-size="14" font-weight="700">LiteRT-LM</text>
+    <text x="518" y="196" fill="#57606a">ZIP + litertlm_manifest</text>
+    <text x="518" y="216" fill="#57606a">litertlm-android 0.19.1</text>
+    <text x="518" y="236" fill="#57606a">CPU / OpenCL GPU</text>
+    <text x="518" y="256" fill="#0969da">对话</text>
+
+    <rect x="724" y="150" width="208" height="118" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="738" y="174" font-size="14" font-weight="700">TFLite / LiteRT</text>
+    <text x="738" y="196" fill="#57606a">offset 4 · TFL3</text>
+    <text x="738" y="216" fill="#57606a">LiteRT 2.5.0 + litert-gpu</text>
+    <text x="738" y="236" fill="#57606a">float32 / int8 / uint8</text>
+    <text x="738" y="256" fill="#0969da">分类 · 检测 · 分割</text>
+
+    <rect x="944" y="150" width="194" height="118" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="958" y="174" font-size="14" font-weight="700">ncnn / MNN / ExecuTorch</text>
+    <text x="958" y="196" fill="#57606a">7767517 · 目录 · ET12</text>
+    <text x="958" y="216" fill="#57606a">ncnn Vulkan / MNN libllm</text>
+    <text x="958" y="236" fill="#57606a">ExecuTorch XNNPACK/QNN</text>
+    <text x="958" y="256" fill="#0969da">超分 · 对话 · 分类</text>
+  </g>
+
+  <line x1="600" y1="288" x2="600" y2="336" stroke="#57606a" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- 任务层 -->
+  <rect x="40" y="344" width="1120" height="224" rx="12" fill="#f6fffa" stroke="#a7d7bd" stroke-width="1.5"/>
+  <rect x="40" y="344" width="230" height="30" rx="8" fill="#1a7f37"/>
+  <text x="155" y="364" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">4 类离线任务 · Offline Tasks</text>
+  <g font-size="12.5" fill="#24292f">
+    <rect x="64" y="392" width="256" height="152" rx="8" fill="#ffffff" stroke="#a7d7bd"/>
+    <text x="80" y="416" font-size="15" font-weight="700">对话 Chat</text>
+    <text x="80" y="440" fill="#57606a">GGUF / LiteRT-LM / MNN</text>
+    <text x="80" y="460" fill="#57606a">流式输出 · 停止生成</text>
+    <text x="80" y="480" fill="#57606a">思考开关 · 后端切换</text>
+    <text x="80" y="500" fill="#57606a">tok/s 统计 · 内存守卫</text>
+
+    <rect x="336" y="392" width="256" height="152" rx="8" fill="#ffffff" stroke="#a7d7bd"/>
+    <text x="352" y="416" font-size="15" font-weight="700">语音 Speech</text>
+    <text x="352" y="440" fill="#57606a">SenseVoice-Small ASR</text>
+    <text x="352" y="460" fill="#57606a">MeloTTS 中英 TTS</text>
+    <text x="352" y="480" fill="#57606a">16 kHz 录音 · 离线转写</text>
+    <text x="352" y="500" fill="#57606a">WAV 生成与应用内播放</text>
+
+    <rect x="608" y="392" width="256" height="152" rx="8" fill="#ffffff" stroke="#a7d7bd"/>
+    <text x="624" y="416" font-size="15" font-weight="700">视觉 Vision</text>
+    <text x="624" y="440" fill="#57606a">超分 ×4 · 分类 Top-5</text>
+    <text x="624" y="460" fill="#57606a">目标检测 NMS · 语义分割</text>
+    <text x="624" y="480" fill="#57606a">标注图 / 叠加图 / 抠图导出</text>
+    <text x="624" y="500" fill="#57606a">GPU 加速失败自动回退 CPU</text>
+
+    <rect x="880" y="392" width="258" height="152" rx="8" fill="#ffffff" stroke="#a7d7bd"/>
+    <text x="896" y="416" font-size="15" font-weight="700">文生图 Text-to-Image</text>
+    <text x="896" y="440" fill="#57606a">内置 stable-diffusion.cpp 0.4.7</text>
+    <text x="896" y="460" fill="#57606a">DreamShaper 8 LCM Q4_0</text>
+    <text x="896" y="480" fill="#57606a">euler_a / discrete · CPU</text>
+    <text x="896" y="500" fill="#57606a">不依赖外接 App 或本机服务</text>
+  </g>
+  <text x="40" y="610" font-size="12" fill="#57606a">图源：依据 ModelCatalog.kt、ModelProbe.kt、core/engine/ 与 README 当前形态绘制；不含真实设备截图，真机数据见 docs/device-verification-log.md。</text>
+</svg>

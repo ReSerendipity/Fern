@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" font-family="'Noto Sans CJK SC','Noto Sans',-apple-system,'Segoe UI',sans-serif">
+  <title>Fern 模型链路：下载/导入 → 识别 → 登记 → 引擎加载 → 运行</title>
+  <desc>依据 DownloadManager.kt、ModelProbe.kt、ModelStore.kt 与 ChatViewModel 等源码绘制的端侧模型使用链路，含 SHA-256 校验、内存守卫与加速降级。</desc>
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1200" height="340" fill="#ffffff"/>
+  <text x="40" y="44" font-size="27" font-weight="700" fill="#1f2328">模型使用链路 · Offline Model Pipeline</text>
+  <text x="40" y="70" font-size="14" fill="#57606a">依据真实源码绘制（B 类流程图）：下载与导入全部留在设备，推理数据不离开手机</text>
+
+  <g font-size="13" fill="#24292f">
+    <rect x="40" y="118" width="200" height="136" rx="10" fill="#ddf4ff" stroke="#54aeff"/>
+    <text x="56" y="146" font-size="15" font-weight="700">1 · 获取模型</text>
+    <text x="56" y="172" fill="#57606a">内置目录 28 个模型</text>
+    <text x="56" y="192" fill="#57606a">hf-mirror / ModelScope</text>
+    <text x="56" y="212" fill="#57606a">HTTP Range 断点续传</text>
+    <text x="56" y="232" fill="#57606a">SAF 本地文件导入</text>
+
+    <line x1="240" y1="186" x2="276" y2="186" stroke="#57606a" stroke-width="2" marker-end="url(#arr)"/>
+
+    <rect x="280" y="118" width="200" height="136" rx="10" fill="#fff8c5" stroke="#d4a72c"/>
+    <text x="296" y="146" font-size="15" font-weight="700">2 · 识别与校验</text>
+    <text x="296" y="172" fill="#57606a">ModelProbe 格式判定</text>
+    <text x="296" y="192" fill="#57606a">置信度 / 元数据 / 建议</text>
+    <text x="296" y="212" fill="#57606a">SHA-256 与大小核验</text>
+    <text x="296" y="232" fill="#57606a">ncnn .param + .bin 配对</text>
+
+    <line x1="480" y1="186" x2="516" y2="186" stroke="#57606a" stroke-width="2" marker-end="url(#arr)"/>
+
+    <rect x="520" y="118" width="200" height="136" rx="10" fill="#fbefff" stroke="#c297ff"/>
+    <text x="536" y="146" font-size="15" font-weight="700">3 · 本地登记</text>
+    <text x="536" y="172" fill="#57606a">ModelStore</text>
+    <text x="536" y="192" fill="#57606a">installed.json</text>
+    <text x="536" y="212" fill="#57606a">filesDir/models/</text>
+    <text x="536" y="232" fill="#57606a">按格式 / 任务分发入口</text>
+
+    <line x1="720" y1="186" x2="756" y2="186" stroke="#57606a" stroke-width="2" marker-end="url(#arr)"/>
+
+    <rect x="760" y="118" width="200" height="136" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+    <text x="776" y="146" font-size="15" font-weight="700">4 · 引擎加载</text>
+    <text x="776" y="172" fill="#57606a">ModelMemoryGuard</text>
+    <text x="776" y="192" fill="#57606a">按格式选 EngineAdapter</text>
+    <text x="776" y="212" fill="#57606a">GPU/NPU 优先</text>
+    <text x="776" y="232" fill="#57606a">失败自动降级 CPU</text>
+
+    <line x1="960" y1="186" x2="996" y2="186" stroke="#57606a" stroke-width="2" marker-end="url(#arr)"/>
+
+    <rect x="1000" y="118" width="160" height="136" rx="10" fill="#ffebe9" stroke="#ff8182"/>
+    <text x="1016" y="146" font-size="15" font-weight="700">5 · 运行</text>
+    <text x="1016" y="172" fill="#57606a">Compose 页面</text>
+    <text x="1016" y="192" fill="#57606a">流式 / 进度 / 耗时</text>
+    <text x="1016" y="212" fill="#57606a">结果保存到相册</text>
+    <text x="1016" y="232" fill="#57606a">离开页面卸载模型</text>
+  </g>
+  <text x="40" y="306" font-size="12" fill="#57606a">图源：DownloadManager.kt / ModelProbe.kt / ModelStore.kt / EngineAdapter.kt / ModelMemoryGuard.kt；详细调用链见 docs/data-flow.md。</text>
+</svg>
