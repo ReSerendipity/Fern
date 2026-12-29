@@ -484,3 +484,24 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
 | 清理增量打包空洞 | 旧 APK 约 3.6 MiB 未引用空间 | 从干净输出重新打包后基线 168,355,496 B；最终 **163,573,224 B（约 156.0 MiB）**，相对干净基线减少 4,782,272 B（-2.84%），相对此前记录 171,935,999 B 减少 8,362,775 B（-4.86%） |
 
 保留全部 `QNN HTP V68/V69/V73/V75/V79/V81` Skel、`ggml-htp v73/v75/v79/v81/v85`、Snapdragon OpenCL、LiteRT GPU、MNN / ncnn / sherpa / LiteRT-LM 等运行库，`minSdk 28` + 仅 `arm64-v8a` 不变。后续若要进一步大幅缩减，需要走动态特性模块 / 骁龙增强包按需下发，属于独立发布链路改造，当前未做。2026-12-19 接入外接 Local Dream T2I 后（无新增原生库，仅新增 Kotlin 代码、图标与 XML 配置）clean 构建为 163,809,945 B（约 156.2 MiB），见上节「外接 Local Dream NPU 文生图」；随后接入 MiniCPM5 内置条目与 GGUF 非思考模式开关（同样仅 Kotlin 代码改动）后 clean 构建为 163,823,241 B（约 156.2 MiB，17 suites / 114 项 JVM 单测全部通过）；再补充 Phi-4-mini GGUF 官方聊天模板支持后 clean 构建为 **163,824,281 B**（约 156.2 MiB，SHA-256 `346EE9237081D5E92B3ECED5B7308A56F888B55CCCE0EA83807EB2C95E78810F`，17 suites / 117 项 JVM 单测全部通过）；2026-12-20 加入 8 个家族 GGUF 内置条目、`ModelMemoryGuard` MemAvailable 读取修复与对应单测后 clean 构建为 **163,834,409 B**（约 156.24 MiB，SHA-256 `59BBBC082BA09E64CAC1055C7C46E507EF0C83B583C61B239CCBA7AC981E4F1E`，17 suites / 119 项 JVM 单测全部通过）；2026-12-21 修复模型/后端切换内存检查时序并加入自动退避重试后 clean 构建为 **163,837,465 B**（约 156.25 MiB，SHA-256 `157A1D03F6154C1402F2C8672292156565C1BCC1DD16EE32C3322CE938434BB7`，17 suites / 122 项 JVM 单测全部通过）；2026-12-21 补齐 LiteRT int8 量化分类/分割 I/O 与分类中心裁剪面积重采样预处理后 clean 构建为 **163,863,805 B**（约 156.27 MiB，SHA-256 `B8130777842EF646E7EEEA5112F54FB0AC5B8C3C050D704E626049BB9396D6C3`，18 suites / 133 项 JVM 单测全部通过）；2026-12-21 接入 LiteRT NCHW 输入与 MobileNetV2 / MobileNetV3-Small int8 内置条目（含分类页运行期 GPU 失败回退）后 clean 构建为 **163,875,441 B**（约 156.28 MiB，SHA-256 `97B8084E23EF69722D2D871F77BEC15E29D923B33C1A88D96A6068B9A09C8074`，19 suites / 143 项 JVM 单测全部通过）；2026-12-21 分割结果支持导出掩码叠加图与透明背景抠图 PNG 后 clean 构建为 **163,895,077 B**（约 156.30 MiB，SHA-256 `B5B87B9A7A073E03DB76EBAAE90F0CE2610CC462A05FCAA2E226CA842E9A5BF3`，19 suites / 145 项 JVM 单测全部通过）；2026-12-21 收敛 ONNX 执行后端为 CPU / QNN NPU（旧 AUTO/XNNPACK/NNAPI 迁移为 CPU）并更新文档后 clean 构建为 **163,895,001 B**（约 156.30 MiB，SHA-256 `B5852B9F02805CBD70BB8B6E0AFF82A24D70409D96D034B5983ADFA8655DD4ED`，19 suites / 147 项 JVM 单测全部通过）；2026-12-21 P3 移除外接 Local Dream 并接入内置 CPU 文生图（新增 `libfern_sd_jni.so`，静态链接 stable-diffusion.cpp 0.4.7 + ggml）后 clean 构建为 **173,620,505 B**（约 165.58 MiB，SHA-256 `F7E092E849B8E1756E8241550E6A16CCFFE580D17CB048F3798AC68583082B6C`，18 suites / 137 项 JVM 单测全部通过，`:app:lintDebug` 0 errors / 41 warnings，`compileDebugAndroidTestKotlin` 通过）。
+
+### 真机展示图来源清单（2026-12-29 · A 类截图）
+
+按治理规范 §8.1.2「来源清单」与 §8.1.4「托管、画面与验收」登记根 `README.md` 新增三张 A 类真机运行截图：
+
+| 项目 | 值 |
+| --- | --- |
+| 设备 / 系统 | realme RMX5010（ColorOS / Android 16 · API 36 · 1264×2780 · 横屏 `user_rotation=1`） |
+| 被测包 | 设备已安装 `com.reserendipity.fern`，对应本地 `app/build/outputs/apk/debug/app-debug.apk` |
+| 启动命令 | `adb shell am start -n com.reserendipity.fern/.MainActivity` |
+| 截图工具 | `adb exec-out screencap -p`（原始 2780×1264 PNG，未注入/修改任何界面状态） |
+| 模型加载状态 | `internlm2_5-7b-chat-Q4_K_M.gguf` · GGUF · Hexagon NPU · 4 线程 · ctx 4096 · 词表 92544；对话页显示「已加载到本机，可以开始对话了」 |
+| 桌面 / 服务 / 端口 | 无（本机 USB 直连真机，不涉及云会话、云 OS、hostname、端口或后端服务） |
+
+| 展示图 | 画面内容 | 来源 |
+| --- | --- | --- |
+| `docs/assets/readme-fern-3-home-20261229.png` | 首页总览：7 种端侧格式 / 4 类离线任务、已安装 20 个模型、可对话 11、语音 1、分类 5、检测 1 | 冷启动后首页真实界面 |
+| `docs/assets/readme-fern-4-features-20261229.png` | 首页下滑：开始对话（`internlm2_5-7b-chat-Q4_K_M.gguf 已就绪`）、语音工具（识别 0 · 合成 1）、超分 / 分类 / 检测入口 | 首页向上滑动后真实界面 |
+| `docs/assets/readme-fern-5-chat-20261229.png` | 对话页：GGUF 后端、自动（当前 Hexagon NPU）、模型加载完成欢迎语 | 点击「开始对话」等待模型加载完成后真实界面 |
+
+采集时按 §8.1.4 排除了加载中、键盘遮挡、含 `<lim_end|>` 原始 token 的半完成回复等候选画面；设置页因显示设备型号 / SoC 等本机专属硬件信息（§8.1.2）未作为展示图。三张图均为新文件名，未覆盖既有 `readme-fern-*-20261229-r1.svg`。

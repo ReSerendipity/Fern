@@ -30,7 +30,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/data-flow.md](docs/data-flow.md
 
 ![Fern 模型链路：下载/导入 → 识别 → 登记 → 引擎加载 → 运行](docs/assets/readme-fern-2-workflow-20261229-r1.svg)
 
-> 展示图说明：以上两张为依据真实源码绘制的 B 类架构 / 流程图（见 §8.1）；当前仓库尚未附真机运行截图，真机核验数据见 [docs/device-verification-log.md](docs/device-verification-log.md)。
+![Fern 真机首页：端侧模型能力与已安装统计](docs/assets/readme-fern-3-home-20261229.png)
+
+![Fern 真机首页功能入口：开始对话、语音工具、图像任务](docs/assets/readme-fern-4-features-20261229.png)
+
+![Fern 真机对话页：GGUF 模型经 Hexagon NPU 加载完成](docs/assets/readme-fern-5-chat-20261229.png)
+
+> 展示图说明：前两张为依据真实源码绘制的 B 类架构 / 流程图（见 §8.1）；后三张为 A 类真机运行截图（realme RMX5010 · Android 16，通过 `adb exec-out screencap -p` 采集，模型 `internlm2_5-7b-chat-Q4_K_M.gguf` 以 Hexagon NPU 后端加载）。截图来源清单与真机核验数据见 [docs/device-verification-log.md](docs/device-verification-log.md)。
 
 ## 当前能力
 
