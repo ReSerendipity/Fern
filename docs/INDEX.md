@@ -1,7 +1,7 @@
 # 文档索引（docs/INDEX）
 
 > 最后核对：2026-12-29 ｜ 权威：`ReSerendipity/.github/governance/REPOSITORY_GUIDELINES.md`
-> 本文件是 Fern `docs/` 下 tracked Markdown 的索引（当前 3 篇，不含本文件）。
+> 本文件是 Fern `docs/` 下 tracked Markdown 的索引（当前 7 篇，不含本文件）。
 
 ## 一、仓根入口文档
 
@@ -22,3 +22,13 @@
 | [`agent-contract.md`](agent-contract.md) | 公开契约（治理模板逐字节副本，供 fresh clone / CI / 云电脑兜底） | 现行 | 2026-12-29 |
 | [`release-governance.md`](release-governance.md) | 发布 / 回滚规范（§10 公共条款的 Fern 本地化） | 现行 | 2026-12-29 |
 | [`accelerator-benchmark.md`](accelerator-benchmark.md) | 多格式 GPU/NPU 加速后端实测与降级说明 | 现行 | 2026-12-29 |
+| [`data-flow.md`](data-flow.md) | 逐模块数据流与引擎调用链（从根 README 拆出） | 现行 | 2026-12-29 |
+| [`device-verification-log.md`](device-verification-log.md) | 真机实测、模型源下载校验与历史验证沿革（从根 README 拆出） | 历史 | 2026-12-29 |
+| [`known-limitations.md`](known-limitations.md) | 各引擎契约与已知限制（从根 README 拆出） | 现行 | 2026-12-29 |
+
+## 三、展示图（B 类，依据真实源码绘制）
+
+| 文件 | 图源 | 说明 |
+|---|---|---|
+| [`assets/readme-fern-1-overview-20261229-r1.svg`](assets/readme-fern-1-overview-20261229-r1.svg) | `ModelProbe.kt` / `ModelCatalog.kt` / `core/engine/` | 7 种格式 → 4 类离线任务总览 |
+| [`assets/readme-fern-2-workflow-20261229-r1.svg`](assets/readme-fern-2-workflow-20261229-r1.svg) | `DownloadManager.kt` / `ModelStore.kt` / `EngineAdapter.kt` | 模型使用链路与内存守卫 |
