@@ -125,7 +125,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.navigation:navigation-compose:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // LiteRT-LM：Google 官方端侧 LLM 运行时（.litertlm 模型）
     // 选 0.19.1 而非 0.21.0：后者 class 文件为 Java 25（major 69），AGP 8.10 的 D8 无法脱糖
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1") {
