@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,8 +63,8 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader(
-            title = "Fern",
-            subtitle = "端侧 AI 工具箱 · 模型下载到本机、离线运行，对话、语音与图片数据不离开手机",
+            title = stringResource(R.string.app_name),
+            subtitle = stringResource(R.string.home_subtitle),
         )
 
         // Hero
@@ -74,34 +75,34 @@ fun HomeScreen(
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
                 Text(
-                    text = "在手机上运行大模型",
+                    text = stringResource(R.string.home_hero_title),
                     color = Color.White,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "GGUF / LiteRT-LM / MNN 对话 · ONNX 语音 · ncnn 图像超分 · LiteRT / ExecuTorch / ONNX 分类 · EfficientDet 目标检测 · LiteRT 图像分割 · 内置 CPU 文生图 · ${ModelFormat.all.size} 种端侧模型格式识别",
+                    text = stringResource(R.string.home_hero_desc, ModelFormat.all.size),
                     color = Color.White.copy(alpha = 0.92f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("已安装 ${installed.size} 个模型", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("可对话 ${chatModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("语音 ${asrModels.size + ttsModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_installed, installed.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_chat, chatModels.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_speech, asrModels.size + ttsModels.size), Color.White.copy(alpha = 0.2f), Color.White)
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("超分 ${upscaleModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("分类 ${classifyModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("检测 ${detectModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_upscale, upscaleModels.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_classify, classifyModels.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_detect, detectModels.size), Color.White.copy(alpha = 0.2f), Color.White)
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("分割 ${segmentModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("格式识别 ${ModelFormat.all.size}", Color.White.copy(alpha = 0.2f), Color.White)
-                    Pill("文生图 ${t2iModels.size}", Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_segment, segmentModels.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_formats, ModelFormat.all.size), Color.White.copy(alpha = 0.2f), Color.White)
+                    Pill(stringResource(R.string.home_pill_t2i, t2iModels.size), Color.White.copy(alpha = 0.2f), Color.White)
                 }
             }
         }
@@ -115,16 +116,18 @@ fun HomeScreen(
         ) {
             QuickActionCard(
                 icon = R.drawable.ic_tab_chat,
-                title = "开始对话",
-                subtitle = if (chatModels.isEmpty()) "去模型库下载对话模型" else "${chatModels.first().name} 已就绪",
+                title = stringResource(R.string.home_quick_chat),
+                subtitle = if (chatModels.isEmpty()) stringResource(R.string.home_quick_chat_empty)
+                else stringResource(R.string.home_quick_ready, chatModels.first().name),
                 modifier = Modifier.weight(1f),
             ) {
                 onStartChat(chatModels.firstOrNull()?.id)
             }
             QuickActionCard(
                 icon = R.drawable.ic_tab_speech,
-                title = "语音工具",
-                subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) "下载 ONNX 语音模型" else "识别 ${asrModels.size} · 合成 ${ttsModels.size}",
+                title = stringResource(R.string.home_quick_speech),
+                subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) stringResource(R.string.home_quick_speech_empty)
+                else stringResource(R.string.home_quick_speech_counts, asrModels.size, ttsModels.size),
                 modifier = Modifier.weight(1f),
             ) { onGoSpeech() }
         }
@@ -135,42 +138,46 @@ fun HomeScreen(
         ) {
             QuickActionCard(
                 icon = R.drawable.ic_tab_upscale,
-                title = "图像超分",
-                subtitle = if (upscaleModels.isEmpty()) "下载 ncnn 超分模型" else "${upscaleModels.first().name} 已就绪",
+                title = stringResource(R.string.home_quick_upscale),
+                subtitle = if (upscaleModels.isEmpty()) stringResource(R.string.home_quick_upscale_empty)
+                else stringResource(R.string.home_quick_ready, upscaleModels.first().name),
                 modifier = Modifier.weight(1f),
             ) { onGoUpscale() }
             QuickActionCard(
                 icon = R.drawable.ic_tab_classify,
-                title = "图像分类",
-                subtitle = if (classifyModels.isEmpty()) "下载 TFLite / ExecuTorch / ONNX 分类模型" else "${classifyModels.first().name} 已就绪",
+                title = stringResource(R.string.home_quick_classify),
+                subtitle = if (classifyModels.isEmpty()) stringResource(R.string.home_quick_classify_empty)
+                else stringResource(R.string.home_quick_ready, classifyModels.first().name),
                 modifier = Modifier.weight(1f),
             ) { onGoClassify(null) }
         }
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_detect,
-            title = "目标检测",
-            subtitle = if (detectModels.isEmpty()) "下载 EfficientDet-Lite0（约 4.3 MB），选图自动画框" else "${detectModels.first().name} 已就绪",
+            title = stringResource(R.string.home_quick_detect),
+            subtitle = if (detectModels.isEmpty()) stringResource(R.string.home_quick_detect_empty)
+            else stringResource(R.string.home_quick_ready, detectModels.first().name),
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoDetect(null) }
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_segment,
-            title = "图像分割",
-            subtitle = if (segmentModels.isEmpty()) "下载 MediaPipe Selfie 或 DeepLabV3（约 1–15.6 MB），人像 6 类 / PASCAL 21 类区域着色" else "${segmentModels.first().name} 已就绪",
+            title = stringResource(R.string.home_quick_segment),
+            subtitle = if (segmentModels.isEmpty()) stringResource(R.string.home_quick_segment_empty)
+            else stringResource(R.string.home_quick_ready, segmentModels.first().name),
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoSegment(null) }
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_t2i,
-            title = "AI 绘画（内置文生图）",
-            subtitle = if (t2iModels.isEmpty()) "在模型库下载 DreamShaper 8 LCM（约 1.55 GB），本机 CPU 离线出图，无需外接 App"
-            else "${t2iModels.first().name} 已就绪 · 512×512 · 4 步 · 内置 CPU 引擎",
+            title = stringResource(R.string.home_quick_t2i),
+            subtitle = if (t2iModels.isEmpty()) stringResource(R.string.home_quick_t2i_empty)
+            else stringResource(R.string.home_quick_t2i_ready, t2iModels.first().name),
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoT2i() }
 
         Spacer(Modifier.height(8.dp))
-        SectionTitle("已安装模型")
+        SectionTitle(stringResource(R.string.home_section_installed))
         if (installed.isEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -181,18 +188,18 @@ fun HomeScreen(
                     FernIcon(R.drawable.ic_tab_library, size = 44.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "还没有本地模型",
+                        text = stringResource(R.string.home_empty_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "从 ModelScope / HF 镜像内置下载，或导入手机里的 GGUF、LiteRT-LM、MNN、ONNX、ncnn、TFLite、ExecuTorch 等模型文件。",
+                        text = stringResource(R.string.home_empty_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库") }
+                    Button(onClick = onGoLibrary) { Text(stringResource(R.string.home_empty_action)) }
                 }
             }
         } else {
@@ -216,7 +223,7 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        SectionTitle("支持的 ${ModelFormat.all.size} 种端侧模型格式")
+        SectionTitle(stringResource(R.string.home_section_formats, ModelFormat.all.size))
         FormatMatrixCard(Modifier.padding(horizontal = 20.dp))
 
         Spacer(Modifier.height(28.dp))
@@ -325,13 +332,13 @@ fun InstalledRow(model: InstalledModel, onClick: () -> Unit, modifier: Modifier 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when (model.task) {
-                        ModelTask.CHAT -> "对话"
-                        ModelTask.ASR, ModelTask.TTS -> "语音"
-                        ModelTask.UPSCALE -> "超分"
-                        ModelTask.CLASSIFY -> "分类"
-                        ModelTask.DETECT -> "检测"
-                        ModelTask.SEGMENT -> "分割"
-                        ModelTask.T2I -> "绘画"
+                        ModelTask.CHAT -> stringResource(R.string.home_task_action_chat)
+                        ModelTask.ASR, ModelTask.TTS -> stringResource(R.string.home_task_action_speech)
+                        ModelTask.UPSCALE -> stringResource(R.string.home_task_action_upscale)
+                        ModelTask.CLASSIFY -> stringResource(R.string.home_task_action_classify)
+                        ModelTask.DETECT -> stringResource(R.string.home_task_action_detect)
+                        ModelTask.SEGMENT -> stringResource(R.string.home_task_action_segment)
+                        ModelTask.T2I -> stringResource(R.string.home_task_action_t2i)
                         else -> ""
                     },
                     style = MaterialTheme.typography.labelLarge,
@@ -368,8 +375,8 @@ fun FormatMatrixCard(modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.width(6.dp))
                     when {
-                        f.runnableInApp -> Pill("可用", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
-                        else -> Pill("预留", Color(0xFFE3E9F4), Color(0xFF2B3F63))
+                        f.runnableInApp -> Pill(stringResource(R.string.format_available), Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
+                        else -> Pill(stringResource(R.string.format_reserved), Color(0xFFE3E9F4), Color(0xFF2B3F63))
                     }
                 }
             }

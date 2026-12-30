@@ -2,6 +2,7 @@ package com.reserendipity.fern.ui
 
 import android.content.Context
 import android.net.Uri
+import android.os.StatFs
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -99,7 +100,11 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                         if (cur != null && cur.status == DownloadStatus.RUNNING) map + (model.id to cur.copy(progress = p)) else map
                     }
                 }
-                val rec = container.modelStore.registerCatalog(model, source)
+                // DownloadManager 已在下载/续传阶段逐文件校验大小与 SHA-256；
+                // 这里只做大小复核并放到 IO 线程，避免对 GB 级模型在主线程重复全量哈希。
+                val rec = withContext(Dispatchers.IO) {
+                    container.modelStore.registerCatalog(model, source, verifyDigest = false)
+                }
                 if (rec == null) throw IllegalStateException("下载完成但文件校验失败（缺失、大小或 SHA-256 不符），请重新下载")
                 _downloads.update {
                     it + (model.id to DownloadState(model.id, source, DownloadStatus.SUCCEEDED, prev?.progress, null))
@@ -147,6 +152,31 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** 导入前按所选文件总大小预检剩余空间，避免把大模型拷到一半写满分区。 */
+    private fun checkFreeSpace(uris: List<Uri>): String? {
+        val resolver = container.appContext.contentResolver
+        var totalBytes = 0L
+        for (uri in uris) {
+            val size = runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else 0L
+                    } else {
+                        0L
+                    }
+                } ?: 0L
+            }.getOrDefault(0L)
+            totalBytes += size
+        }
+        if (totalBytes <= 0L) return null
+        val freeBytes = runCatching { StatFs(container.cacheDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        val margin = 64L * 1024 * 1024
+        if (freeBytes >= totalBytes + margin) return null
+        return "剩余存储空间不足：所选文件约 ${ModelProbe.formatBytes(totalBytes)}，" +
+            "当前可用 ${ModelProbe.formatBytes(freeBytes)}，请清理空间后重试"
+    }
+
     private fun copyToTemp(uri: Uri, tmpDir: File): Pair<String, File> {
         val context = container.appContext
         val resolver = context.contentResolver
@@ -178,6 +208,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun importBlocking(uris: List<Uri>): ImportOutcome {
+        checkFreeSpace(uris)?.let { return ImportOutcome("", null, null, it) }
         val tmpDir = File(container.cacheDir, "import_tmp").apply { mkdirs() }
         // 清理上次失败/取消留下的临时文件，避免旧的 .onnx.data 被误当成本次导入的配套权重
         tmpDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
@@ -253,18 +284,25 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
     // ------------------------------------------------------------- 删除
 
     fun deleteModel(model: InstalledModel) {
-        container.modelStore.delete(model)
-        _downloads.update { it - model.id }
-        _events.tryEmit("已删除「${model.name}」")
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                // 先卸载仍在内存中的对应引擎，再删除磁盘文件，避免引擎与索引状态不一致
+                container.releaseModel(model)
+                container.modelStore.delete(model)
+            }
+            _downloads.update { it - model.id }
+            _events.tryEmit("已删除「${model.name}」")
+        }
     }
 
+    @Volatile
     private var migrationRequested = false
 
     fun refresh() {
-        container.modelStore.refresh()
-        if (migrationRequested) return
-        migrationRequested = true
         viewModelScope.launch(Dispatchers.IO) {
+            container.modelStore.refresh()
+            if (migrationRequested) return@launch
+            migrationRequested = true
             // 旧版本导入的 .tflite 一律登记为 CLASSIFY，按真实张量契约迁移一次
             container.modelStore.reclassifyImportedTflite()
         }

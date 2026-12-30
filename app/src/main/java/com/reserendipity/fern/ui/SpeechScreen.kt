@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,8 +123,8 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader(
-            title = "语音",
-            subtitle = "离线语音识别 SenseVoice + 离线语音合成 VITS · ONNX 模型，由 sherpa-onnx 在本机运行",
+            title = stringResource(R.string.speech_title),
+            subtitle = stringResource(R.string.speech_subtitle),
             onBack = onBack,
         )
 
@@ -151,25 +152,24 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_speech, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("语音识别", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.speech_asr), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.asrLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.loadingAsr -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        asrModels.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.loadingAsr,
+                        loaded = state.asrLoaded,
+                        hasModels = asrModels.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (asrModels.isEmpty()) {
                     Text(
-                        text = "还没有安装 ONNX 语音识别模型。推荐 SenseVoice-Small（约 228 MB，中/英/日/韩/粤，离线转写）。",
+                        text = stringResource(R.string.speech_empty_asr),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
+                    Button(onClick = onGoLibrary) { Text(stringResource(R.string.action_go_library)) }
                 } else {
                     ModelSelectorRow(
                         models = asrModels,
@@ -207,17 +207,19 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                                     res = if (recording) R.drawable.ic_stop else R.drawable.ic_tab_speech,
                                     size = 34.dp,
                                     tint = if (recording || canRecord) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    contentDescription = if (recording) stringResource(R.string.speech_stop_recording)
+                                    else stringResource(R.string.speech_start_recording),
                                 )
                             }
                         }
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             val statusText = when {
-                                recording -> "正在聆听… 再次点击结束并识别"
-                                state.isTranscribing -> "正在离线识别…"
-                                state.loadingAsr -> "模型加载中，请稍候…"
-                                !state.asrLoaded -> "模型尚未就绪"
-                                else -> "点击麦克风开始录音（最长 ${AudioRecorder.MAX_SECONDS} 秒）"
+                                recording -> stringResource(R.string.speech_status_recording)
+                                state.isTranscribing -> stringResource(R.string.speech_status_transcribing)
+                                state.loadingAsr -> stringResource(R.string.speech_status_loading)
+                                !state.asrLoaded -> stringResource(R.string.speech_status_not_ready)
+                                else -> stringResource(R.string.speech_status_idle, AudioRecorder.MAX_SECONDS)
                             }
                             Text(statusText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(6.dp))
@@ -250,7 +252,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
 
                     if (recording) {
                         Spacer(Modifier.height(6.dp))
-                        TextButton(onClick = { vm.cancelRecording() }) { Text("取消本次录音") }
+                        TextButton(onClick = { vm.cancelRecording() }) { Text(stringResource(R.string.speech_cancel_recording)) }
                     }
 
                     if (state.isTranscribing) {
@@ -258,7 +260,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("正在离线识别…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.speech_status_transcribing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
 
@@ -276,7 +278,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                         ) {
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("识别结果", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stringResource(R.string.speech_result), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.weight(1f))
                                     if (state.transcript.isNotEmpty()) {
                                         TextButton(
@@ -289,9 +291,9 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                                             if (copied) {
                                                 FernIcon(R.drawable.ic_check, size = 15.dp)
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("已复制")
+                                                Text(stringResource(R.string.speech_copied))
                                             } else {
-                                                Text("复制")
+                                                Text(stringResource(R.string.speech_copy))
                                             }
                                         }
                                     }
@@ -324,25 +326,24 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_volume, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("语音合成", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.speech_tts), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.ttsLoaded -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.loadingTts -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        ttsModels.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.loadingTts,
+                        loaded = state.ttsLoaded,
+                        hasModels = ttsModels.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (ttsModels.isEmpty()) {
                     Text(
-                        text = "还没有安装 ONNX 语音合成模型。推荐 MeloTTS 中英 TTS（约 60.6 MB，MIT 许可，离线生成 WAV）。",
+                        text = stringResource(R.string.speech_empty_tts),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
+                    Button(onClick = onGoLibrary) { Text(stringResource(R.string.action_go_library)) }
                 } else {
                     ModelSelectorRow(
                         models = ttsModels,
@@ -355,7 +356,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                         value = state.ttsText,
                         onValueChange = vm::updateTtsText,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("要朗读的文本") },
+                        label = { Text(stringResource(R.string.speech_tts_input)) },
                         minLines = 2,
                         maxLines = 5,
                         enabled = !state.isSynthesizing,
@@ -365,14 +366,14 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
 
                     if (state.ttsNumSpeakers > 1) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("说话人", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.speech_speaker), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(10.dp))
                             OutlinedButton(
                                 onClick = { vm.setSid(state.ttsSid - 1) },
                                 enabled = state.ttsSid > 0 && !state.isSynthesizing,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { FernIcon(R.drawable.ic_remove, size = 16.dp) }
+                            ) { FernIcon(R.drawable.ic_remove, size = 16.dp, contentDescription = stringResource(R.string.speech_prev_speaker)) }
                             Text(
                                 text = "${state.ttsSid + 1} / ${state.ttsNumSpeakers}",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -383,14 +384,14 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                                 enabled = state.ttsSid < state.ttsNumSpeakers - 1 && !state.isSynthesizing,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.height(34.dp),
-                            ) { FernIcon(R.drawable.ic_add, size = 16.dp) }
+                            ) { FernIcon(R.drawable.ic_add, size = 16.dp, contentDescription = stringResource(R.string.speech_next_speaker)) }
                         }
                         Spacer(Modifier.height(4.dp))
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = String.format(Locale.US, "语速 %.2fx", state.ttsSpeed),
+                            text = stringResource(R.string.speech_speed, String.format(Locale.US, "%.2f", state.ttsSpeed)),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.width(78.dp),
@@ -417,18 +418,18 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("合成中…")
+                                Text(stringResource(R.string.speech_synthesizing))
                             } else {
                                 FernIcon(R.drawable.ic_volume, size = 18.dp)
                                 Spacer(Modifier.width(6.dp))
-                                Text("合成并播放")
+                                Text(stringResource(R.string.speech_synthesize))
                             }
                         }
                         if (state.ttsWavPath != null && !state.isSynthesizing) {
                             OutlinedButton(onClick = vm::togglePlayback) {
                                 FernIcon(if (state.isPlaying) R.drawable.ic_stop else R.drawable.ic_play, size = 16.dp)
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (state.isPlaying) "停止播放" else "播放")
+                                Text(stringResource(if (state.isPlaying) R.string.speech_stop_playback else R.string.speech_play))
                             }
                         }
                     }
@@ -473,7 +474,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
         }
 
         Text(
-            text = "语音引擎：sherpa-onnx（自编译 JNI，ONNX Runtime 静态链接）· 录音 16 kHz 单声道 · 识别与合成全程离线",
+            text = stringResource(R.string.speech_footer),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -490,21 +491,16 @@ private fun ModelSelectorRow(
 ) {
     val selected = models.firstOrNull { it.id == selectedId } ?: models.first()
     if (models.size > 1) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            models.forEach { m ->
-                val isSel = m.id == selected.id
-                Pill(
-                    text = (if (isSel) "● " else "○ ") + m.name,
-                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { onSelect(m.id) },
-                )
-            }
-        }
+        ModelPillsRow(
+            models = models,
+            selectedId = selected.id,
+            enabled = true,
+            onSelect = onSelect,
+        )
         Spacer(Modifier.height(6.dp))
     }
     Text(
-        text = "模型：${selected.name} · ${selected.sizeBytes.readableSize()} · ${selected.sourceLabel}",
+        text = stringResource(R.string.speech_model_line, selected.name, selected.sizeBytes.readableSize(), selected.sourceLabel),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,

@@ -53,12 +53,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-        // litertlm-android 0.19.1 由 Kotlin 2.4 编译（metadata 2.4.0），本项目 Kotlin 2.2.21；
-        // 仅放开元数据版本检查，其余 ABI 由 D8/编译期签名校验兜底
-        freeCompilerArgs += "-Xskip-metadata-version-check"
-    }
 
     buildFeatures {
         compose = true
@@ -110,6 +104,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // litertlm-android 0.19.1 由 Kotlin 2.4 编译（metadata 2.4.0），本项目 Kotlin 2.2.21；
+        // 仅放开元数据版本检查，其余 ABI 由 D8/编译期签名校验兜底
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
     }
 }
 

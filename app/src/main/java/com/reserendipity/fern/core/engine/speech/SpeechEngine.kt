@@ -200,6 +200,13 @@ class SpeechEngine {
         releaseTtsLocked()
     }
 
+    /** 模型被删除时按目录匹配释放：只释放由 [modelDir] 加载的识别/合成引擎。 */
+    @Synchronized
+    fun releaseIfLoaded(modelDir: String) {
+        if (recognizerDir == modelDir) releaseAsrLocked()
+        if (ttsDir == modelDir) releaseTtsLocked()
+    }
+
     companion object {
         /** SenseVoice 在无语音/未知时会返回 <|nospeech|>、<|EMO_UNKNOWN|>、<|Event_UNK|> 这类特殊标记 */
         private val TAG_REGEX = Regex("<\\|[^|]*\\|>")

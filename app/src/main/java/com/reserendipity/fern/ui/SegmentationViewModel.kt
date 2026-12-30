@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,8 +25,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 data class SegmentationUiState(
     val models: List<InstalledModel> = emptyList(),
@@ -64,19 +61,25 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(SegmentationUiState())
     val state: StateFlow<SegmentationUiState> = _state.asStateFlow()
-    private val prefs = app.getSharedPreferences("fern_litert_prefs", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
 
     /** 设备是否探测到 OpenCL 厂商库（仅 UI 提示，实际加载失败由引擎回退 CPU） */
     val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
 
     init {
-        _state.update { it.copy(liteRtGpu = prefs.getBoolean("gpu_enabled", false)) }
+        _state.update { it.copy(liteRtGpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)) }
+    }
+
+    /** 三个 LiteRT 页面共用同一 GPU 设置：进入页面时同步其他页面的切换结果。 */
+    private fun syncGpuPref() {
+        val gpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)
+        if (_state.value.liteRtGpu != gpu) _state.update { it.copy(liteRtGpu = gpu) }
     }
 
     fun selectLiteRtGpu(enabled: Boolean) {
         val s = _state.value
         if (s.running || s.engineLoading || s.liteRtGpu == enabled) return
-        prefs.edit().putBoolean("gpu_enabled", enabled).apply()
+        prefs.edit().putBoolean(LiteRtPrefs.KEY_GPU, enabled).apply()
         _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null, overlayBitmap = null, savedMessage = null) }
         s.selectedModelId?.let { loadModel(it, force = true) }
     }
@@ -96,6 +99,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
         visible = true
         unloadAfterRun = false
         pendingPreferredId = preferredModelId
+        syncGpuPref()
         if (observeJob?.isActive == true) return
         observeJob = viewModelScope.launch {
             store.installed.collect { list ->
@@ -137,7 +141,11 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             loadJob?.cancel()
             loadSeq++
-            _state.update { it.copy(engineLoading = false, engineInfo = null) }
+            val oldInput = _state.value.inputBitmap
+            _state.update {
+                it.copy(engineLoading = false, engineInfo = null, inputBitmap = null, overlayBitmap = null)
+            }
+            recycleAfterFrame(oldInput)
             unloadAsync()
         }
     }
@@ -198,7 +206,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(
                         engineLoading = false,
                         engineInfo = null,
-                        engineError = "分割模型加载失败：${friendlyMessage(t)}",
+                        engineError = "分割模型加载失败：${engineErrorMessage(t)}",
                     )
                 }
             }
@@ -211,6 +219,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { decodeInput(uri) } }
             result.onSuccess { input ->
+                val old = _state.value.inputBitmap
                 _state.update {
                     it.copy(
                         inputBitmap = input.bitmap,
@@ -223,41 +232,21 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
                         error = null,
                     )
                 }
+                if (old !== input.bitmap) recycleAfterFrame(old)
             }.onFailure { t ->
-                _state.update { it.copy(error = "读取图片失败：${friendlyMessage(t)}") }
+                _state.update { it.copy(error = "读取图片失败：${engineErrorMessage(t)}") }
             }
         }
     }
 
     private fun decodeInput(uri: Uri): DecodedInput {
-        val resolver = app.contentResolver
-        val source = ImageDecoder.createSource(resolver, uri)
-        var origW = 0
-        var origH = 0
-        var scaled = false
-        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.isMutableRequired = false
-            origW = info.size.width
-            origH = info.size.height
-            val longest = max(origW, origH)
-            if (longest > MAX_DECODE_SIDE) {
-                scaled = true
-                val ratio = MAX_DECODE_SIDE.toFloat() / longest
-                decoder.setTargetSize(
-                    max(1, (origW * ratio).roundToInt()),
-                    max(1, (origH * ratio).roundToInt()),
-                )
-            }
-        }
-        val w = decoded.width
-        val h = decoded.height
-        val note = if (scaled) {
-            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时拉伸到模型输入尺寸"
+        val decoded = decodeImage(uri, app.contentResolver, MAX_DECODE_SIDE)
+        val note = if (decoded.scaled) {
+            "原图 ${decoded.originalWidth}×${decoded.originalHeight}，已等比缩小到 ${decoded.width}×${decoded.height} 用于预览；推理时拉伸到模型输入尺寸"
         } else {
-            "原图 ${w}×${h}；推理时拉伸到模型输入尺寸"
+            "原图 ${decoded.width}×${decoded.height}；推理时拉伸到模型输入尺寸"
         }
-        return DecodedInput(decoded, w, h, note)
+        return DecodedInput(decoded.bitmap, decoded.width, decoded.height, note)
     }
 
     fun segment() {
@@ -298,10 +287,13 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(running = false, result = pair.first, overlayBitmap = pair.second, error = null)
                 }
             }.onFailure { t ->
-                _state.update { it.copy(running = false, error = "分割失败：${friendlyMessage(t)}") }
+                _state.update { it.copy(running = false, error = "分割失败：${engineErrorMessage(t)}") }
             }
             if (!visible || unloadAfterRun) {
                 unloadAfterRun = false
+                val oldInput = _state.value.inputBitmap
+                _state.update { it.copy(inputBitmap = null, overlayBitmap = null) }
+                recycleAfterFrame(oldInput)
                 withContext(Dispatchers.IO) { runCatching { engine.unload() } }
             }
         }
@@ -396,7 +388,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(exporting = null, savedMessage = "已保存${label}到相册：$location（${dims}）")
                 }
             }.onFailure { t ->
-                _state.update { it.copy(exporting = null, error = "保存${label}失败：${friendlyMessage(t)}") }
+                _state.update { it.copy(exporting = null, error = "保存${label}失败：${engineErrorMessage(t)}") }
             }
         }
     }
@@ -413,19 +405,6 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
             outHeight = h,
         )
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun friendlyMessage(t: Throwable): String {
-        val raw = t.message ?: t.javaClass.simpleName
-        return when {
-            raw.contains("libLiteRt", ignoreCase = true) || raw.contains("liblitert_jni", ignoreCase = true) ->
-                "找不到 LiteRT 原生库（libLiteRt.so / liblitert_jni.so）：$raw"
-            raw.contains("unresolved custom op", ignoreCase = true) ->
-                "该 .tflite 使用了 LiteRT 运行时未注册的自定义算子（$raw），无法在端侧执行"
-            raw.contains("libc++_shared", ignoreCase = true) ->
-                "C++ 运行库（libc++_shared.so）加载失败：$raw"
-            else -> raw
-        }
     }
 
     override fun onCleared() {

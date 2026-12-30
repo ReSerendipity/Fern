@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.StatFs
 import com.reserendipity.fern.core.model.ModelMemoryGuard
 import java.io.File
+import java.util.Locale
 import kotlin.math.max
 
 /** SoC 厂商粗分类：用于决定 QNN / Snapdragon 运行时是否具备平台前提，而非精确识别芯片型号。 */
@@ -131,7 +132,7 @@ object DeviceCapabilityDetector {
                 add("CPU 支持 ${listOfNotNull("dotprod".takeIf { hasDotprod }, "i8mm".takeIf { hasI8mm }).joinToString(" / ")}，量化矩阵乘有硬件加速基础")
             }
             if (availGb < 1.5) {
-                add("当前可用内存仅 ${String.format("%.1f", availGb)} GB，加载 1.5B 及以上模型可能被系统回收")
+                add("当前可用内存仅 ${String.format(Locale.US, "%.1f", availGb)} GB，加载 1.5B 及以上模型可能被系统回收")
             }
             if (freeBytes < 2L * 1024 * 1024 * 1024) {
                 add("剩余存储不足 2GB，下载模型前建议先清理空间")
@@ -249,5 +250,5 @@ object DeviceCapabilityDetector {
         }
     }
 
-    fun formatGb(bytes: Long): String = String.format("%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+    fun formatGb(bytes: Long): String = String.format(Locale.US, "%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
 }

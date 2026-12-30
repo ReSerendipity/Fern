@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,8 +92,8 @@ fun LibraryScreen(
         ) {
             item {
                 ScreenHeader(
-                    title = "模型库",
-                    subtitle = "内置下载源：ModelScope / HF 镜像 · 也支持导入本地 ${ModelFormat.all.size} 种端侧格式并自动识别",
+                    title = stringResource(R.string.library_title),
+                    subtitle = stringResource(R.string.library_subtitle, ModelFormat.all.size),
                 )
             }
             item {
@@ -115,7 +116,7 @@ fun LibraryScreen(
                 }
             }
 
-            item { SectionTitle("已安装（${installed.size}）") }
+            item { SectionTitle(stringResource(R.string.library_section_installed, installed.size)) }
             if (installed.isEmpty()) {
                 item { EmptyInstalledCard() }
             } else {
@@ -135,7 +136,7 @@ fun LibraryScreen(
 
             item {
                 Spacer(Modifier.height(8.dp))
-                SectionTitle("内置可下载模型（${vm.catalog.size}）")
+                SectionTitle(stringResource(R.string.library_section_catalog, vm.catalog.size))
             }
             items(vm.catalog, key = { "cat-" + it.id }) { model ->
                 CatalogCard(
@@ -165,10 +166,10 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("导入本地模型", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.library_import_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "从手机存储选择模型文件（.gguf / .onnx / .litertlm / .tflite / .mnn / .param / .pte 等），自动识别容器格式；支持多选，ONNX 外置权重可同时选择 .onnx 与同名 .onnx.data。",
+                text = stringResource(R.string.library_import_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -181,11 +182,11 @@ private fun ImportCard(importing: Boolean, onPick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("正在拷贝并识别…")
+                    Text(stringResource(R.string.library_importing))
                 } else {
                     FernIcon(R.drawable.ic_folder, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("选择文件并识别")
+                    Text(stringResource(R.string.library_import_pick))
                 }
             }
         }
@@ -218,7 +219,7 @@ private fun ImportResultCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("识别结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.library_import_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 if (probe != null) FormatBadge(probe.format)
                 Spacer(Modifier.weight(1f))
@@ -237,12 +238,12 @@ private fun ImportResultCard(
 
             if (outcome.error != null || probe == null) {
                 Text(
-                    text = outcome.error ?: "未知错误",
+                    text = outcome.error ?: stringResource(R.string.library_unknown_error),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onDismiss) { Text("关闭") }
+                OutlinedButton(onClick = onDismiss) { Text(stringResource(R.string.library_close)) }
                 return@Column
             }
 
@@ -264,9 +265,9 @@ private fun ImportResultCard(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
             ) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                    InfoRow("置信度", probe.confidence)
-                    InfoRow("判定依据", probe.detector)
-                    InfoRow("目标引擎", probe.format.engineName)
+                    InfoRow(stringResource(R.string.library_confidence), probe.confidence)
+                    InfoRow(stringResource(R.string.library_detector), probe.detector)
+                    InfoRow(stringResource(R.string.library_engine), probe.format.engineName)
                     probe.metadata.forEach { (k, v) -> InfoRow(k, v) }
                 }
             }
@@ -340,38 +341,38 @@ private fun ImportResultCard(
                     Button(onClick = { onOpenChat(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始对话")
+                        Text(stringResource(R.string.library_start_chat))
                     }
                 }
                 if (outcome.canOpenUpscale && outcome.installed != null) {
                     Button(onClick = onOpenUpscale) {
                         FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始超分")
+                        Text(stringResource(R.string.library_start_upscale))
                     }
                 }
                 if (outcome.canOpenClassify && outcome.installed != null) {
                     Button(onClick = { onOpenClassify(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始分类")
+                        Text(stringResource(R.string.library_start_classify))
                     }
                 }
                 if (outcome.canOpenDetect && outcome.installed != null) {
                     OutlinedButton(onClick = { onOpenDetect(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始检测")
+                        Text(stringResource(R.string.library_start_detect))
                     }
                 }
                 if (outcome.canOpenSegment && outcome.installed != null) {
                     OutlinedButton(onClick = { onOpenSegment(outcome.installed.id) }) {
                         FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始分割")
+                        Text(stringResource(R.string.library_start_segment))
                     }
                 }
-                OutlinedButton(onClick = onDismiss) { Text("知道了") }
+                OutlinedButton(onClick = onDismiss) { Text(stringResource(R.string.library_got_it)) }
             }
         }
     }
@@ -385,7 +386,7 @@ private fun EmptyInstalledCard() {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Text(
-            text = "还没有已安装的模型。可从下方内置目录下载，或导入手机里的模型文件。",
+            text = stringResource(R.string.library_empty_installed),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
@@ -438,42 +439,42 @@ private fun InstalledCard(
                     Button(onClick = { onOpenChat(model.id) }) {
                         FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("对话")
+                        Text(stringResource(R.string.library_action_chat))
                     }
                 } else if (model.task == ModelTask.UPSCALE) {
                     Button(onClick = onOpenUpscale) {
                         FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("超分")
+                        Text(stringResource(R.string.library_action_upscale))
                     }
                 } else if (model.task == ModelTask.CLASSIFY) {
                     Button(onClick = { onOpenClassify(model.id) }) {
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("分类")
+                        Text(stringResource(R.string.library_action_classify))
                     }
                 } else if (model.task == ModelTask.DETECT) {
                     Button(onClick = { onOpenDetect(model.id) }) {
                         FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("检测")
+                        Text(stringResource(R.string.library_action_detect))
                     }
                 } else if (model.task == ModelTask.SEGMENT) {
                     Button(onClick = { onOpenSegment(model.id) }) {
                         FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("分割")
+                        Text(stringResource(R.string.library_action_segment))
                     }
                 } else if (model.task == ModelTask.T2I) {
                     Button(onClick = onOpenT2i) {
                         FernIcon(R.drawable.ic_tab_t2i, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("开始绘画")
+                        Text(stringResource(R.string.library_action_t2i))
                     }
                 }
                 // 入口按已登记任务收敛：导入的 .tflite 已按真实张量契约识别为分类 / 检测 / 分割，不再提供跨任务入口
                 TextButton(onClick = { confirm = true }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.library_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -481,16 +482,24 @@ private fun InstalledCard(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("删除模型？") },
-            text = { Text("将删除「${model.name}」以及本机保存的模型文件（${model.sizeBytes.readableSize()}），此操作不可恢复。") },
+            title = { Text(stringResource(R.string.library_delete_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.library_delete_message,
+                        model.name,
+                        model.sizeBytes.readableSize(),
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
                     onDelete()
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.library_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirm = false }) { Text("取消") }
+                TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.library_cancel)) }
             },
         )
     }
@@ -574,18 +583,18 @@ private fun CatalogCard(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(model.paramsLabel, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                 Pill(model.sizeLabel, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                Pill("内存 ${model.recommendedRam}", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                Pill(stringResource(R.string.library_memory, model.recommendedRam), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "许可证：${model.license}",
+                text = stringResource(R.string.library_license, model.license),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("下载源", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.library_source), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 model.sources.keys.forEach { src ->
                     SourceChip(
                         text = src.label,
@@ -600,8 +609,8 @@ private fun CatalogCard(
             Text(
                 text = when {
                     model.sources.size == 1 && source == DownloadSource.HF_MIRROR ->
-                        "仓库 $repo · 该模型仅在 HF 镜像提供（ModelScope 无同名仓库）"
-                    else -> "仓库 $repo @ ${source.label}"
+                        stringResource(R.string.library_source_repo_hf_only, repo)
+                    else -> stringResource(R.string.library_source_repo, repo, source.label)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -616,7 +625,7 @@ private fun CatalogCard(
                     if (p == null) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(8.dp), strokeCap = StrokeCap.Round)
                         Spacer(Modifier.height(6.dp))
-                        Text("正在连接下载源…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.library_connecting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         LinearProgressIndicator(
                             progress = { p.overallFraction },
@@ -642,7 +651,7 @@ private fun CatalogCard(
                         OutlinedButton(onClick = onPause) {
                             FernIcon(R.drawable.ic_pause, size = 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("暂停")
+                            Text(stringResource(R.string.library_pause))
                         }
                     }
                 }
@@ -666,21 +675,24 @@ private fun CatalogCard(
                     Button(onClick = { onDownload(dl.source) }) {
                         FernIcon(R.drawable.ic_play, size = 16.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("继续下载 · ${dl.source.label}")
+                        Text(stringResource(R.string.library_resume, dl.source.label))
                     }
                 }
                 dl != null && dl.status == DownloadStatus.FAILED -> {
                     Text(
-                        text = "下载失败：${dl.message ?: "未知错误"}",
+                        text = stringResource(
+                            R.string.library_download_failed,
+                            dl.message ?: stringResource(R.string.library_unknown_error),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { onDownload(dl.source) }) { Text("重试 · ${dl.source.label}") }
+                    Button(onClick = { onDownload(dl.source) }) { Text(stringResource(R.string.library_retry, dl.source.label)) }
                 }
                 installedId != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("已安装到本机", Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
+                        Pill(stringResource(R.string.library_installed_pill), Color(0xFFCDE9D6), Color(0xFF0F3D25), icon = R.drawable.ic_check)
                         if (model.task == ModelTask.CHAT) {
                             Button(
                                 onClick = { onOpenChat(model.id) },
@@ -688,7 +700,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_chat, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("对话")
+                                Text(stringResource(R.string.library_action_chat))
                             }
                         } else if (model.task == ModelTask.UPSCALE) {
                             Button(
@@ -697,7 +709,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_upscale, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("超分")
+                                Text(stringResource(R.string.library_action_upscale))
                             }
                         } else if (model.task == ModelTask.CLASSIFY) {
                             Button(
@@ -706,7 +718,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_classify, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("分类")
+                                Text(stringResource(R.string.library_action_classify))
                             }
                         } else if (model.task == ModelTask.DETECT) {
                             Button(
@@ -715,7 +727,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_detect, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("检测")
+                                Text(stringResource(R.string.library_action_detect))
                             }
                         } else if (model.task == ModelTask.SEGMENT) {
                             Button(
@@ -724,7 +736,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_segment, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("分割")
+                                Text(stringResource(R.string.library_action_segment))
                             }
                         } else if (model.task == ModelTask.T2I) {
                             Button(
@@ -733,7 +745,7 @@ private fun CatalogCard(
                             ) {
                                 FernIcon(R.drawable.ic_tab_t2i, size = 18.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("绘画")
+                                Text(stringResource(R.string.library_action_paint))
                             }
                         }
                     }
@@ -745,7 +757,7 @@ private fun CatalogCard(
                     ) {
                         FernIcon(R.drawable.ic_download, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("下载到本机（${model.sizeLabel}）· ${source.label}")
+                        Text(stringResource(R.string.library_download_button, model.sizeLabel, source.label))
                     }
                 }
             }

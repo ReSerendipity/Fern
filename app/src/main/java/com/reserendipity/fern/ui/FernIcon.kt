@@ -21,10 +21,11 @@ fun FernIcon(
     modifier: Modifier = Modifier,
     tint: Color = Color.Unspecified,
     size: Dp = 24.dp,
+    contentDescription: String? = null,
 ) {
     Icon(
         painter = painterResource(res),
-        contentDescription = null,
+        contentDescription = contentDescription,
         tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
         modifier = modifier.size(size),
     )

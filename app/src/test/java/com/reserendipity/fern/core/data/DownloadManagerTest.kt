@@ -175,7 +175,7 @@ class DownloadManagerTest {
         StubServer { _, out -> respond(out, 500, "Should Not Be Called", ByteArray(0)) }.use { server ->
             val root = tmp.newFolder("skip-root")
             val dest = File(root, "skip/skip.bin")
-            dest.parentFile.mkdirs()
+            dest.parentFile?.mkdirs()
             dest.writeBytes(payload)
             managerFor(root, server.url("/skip.bin")).download(model, DownloadSource.HF_MIRROR) {}
             assertEquals(0, server.requests.size)
@@ -191,7 +191,7 @@ class DownloadManagerTest {
         StubServer { _, out -> respond(out, 200, "OK", payload) }.use { server ->
             val root = tmp.newFolder("corrupt-root")
             val dest = File(root, "corrupt/corrupt.bin")
-            dest.parentFile.mkdirs()
+            dest.parentFile?.mkdirs()
             dest.writeBytes(corrupted)
             managerFor(root, server.url("/corrupt.bin")).download(model, DownloadSource.HF_MIRROR) {}
             assertEquals(1, server.requests.size)

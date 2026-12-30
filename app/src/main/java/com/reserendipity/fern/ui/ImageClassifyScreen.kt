@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,8 +75,8 @@ fun ImageClassifyScreen(
             .padding(bottom = 30.dp),
     ) {
         ScreenHeader(
-            title = "图像分类",
-            subtitle = "TFLite / LiteRT、ExecuTorch 与 ONNX Runtime 三引擎离线分类 · 全流程本机推理不上传图片",
+            title = stringResource(R.string.classify_title),
+            subtitle = stringResource(R.string.classify_subtitle),
             onBack = onBack,
         )
 
@@ -103,47 +104,34 @@ fun ImageClassifyScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_classify, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("模型与引擎", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.classify_card_model), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.engineLoading -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        state.engineInfo != null -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.models.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.engineLoading,
+                        loaded = state.engineInfo != null,
+                        hasModels = state.models.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (state.models.isEmpty()) {
-                    Text(
-                        text = "还没有安装图像分类模型。可在模型库下载 MobileNetV4 Conv Small · LiteRT（约 14.4 MB）、int8 量化版 MobileNetV4（约 4.0 MB）、EfficientNetV2-S · ExecuTorch（约 32 MB）或 MobileNetV2 · ONNX（约 14 MB），均为 ImageNet-1k 1000 类。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MissingModelHint(
+                        text = stringResource(R.string.classify_empty_model),
+                        onGoLibrary = onGoLibrary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
                 } else {
                     val models = state.models
-                    if (models.size > 1) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            models.forEach { m ->
-                                val isSel = m.id == selectedModel?.id
-                                Pill(
-                                    text = (if (isSel) "● " else "○ ") + m.name,
-                                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable(enabled = !state.running) { vm.selectModel(m.id) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    ModelPillsRow(
+                        models = models,
+                        selectedId = selectedModel?.id,
+                        enabled = !state.running,
+                        onSelect = vm::selectModel,
+                        scrollable = true,
+                    )
+                    if (models.size > 1) Spacer(Modifier.height(6.dp))
                     selectedModel?.let { m ->
                         Text(
-                            text = "模型：${m.name} · ${m.sizeBytes.readableSize()} · ${m.sourceLabel}",
+                            text = stringResource(R.string.image_model_line, m.name, m.sizeBytes.readableSize(), m.sourceLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -153,10 +141,10 @@ fun ImageClassifyScreen(
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
+                                    Text(stringResource(R.string.image_gpu_opencl), style = MaterialTheme.typography.bodySmall)
                                     Text(
-                                        "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.4~1 秒，失败自动回退 CPU" +
-                                            if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
+                                        text = stringResource(R.string.classify_gpu_hint) +
+                                            if (vm.supportsOpenCl) "" else stringResource(R.string.image_no_opencl),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -172,7 +160,7 @@ fun ImageClassifyScreen(
                             Spacer(Modifier.height(8.dp))
                             Column {
                                 Text(
-                                    text = "执行后端",
+                                    text = stringResource(R.string.classify_backend),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -238,9 +226,9 @@ fun ImageClassifyScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_classify, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("选择图片", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.classify_card_pick), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Pill("Top-5", Color(0xFFD8EEE8), Color(0xFF0D4438))
+                    Pill(stringResource(R.string.classify_badge_top5), Color(0xFFD8EEE8), Color(0xFF0D4438))
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -258,7 +246,7 @@ fun ImageClassifyScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输入：${state.inputWidth}×${state.inputHeight}",
+                        text = stringResource(R.string.classify_input, state.inputWidth, state.inputHeight),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -287,7 +275,7 @@ fun ImageClassifyScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "还没有选择图片",
+                                stringResource(R.string.classify_empty_image),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -296,37 +284,27 @@ fun ImageClassifyScreen(
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            pickLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (inputBitmap == null) "选择图片" else "重新选择") }
-                    Button(
-                        onClick = vm::classify,
-                        enabled = inputBitmap != null &&
-                            state.models.isNotEmpty() &&
-                            state.engineInfo != null &&
-                            !state.engineLoading &&
-                            !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (state.running) "分类中…" else "开始分类") }
-                }
+                TaskRunButtons(
+                    hasInput = inputBitmap != null,
+                    pickEnabled = !state.running,
+                    runEnabled = inputBitmap != null &&
+                        state.models.isNotEmpty() &&
+                        state.engineInfo != null &&
+                        !state.engineLoading &&
+                        !state.running,
+                    running = state.running,
+                    runningText = stringResource(R.string.classify_running),
+                    idleRunText = stringResource(R.string.classify_run),
+                    onPick = {
+                        pickLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onRun = vm::classify,
+                )
                 if (state.running) {
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "正在预处理并推理…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineProcessing(stringResource(R.string.image_processing))
                 }
             }
         }
@@ -342,9 +320,9 @@ fun ImageClassifyScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FernIcon(R.drawable.ic_tab_classify, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("Top-5 识别结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.classify_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Pill("${res.outputCount} 类", Color(0xFFD8EEE8), Color(0xFF0D4438))
+                        Pill(stringResource(R.string.classify_class_count, res.outputCount), Color(0xFFD8EEE8), Color(0xFF0D4438))
                     }
                     Spacer(Modifier.height(10.dp))
 
@@ -358,7 +336,7 @@ fun ImageClassifyScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Top-1 置信度 ${top1.probability.formatPercent()}%",
+                            text = stringResource(R.string.classify_top1, top1.probability.formatPercent()),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )

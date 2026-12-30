@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,8 +68,8 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
             .padding(bottom = 30.dp),
     ) {
         ScreenHeader(
-            title = "图像超分",
-            subtitle = "Real-ESRGAN ×4 离线超分 · ncnn Vulkan/CPU 运行时，全流程本机推理不上传图片",
+            title = stringResource(R.string.upscale_title),
+            subtitle = stringResource(R.string.upscale_subtitle),
             onBack = onBack,
         )
 
@@ -96,44 +97,33 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_upscale, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("模型与引擎", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.upscale_card_model), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.engineLoading -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        state.engineInfo != null -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.models.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.engineLoading,
+                        loaded = state.engineInfo != null,
+                        hasModels = state.models.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (state.models.isEmpty()) {
-                    Text(
-                        text = "还没有安装 ncnn 图像超分模型。推荐 Real-ESRGAN x4plus anime（约 17.9 MB，动漫 / 插画 / 截图 ×4 放大）。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MissingModelHint(
+                        text = stringResource(R.string.upscale_empty_model),
+                        onGoLibrary = onGoLibrary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
                 } else {
                     val models = state.models
-                    if (models.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            models.forEach { m ->
-                                val isSel = m.id == selectedModel?.id
-                                Pill(
-                                    text = (if (isSel) "● " else "○ ") + m.name,
-                                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable(enabled = !state.processing) { vm.selectModel(m.id) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    ModelPillsRow(
+                        models = models,
+                        selectedId = selectedModel?.id,
+                        enabled = !state.processing,
+                        onSelect = vm::selectModel,
+                    )
+                    if (models.size > 1) Spacer(Modifier.height(6.dp))
                     selectedModel?.let { m ->
                         Text(
-                            text = "模型：${m.name} · ${m.sizeBytes.readableSize()} · ${m.sourceLabel}",
+                            text = stringResource(R.string.upscale_model_line, m.name, m.sizeBytes.readableSize(), m.sourceLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -159,9 +149,9 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("GPU 加速（Vulkan）", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.upscale_gpu_vulkan), style = MaterialTheme.typography.bodySmall)
                             Text(
-                                "关闭后改用 CPU 推理；切换会在下次加载时生效",
+                                text = stringResource(R.string.upscale_gpu_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -186,9 +176,9 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_upscale, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("选择图片", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.upscale_card_pick), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Pill("×4 超分", Color(0xFFE6DDF5), Color(0xFF3F2A69))
+                    Pill(stringResource(R.string.upscale_badge_x4), Color(0xFFE6DDF5), Color(0xFF3F2A69))
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -206,7 +196,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输入：${state.inputWidth}×${state.inputHeight} → 输出：${state.inputWidth * 4}×${state.inputHeight * 4}",
+                        text = stringResource(R.string.upscale_input_output, state.inputWidth, state.inputHeight, state.inputWidth * 4, state.inputHeight * 4),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -235,7 +225,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "还没有选择图片",
+                                stringResource(R.string.upscale_empty_image),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -244,26 +234,24 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            pickLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !state.processing,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (inputBitmap == null) "选择图片" else "重新选择") }
-                    Button(
-                        onClick = vm::startUpscale,
-                        enabled = inputBitmap != null &&
-                            state.models.isNotEmpty() &&
-                            state.engineInfo != null &&
-                            !state.engineLoading &&
-                            !state.processing,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("开始超分") }
-                }
+                TaskRunButtons(
+                    hasInput = inputBitmap != null,
+                    pickEnabled = !state.processing,
+                    runEnabled = inputBitmap != null &&
+                        state.models.isNotEmpty() &&
+                        state.engineInfo != null &&
+                        !state.engineLoading &&
+                        !state.processing,
+                    running = state.processing,
+                    runningText = stringResource(R.string.upscale_run),
+                    idleRunText = stringResource(R.string.upscale_run),
+                    onPick = {
+                        pickLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onRun = vm::startUpscale,
+                )
             }
         }
 
@@ -280,15 +268,15 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (state.progressTotal > 0) {
-                                "正在超分… ${state.progressDone}/${state.progressTotal} 块"
+                                stringResource(R.string.upscale_processing, state.progressDone, state.progressTotal)
                             } else {
-                                "正在准备推理…"
+                                stringResource(R.string.upscale_preparing)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = vm::cancelUpscale) { Text("停止") }
+                        TextButton(onClick = vm::cancelUpscale) { Text(stringResource(R.string.upscale_stop)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     val progress = if (state.progressTotal > 0) {
@@ -302,7 +290,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "按 tile 分块推理，点击「停止」会在当前块结束后中止。",
+                        stringResource(R.string.upscale_processing_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -323,7 +311,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FernIcon(R.drawable.ic_tab_upscale, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("超分结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.upscale_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         Pill("×${state.outputStats?.scale ?: 4}", Color(0xFFE6DDF5), Color(0xFF3F2A69))
                     }
@@ -340,7 +328,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输出：${state.outputWidth}×${state.outputHeight} PNG（不透明）",
+                        text = stringResource(R.string.upscale_output, state.outputWidth, state.outputHeight),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -353,7 +341,7 @@ fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -> Unit, onGoLibrary: () -> U
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = vm::saveOutput) { Text("保存到相册") }
+                    Button(onClick = vm::saveOutput) { Text(stringResource(R.string.upscale_save)) }
                     state.savedMessage?.let { msg ->
                         Spacer(Modifier.height(6.dp))
                         Text(

@@ -73,13 +73,24 @@ class ModelStore(context: Context) {
         return true
     }
 
-    /** 下载完成后，严格校验文件齐全、大小与 SHA-256 一致，再把内置模型登记为已安装。 */
+    /**
+     * 下载完成后校验文件齐全并登记为已安装。
+     * [verifyDigest] 为 false 时只校验大小：调用方（DownloadManager）已在下载/续传阶段完成
+     * 每个文件的大小与 SHA-256 校验，避免对 GB 级模型重复做一遍全量哈希。
+     */
     @Synchronized
-    fun registerCatalog(model: CatalogModel, source: DownloadSource): InstalledModel? {
+    fun registerCatalog(
+        model: CatalogModel,
+        source: DownloadSource,
+        verifyDigest: Boolean = true,
+    ): InstalledModel? {
         val dir = modelDir(model.id)
         val entry = File(dir, model.entryFile)
         if (!entry.exists() || entry.length() == 0L) return null
-        val invalid = model.files.any { rf -> !remoteFileMatches(File(dir, rf.path), rf) }
+        val invalid = model.files.any { rf ->
+            val f = File(dir, rf.path)
+            !f.exists() || f.length() != rf.sizeBytes || (verifyDigest && !sha256Hex(f).equals(rf.sha256, ignoreCase = true))
+        }
         if (invalid) return null
         val existing = readIndex().firstOrNull { it.id == model.id }
         val record = InstalledModel(

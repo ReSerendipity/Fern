@@ -3,7 +3,6 @@ package com.reserendipity.fern.ui
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,8 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 data class UpscaleUiState(
     val models: List<InstalledModel> = emptyList(),
@@ -98,6 +95,18 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
         visible = false
         observeJob?.cancel()
         observeJob = null
+        val oldInput = _state.value.inputBitmap
+        // 离开页面即释放大对象引用：超分输出最大可达 4096×4096（约 64 MB），
+        // 不能随 Activity 作用域的 ViewModel 一直驻留。结果图可能仍在导出/绘制，交给 GC 回收。
+        _state.update {
+            it.copy(
+                inputBitmap = null,
+                outputBitmap = null,
+                engineInfo = null,
+                engineLoading = false,
+            )
+        }
+        recycleAfterFrame(oldInput)
         if (_state.value.processing) {
             engine.cancel()
             unloadAfterRun = true
@@ -153,6 +162,11 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
                 if (force) engine.unload()
                 engine.load(paramFile.absolutePath, binFile.absolutePath, threads, preferGpu)
             }
+            if (!visible) {
+                // 加载期间已离开页面：不要在后台留下已加载的 ncnn 模型
+                withContext(Dispatchers.IO) { engine.unload() }
+                return@launch
+            }
             result.onSuccess { info ->
                 _state.update { it.copy(engineLoading = false, engineInfo = info, engineError = null) }
             }.onFailure { t ->
@@ -180,6 +194,7 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { decodeInput(uri) } }
             result.onSuccess { input ->
+                val old = _state.value.inputBitmap
                 _state.update {
                     it.copy(
                         inputPath = input.file.absolutePath,
@@ -195,6 +210,7 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
                         progressTotal = 0,
                     )
                 }
+                if (old !== input.bitmap) recycleAfterFrame(old)
             }.onFailure { t ->
                 _state.update { it.copy(error = "读取图片失败：${friendlyMessage(t)}") }
             }
@@ -202,41 +218,19 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun decodeInput(uri: Uri): DecodedInput {
-        val resolver = app.contentResolver
-        val source = ImageDecoder.createSource(resolver, uri)
-        var origW = 0
-        var origH = 0
-        var scaled = false
-        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.isMutableRequired = false
-            origW = info.size.width
-            origH = info.size.height
-            val longest = max(origW, origH)
-            if (longest > NcnnEngine.MAX_INPUT_SIDE) {
-                // 在解码阶段直接降采样，避免超大原图整张进内存
-                scaled = true
-                val ratio = NcnnEngine.MAX_INPUT_SIDE.toFloat() / longest
-                decoder.setTargetSize(
-                    max(1, (origW * ratio).roundToInt()),
-                    max(1, (origH * ratio).roundToInt()),
-                )
-            }
-        }
-        val w = decoded.width
-        val h = decoded.height
-        val note = if (scaled) {
-            "原图 ${origW}×${origH} 最长边超过 ${NcnnEngine.MAX_INPUT_SIDE}px，已等比缩小到 ${w}×${h} 后再 ×${NcnnEngine.SCALE}；建议选 ≤ ${NcnnEngine.MAX_INPUT_SIDE}px 的低清图效果最佳"
+        val decoded = decodeImage(uri, app.contentResolver, NcnnEngine.MAX_INPUT_SIDE)
+        val note = if (decoded.scaled) {
+            "原图 ${decoded.originalWidth}×${decoded.originalHeight} 最长边超过 ${NcnnEngine.MAX_INPUT_SIDE}px，已等比缩小到 ${decoded.width}×${decoded.height} 后再 ×${NcnnEngine.SCALE}；建议选 ≤ ${NcnnEngine.MAX_INPUT_SIDE}px 的低清图效果最佳"
         } else {
-            "原图 ${w}×${h}；建议选 ≤ ${NcnnEngine.MAX_INPUT_SIDE}px 的低清图，动漫 / 插画 / 线稿效果最佳，透明通道不参与推理"
+            "原图 ${decoded.width}×${decoded.height}；建议选 ≤ ${NcnnEngine.MAX_INPUT_SIDE}px 的低清图，动漫 / 插画 / 线稿效果最佳，透明通道不参与推理"
         }
 
         val dir = File(app.cacheDir, "upscale").apply { mkdirs() }
         val inputFile = File(dir, "input.png")
         FileOutputStream(inputFile).use { out ->
-            if (!decoded.compress(Bitmap.CompressFormat.PNG, 100, out)) error("输入图片写入缓存失败")
+            if (!decoded.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) error("输入图片写入缓存失败")
         }
-        return DecodedInput(inputFile, decoded, w, h, note)
+        return DecodedInput(inputFile, decoded.bitmap, decoded.width, decoded.height, note)
     }
 
     fun startUpscale() {
@@ -292,6 +286,15 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
                     _state.update {
                         it.copy(processing = false, outputNote = "已取消本次超分")
                     }
+                } else if (!visible) {
+                    // 页面已离开：不把 64 MB 级结果留在 Activity 作用域的 ViewModel 里
+                    runCatching { newBitmap.recycle() }
+                    _state.update {
+                        it.copy(
+                            processing = false,
+                            outputNote = "已离开页面，本次超分结果未保留；返回后可重新超分",
+                        )
+                    }
                 } else {
                     val stats = out.stats
                     val note = buildString {
@@ -343,14 +346,7 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun friendlyMessage(t: Throwable): String {
-        val raw = t.message ?: t.javaClass.simpleName
-        return when {
-            raw.contains("missing", ignoreCase = true) || raw.contains("not found", ignoreCase = true) ->
-                "找不到 ncnn 原生库（libfern_ncnn_jni.so）：$raw"
-            else -> raw
-        }
-    }
+    private fun friendlyMessage(t: Throwable): String = t.toUserMessage()
 
     override fun onCleared() {
         engine.cancel()

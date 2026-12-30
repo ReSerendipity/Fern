@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -69,8 +70,8 @@ fun T2iScreen(
             .padding(bottom = 30.dp),
     ) {
         ScreenHeader(
-            title = "AI 绘画",
-            subtitle = "内置 ${T2iConfig.ENGINE_NAME}（CPU）· 模型在 Fern 模型库内下载 · 全部离线生成，不需要安装任何其他 App",
+            title = stringResource(R.string.t2i_title),
+            subtitle = stringResource(R.string.t2i_subtitle, T2iConfig.ENGINE_NAME),
             onBack = onBack,
         )
 
@@ -98,14 +99,14 @@ fun T2iScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_t2i, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("文生图模型", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.t2i_card_model), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     ModelStatusPill(state.modelStatus)
                 }
                 Spacer(Modifier.height(8.dp))
                 if (selectedModel == null) {
                     Text(
-                        text = "尚未安装文生图模型。Fern 已内置开源文生图引擎（stable-diffusion.cpp，MIT 许可），不需要再安装 Local Dream 等外部 App；只需在「模型库」下载 DreamShaper 8 LCM（SD1.5 · Q4_0 · 约 1.55 GB），下载完成后回到本页即可离线出图。",
+                        text = stringResource(R.string.t2i_empty_model),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -113,38 +114,27 @@ fun T2iScreen(
                     Button(onClick = onGoLibrary) {
                         FernIcon(R.drawable.ic_download, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("去模型库下载文生图模型")
+                        Text(stringResource(R.string.t2i_go_library))
                     }
                 } else {
                     if (state.models.size > 1) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            state.models.forEach { m ->
-                                val sel = m.id == state.selectedModelId
-                                Pill(
-                                    text = (if (sel) "● " else "○ ") + m.name,
-                                    container = if (sel) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant,
-                                    content = if (sel) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable(
-                                        enabled = !state.processing && state.modelStatus != T2iModelStatus.LOADING,
-                                    ) { vm.selectModel(m.id) },
-                                )
-                            }
-                        }
+                        ModelPillsRow(
+                            models = state.models,
+                            selectedId = state.selectedModelId,
+                            enabled = !state.processing && state.modelStatus != T2iModelStatus.LOADING,
+                            onSelect = vm::selectModel,
+                            wrap = true,
+                        )
                         Spacer(Modifier.height(8.dp))
                     }
-                    InfoRow("当前模型", selectedModel.name)
+                    InfoRow(stringResource(R.string.t2i_current_model), selectedModel.name)
                     InfoRow(
-                        "模型文件",
+                        stringResource(R.string.t2i_model_file),
                         "${File(selectedModel.entryFile).name} · ${selectedModel.sizeBytes.readableSize()}",
                     )
-                    InfoRow("运行状态", state.modelStatusText)
+                    InfoRow(stringResource(R.string.t2i_run_status), state.modelStatusText)
                     InfoRow(
-                        "推理引擎",
+                        stringResource(R.string.t2i_engine),
                         "${T2iConfig.ENGINE_NAME} · CPU（${T2iConfig.SAMPLE_METHOD} / ${T2iConfig.SCHEDULER}）",
                     )
                     if (state.modelStatus == T2iModelStatus.FAILED) {
@@ -155,12 +145,12 @@ fun T2iScreen(
                         ) {
                             FernIcon(R.drawable.ic_refresh, size = 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text("重试加载")
+                            Text(stringResource(R.string.t2i_retry))
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "引擎与模型文件都随本安装包 / 模型库就位：无需外接程序，不访问网络；CPU 路径采用 armv8-a 基线指令集，任意 arm64-v8a 设备均可运行。",
+                        text = stringResource(R.string.t2i_engine_note),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -178,9 +168,9 @@ fun T2iScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_t2i, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("提示词与参数", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.t2i_card_params), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Pill("SD1.5 · LCM · CPU", Color(0xFFE6DDF5), Color(0xFF3F2A69))
+                    Pill(stringResource(R.string.t2i_badge), Color(0xFFE6DDF5), Color(0xFF3F2A69))
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -188,8 +178,8 @@ fun T2iScreen(
                     value = state.prompt,
                     onValueChange = vm::setPrompt,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("提示词（必填，建议英文）") },
-                    placeholder = { Text("a photo of a red apple on a wooden table, soft light") },
+                    label = { Text(stringResource(R.string.t2i_prompt)) },
+                    placeholder = { Text(stringResource(R.string.t2i_prompt_placeholder)) },
                     minLines = 3,
                     maxLines = 5,
                     enabled = !state.processing,
@@ -199,8 +189,8 @@ fun T2iScreen(
                     value = state.negativePrompt,
                     onValueChange = vm::setNegativePrompt,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("负面提示词（可选）") },
-                    placeholder = { Text("lowres, blurry, bad anatomy, watermark") },
+                    label = { Text(stringResource(R.string.t2i_negative)) },
+                    placeholder = { Text(stringResource(R.string.t2i_negative_placeholder)) },
                     minLines = 2,
                     maxLines = 3,
                     enabled = !state.processing,
@@ -208,7 +198,7 @@ fun T2iScreen(
 
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "输出尺寸（SD1.5 原生 512×512 质量最稳；更大尺寸耗时按面积成倍增加，且可能出现构图重复）",
+                    text = stringResource(R.string.t2i_size_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -234,9 +224,9 @@ fun T2iScreen(
 
                 Spacer(Modifier.height(12.dp))
                 StepperRow(
-                    label = "采样步数",
-                    hint = "LCM 蒸馏模型 4 步即可出图，8 步更细但约慢一倍",
-                    valueText = "${state.steps} 步",
+                    label = stringResource(R.string.t2i_steps),
+                    hint = stringResource(R.string.t2i_steps_hint),
+                    valueText = stringResource(R.string.t2i_step_value, state.steps),
                     enabled = !state.processing,
                     canDec = state.steps > T2iConfig.STEPS_MIN,
                     canInc = state.steps < T2iConfig.STEPS_MAX,
@@ -245,8 +235,8 @@ fun T2iScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 StepperRow(
-                    label = "CFG 引导系数",
-                    hint = "LCM 推荐 1.0–2.0，默认 1.5；过高可能过曝、生硬",
+                    label = stringResource(R.string.t2i_cfg),
+                    hint = stringResource(R.string.t2i_cfg_hint),
                     valueText = String.format(Locale.US, "%.1f", state.cfg),
                     enabled = !state.processing,
                     canDec = state.cfg > T2iConfig.CFG_MIN + 0.001f,
@@ -259,8 +249,8 @@ fun T2iScreen(
                     value = state.seedText,
                     onValueChange = vm::setSeedText,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("随机种子（留空随机）") },
-                    supportingText = { Text("0–${T2iConfig.MAX_SEED} 的整数；固定种子便于复现同一张图") },
+                    label = { Text(stringResource(R.string.t2i_seed)) },
+                    supportingText = { Text(stringResource(R.string.t2i_seed_hint, T2iConfig.MAX_SEED)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !state.processing,
@@ -278,18 +268,18 @@ fun T2iScreen(
                 ) {
                     Text(
                         when {
-                            state.processing -> "生成中…"
-                            state.modelStatus == T2iModelStatus.LOADING -> "模型加载中…"
-                            state.modelStatus == T2iModelStatus.FAILED -> "模型加载失败，请先重试加载"
-                            selectedModel == null -> "请先下载文生图模型"
-                            !state.prompt.isNotBlank() -> "请输入提示词"
-                            else -> "开始生成"
+                            state.processing -> stringResource(R.string.t2i_generating)
+                            state.modelStatus == T2iModelStatus.LOADING -> stringResource(R.string.t2i_model_loading)
+                            state.modelStatus == T2iModelStatus.FAILED -> stringResource(R.string.t2i_model_failed)
+                            selectedModel == null -> stringResource(R.string.t2i_need_model)
+                            !state.prompt.isNotBlank() -> stringResource(R.string.t2i_need_prompt)
+                            else -> stringResource(R.string.t2i_start)
                         },
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "全部在本机 CPU 上离线完成（${T2iConfig.ENGINE_NAME}，不联网、不调用外部 App）。CPU 采样较慢：512×512 / 4 步实测约 1 分 46 秒（RMX5010，8 线程 CPU），更大尺寸按面积成倍增加；采样期间无法手动中断。",
+                    text = stringResource(R.string.t2i_generate_note, T2iConfig.ENGINE_NAME),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -309,9 +299,9 @@ fun T2iScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (state.progressTotal > 0) {
-                                "正在生成… ${state.progressDone}/${state.progressTotal} 步"
+                                stringResource(R.string.t2i_processing, state.progressDone, state.progressTotal)
                             } else {
-                                state.stageText ?: "正在准备…"
+                                state.stageText ?: stringResource(R.string.t2i_preparing)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
@@ -338,7 +328,7 @@ fun T2iScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "CPU 采样期间无法中断；离开页面不会终止本次生成，完成后会自动释放模型占用的内存。",
+                        text = stringResource(R.string.t2i_leave_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -359,9 +349,9 @@ fun T2iScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FernIcon(R.drawable.ic_tab_t2i, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("生成结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.t2i_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Pill("内置 CPU 引擎", Color(0xFFCDE9D6), Color(0xFF0F3D25))
+                        Pill(stringResource(R.string.t2i_result_badge), Color(0xFFCDE9D6), Color(0xFF0F3D25))
                     }
                     Spacer(Modifier.height(10.dp))
                     Image(
@@ -376,7 +366,7 @@ fun T2iScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输出：${state.outputWidth}×${state.outputHeight} PNG（不透明）",
+                        text = stringResource(R.string.t2i_output, state.outputWidth, state.outputHeight),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -389,7 +379,7 @@ fun T2iScreen(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = vm::saveOutput) { Text("保存到相册") }
+                    Button(onClick = vm::saveOutput) { Text(stringResource(R.string.t2i_save)) }
                     state.savedMessage?.let { msg ->
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -420,11 +410,11 @@ fun T2iScreen(
 @Composable
 private fun ModelStatusPill(status: T2iModelStatus) {
     when (status) {
-        T2iModelStatus.NO_MODEL -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-        T2iModelStatus.NOT_LOADED -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-        T2iModelStatus.LOADING -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-        T2iModelStatus.READY -> Pill("已就绪", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-        T2iModelStatus.FAILED -> Pill("加载失败", Color(0xFFFFE9C7), Color(0xFF6A4A00))
+        T2iModelStatus.NO_MODEL -> Pill(stringResource(R.string.t2i_status_no_model), Color(0xFFE7E7E2), Color(0xFF44463F))
+        T2iModelStatus.NOT_LOADED -> Pill(stringResource(R.string.t2i_status_not_loaded), Color(0xFFE7E7E2), Color(0xFF44463F))
+        T2iModelStatus.LOADING -> Pill(stringResource(R.string.t2i_status_loading), Color(0xFFD3E8F0), Color(0xFF173E4D))
+        T2iModelStatus.READY -> Pill(stringResource(R.string.t2i_status_ready), Color(0xFFCDE9D6), Color(0xFF0F3D25))
+        T2iModelStatus.FAILED -> Pill(stringResource(R.string.t2i_status_failed), Color(0xFFFFE9C7), Color(0xFF6A4A00))
     }
 }
 

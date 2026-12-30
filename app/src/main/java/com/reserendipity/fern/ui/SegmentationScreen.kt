@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,8 +75,8 @@ fun SegmentationScreen(
             .padding(bottom = 30.dp),
     ) {
         ScreenHeader(
-            title = "图像分割",
-            subtitle = "LiteRT（TFLite）离线图像分割 · 人像 6 类 / PASCAL VOC 21 类区域着色，图片不离开手机",
+            title = stringResource(R.string.segment_title),
+            subtitle = stringResource(R.string.segment_subtitle),
             onBack = onBack,
         )
 
@@ -103,44 +104,33 @@ fun SegmentationScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_segment, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("模型与引擎", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.segment_card_model), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.engineLoading -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        state.engineInfo != null -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.models.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.engineLoading,
+                        loaded = state.engineInfo != null,
+                        hasModels = state.models.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (state.models.isEmpty()) {
-                    Text(
-                        text = "还没有可用的 .tflite 分割模型。可在模型库下载 MediaPipe Selfie · LiteRT（约 15.6 MB，人像 6 类）或 DeepLabV3 · int8 · LiteRT（约 1.0 MB，PASCAL VOC 21 类），下载后会自动加载。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MissingModelHint(
+                        text = stringResource(R.string.segment_empty_model),
+                        onGoLibrary = onGoLibrary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
                 } else {
                     val models = state.models
-                    if (models.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            models.forEach { m ->
-                                val isSel = m.id == selectedModel?.id
-                                Pill(
-                                    text = (if (isSel) "● " else "○ ") + m.name,
-                                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable(enabled = !state.running) { vm.selectModel(m.id) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    ModelPillsRow(
+                        models = models,
+                        selectedId = selectedModel?.id,
+                        enabled = !state.running,
+                        onSelect = vm::selectModel,
+                    )
+                    if (models.size > 1) Spacer(Modifier.height(6.dp))
                     selectedModel?.let { m ->
                         Text(
-                            text = "模型：${m.name} · ${m.sizeBytes.readableSize()} · ${m.sourceLabel}",
+                            text = stringResource(R.string.image_model_line, m.name, m.sizeBytes.readableSize(), m.sourceLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -149,10 +139,10 @@ fun SegmentationScreen(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.image_gpu_opencl), style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.6~1 秒，失败自动回退 CPU" +
-                                        if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
+                                    text = stringResource(R.string.segment_gpu_hint) +
+                                        if (vm.supportsOpenCl) "" else stringResource(R.string.image_no_opencl),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -201,13 +191,13 @@ fun SegmentationScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_segment, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("选择图片", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.segment_card_pick), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     val classPill = when (state.engineInfo?.classes) {
-                        6 -> "人像 6 类"
-                        21 -> "PASCAL 21 类"
-                        null -> "语义分割"
-                        else -> "语义 ${state.engineInfo?.classes} 类"
+                        6 -> stringResource(R.string.segment_badge_portrait)
+                        21 -> stringResource(R.string.segment_badge_pascal)
+                        null -> stringResource(R.string.segment_badge_generic)
+                        else -> stringResource(R.string.segment_badge_classes, state.engineInfo?.classes ?: 0)
                     }
                     Pill(classPill, Color(0xFFE6DDF5), Color(0xFF3F2A69))
                 }
@@ -246,7 +236,7 @@ fun SegmentationScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输入：${state.inputWidth}×${state.inputHeight}",
+                        text = stringResource(R.string.classify_input, state.inputWidth, state.inputHeight),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -275,7 +265,7 @@ fun SegmentationScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "还没有选择图片",
+                                stringResource(R.string.segment_empty_image),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -284,37 +274,27 @@ fun SegmentationScreen(
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            pickLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (inputBitmap == null) "选择图片" else "重新选择") }
-                    Button(
-                        onClick = vm::segment,
-                        enabled = inputBitmap != null &&
-                            state.models.isNotEmpty() &&
-                            state.engineInfo != null &&
-                            !state.engineLoading &&
-                            !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (state.running) "分割中…" else "开始分割") }
-                }
+                TaskRunButtons(
+                    hasInput = inputBitmap != null,
+                    pickEnabled = !state.running,
+                    runEnabled = inputBitmap != null &&
+                        state.models.isNotEmpty() &&
+                        state.engineInfo != null &&
+                        !state.engineLoading &&
+                        !state.running,
+                    running = state.running,
+                    runningText = stringResource(R.string.segment_running),
+                    idleRunText = stringResource(R.string.segment_run),
+                    onPick = {
+                        pickLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onRun = vm::segment,
+                )
                 if (state.running) {
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "正在预处理并推理…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineProcessing(stringResource(R.string.image_processing))
                 }
             }
         }
@@ -334,10 +314,10 @@ fun SegmentationScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FernIcon(R.drawable.ic_tab_segment, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("分割结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.segment_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         Pill(
-                            text = dominant?.let { "${it.label} ${it.percentLabel}" } ?: "无结果",
+                            text = dominant?.let { "${it.label} ${it.percentLabel}" } ?: stringResource(R.string.segment_no_result),
                             container = Color(0xFFE6DDF5),
                             content = Color(0xFF3F2A69),
                         )
@@ -418,8 +398,8 @@ fun SegmentationScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (state.exporting == SegmentationViewModel.EXPORT_OVERLAY) "正在保存掩码叠加图…"
-                                else "保存掩码叠加图"
+                                if (state.exporting == SegmentationViewModel.EXPORT_OVERLAY) stringResource(R.string.segment_saving_overlay)
+                                else stringResource(R.string.segment_save_overlay)
                             )
                         }
                         OutlinedButton(
@@ -428,8 +408,8 @@ fun SegmentationScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (state.exporting == SegmentationViewModel.EXPORT_CUTOUT) "正在保存透明背景抠图…"
-                                else "保存透明背景抠图 PNG"
+                                if (state.exporting == SegmentationViewModel.EXPORT_CUTOUT) stringResource(R.string.segment_saving_cutout)
+                                else stringResource(R.string.segment_save_cutout)
                             )
                         }
                     }

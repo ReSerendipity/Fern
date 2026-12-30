@@ -66,6 +66,9 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
     private var loadedTtsId: String? = null
     private var screenVisible = false
 
+    @Volatile
+    private var releaseSeq = 0
+
     init {
         viewModelScope.launch {
             container.modelStore.installed.collect { list ->
@@ -85,17 +88,25 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
     /** 语音页进入：开始按需加载 ASR / TTS 模型 */
     fun onScreenVisible() {
         screenVisible = true
+        releaseSeq++
         syncEngines()
     }
 
     /** 语音页离开：停止录音/播放并释放语音引擎，把内存让给对话模型 */
     fun onScreenHidden() {
         screenVisible = false
-        runCatching { recorder.cancel() }
         stopPlayback()
         asrJob?.cancel()
         ttsJob?.cancel()
-        container.speechEngine.releaseAll()
+        // 录音停止（内部 join 采集线程）与 speech 引擎释放都可能阻塞，统一放到 IO 线程执行，
+        // 并用 releaseSeq 防止"快速返回页面后把刚加载的引擎释放掉"。
+        val seq = ++releaseSeq
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { recorder.cancel() }
+            if (!screenVisible && seq == releaseSeq) {
+                runCatching { container.speechEngine.releaseAll() }
+            }
+        }
         loadedAsrId = null
         loadedTtsId = null
         _state.update {
@@ -143,6 +154,13 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
             val result = withContext(Dispatchers.IO) { container.speechEngine.loadAsr(File(model.dir), threads) }
             if (_state.value.selectedAsrId != model.id) return@launch
             result.onSuccess {
+                // 加载期间已离开页面：立即释放，避免 ASR 模型在后台常驻
+                if (!screenVisible) {
+                    withContext(Dispatchers.IO) { container.speechEngine.releaseAsr() }
+                    loadedAsrId = null
+                    _state.update { it.copy(loadingAsr = false, asrLoaded = false) }
+                    return@launch
+                }
                 loadedAsrId = model.id
                 _state.update { it.copy(loadingAsr = false, asrLoaded = true) }
             }.onFailure { t ->
@@ -164,6 +182,13 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
             }
             if (_state.value.selectedTtsId != model.id) return@launch
             result.onSuccess { speakers ->
+                // 加载期间已离开页面：立即释放，避免 TTS 模型在后台常驻
+                if (!screenVisible) {
+                    withContext(Dispatchers.IO) { container.speechEngine.releaseTts() }
+                    loadedTtsId = null
+                    _state.update { it.copy(loadingTts = false, ttsLoaded = false, ttsNumSpeakers = 0) }
+                    return@launch
+                }
                 loadedTtsId = model.id
                 _state.update {
                     it.copy(
@@ -401,8 +426,11 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
 
     override fun onCleared() {
         stopPlaybackInternal()
-        runCatching { recorder.cancel() }
-        runCatching { container.speechEngine.releaseAll() }
+        // 录音线程 join 与引擎释放都可能阻塞，放到后台线程，避免退出应用时卡主线程
+        Thread({
+            runCatching { recorder.cancel() }
+            runCatching { container.speechEngine.releaseAll() }
+        }, "fern-speech-release").start()
         super.onCleared()
     }
 }

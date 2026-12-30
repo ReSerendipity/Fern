@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +53,12 @@ fun ScreenHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    FernIcon(R.drawable.ic_arrow_back, size = 24.dp, tint = MaterialTheme.colorScheme.onSurface)
+                    FernIcon(
+                        R.drawable.ic_arrow_back,
+                        size = 24.dp,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        contentDescription = stringResource(R.string.common_back),
+                    )
                 }
             }
             FernIcon(R.drawable.ic_leaf, size = 26.dp, tint = MaterialTheme.colorScheme.primary)

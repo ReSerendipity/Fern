@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +71,8 @@ fun ChatScreen(
     onBack: () -> Unit,
 ) {
     val state by vm.state.collectAsState()
+    // 不在屏幕级读取流式文本，只有承载它的气泡会随 token 重组
+    val streamingState = vm.streamingText.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -80,10 +83,12 @@ fun ChatScreen(
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(0)
     }
-    val lastLen = messages.lastOrNull()?.content?.length ?: 0
-    LaunchedEffect(lastLen) {
-        if (messages.isNotEmpty() && listState.firstVisibleItemIndex == 0) {
-            listState.scrollToItem(0)
+    // 直接收集流式文本长度：只做滚动锚定，不触发 ChatScreen 重组
+    LaunchedEffect(listState) {
+        vm.streamingText.collect {
+            if (it.isNotEmpty() && vm.state.value.messages.isNotEmpty() && listState.firstVisibleItemIndex == 0) {
+                listState.scrollToItem(0)
+            }
         }
     }
 
@@ -95,7 +100,12 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    FernIcon(R.drawable.ic_arrow_back, size = 24.dp, tint = MaterialTheme.colorScheme.onSurface)
+                    FernIcon(
+                        R.drawable.ic_arrow_back,
+                        size = 24.dp,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        contentDescription = stringResource(R.string.common_back),
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Box {
@@ -106,7 +116,7 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = state.modelName.ifBlank { "对话" },
+                                text = state.modelName.ifBlank { stringResource(R.string.chat_title) },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -126,7 +136,7 @@ fun ChatScreen(
                             chatModels.forEach { m ->
                                 val current = m.id == state.modelId
                                 DropdownMenuItem(
-                                    text = { Text(if (current) "${m.name}（当前）" else m.name) },
+                                    text = { Text(if (current) stringResource(R.string.chat_current_model, m.name) else m.name) },
                                     onClick = {
                                         menuOpen = false
                                         if (!current) vm.openModel(m.id)
@@ -155,9 +165,9 @@ fun ChatScreen(
                             }
                             "$fmtLabel$backend · ${state.nThreads} 线程$extra"
                         }
-                        LoadStatus.LOADING -> "正在加载模型…"
-                        LoadStatus.FAILED -> "加载失败"
-                        LoadStatus.IDLE -> "已卸载"
+                        LoadStatus.LOADING -> stringResource(R.string.chat_loading_model)
+                        LoadStatus.FAILED -> stringResource(R.string.chat_status_failed)
+                        LoadStatus.IDLE -> stringResource(R.string.chat_status_idle)
                     }
                     Text(
                         text = sub,
@@ -168,8 +178,8 @@ fun ChatScreen(
                     )
                 }
                 if (state.loadStatus == LoadStatus.READY) {
-                    TextButton(onClick = { vm.clearChat() }, enabled = !state.isGenerating) { Text("清空") }
-                    TextButton(onClick = { vm.unloadModel() }, enabled = !state.isGenerating) { Text("卸载") }
+                    TextButton(onClick = { vm.clearChat() }, enabled = !state.isGenerating) { Text(stringResource(R.string.chat_clear)) }
+                    TextButton(onClick = { vm.unloadModel() }, enabled = !state.isGenerating) { Text(stringResource(R.string.chat_unload)) }
                 }
             }
         }
@@ -185,7 +195,8 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (vm.supportsSnapdragonRuntime) "GGUF 后端" else "GGUF 后端（非 Qualcomm：仅 CPU）",
+                                text = if (vm.supportsSnapdragonRuntime) stringResource(R.string.chat_backend_gguf)
+                                else stringResource(R.string.chat_backend_gguf_non_qualcomm),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -233,15 +244,15 @@ fun ChatScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "关闭思考（更快）",
+                                        text = stringResource(R.string.chat_thinking_off),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
                                         text = if (state.ggufDisableThinking) {
-                                            "当前直接输出答案；关闭后模型会先输出思考过程"
+                                            stringResource(R.string.chat_thinking_on_desc)
                                         } else {
-                                            "当前开启深度思考；开启后直接输出答案"
+                                            stringResource(R.string.chat_thinking_off_desc)
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,13 +273,13 @@ fun ChatScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GPU 加速（OpenCL）",
+                                text = stringResource(R.string.chat_gpu_opencl),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "关闭为 CPU；GPU 加载失败会自动回退 CPU" +
-                                    if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
+                                text = stringResource(R.string.chat_gpu_desc) +
+                                    if (vm.supportsOpenCl) "" else stringResource(R.string.chat_gpu_no_opencl),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -287,22 +298,23 @@ fun ChatScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state.loadStatus) {
                 LoadStatus.LOADING, LoadStatus.IDLE -> CenterPane(
-                    title = if (state.loadStatus == LoadStatus.LOADING) "正在加载模型…" else "模型已卸载",
+                    title = if (state.loadStatus == LoadStatus.LOADING) stringResource(R.string.chat_loading_model)
+                    else stringResource(R.string.chat_unloaded),
                     detail = if (state.loadStatus == LoadStatus.LOADING) {
-                        "文件：${state.modelPath.substringAfterLast('/')}\n首次加载需要数秒，请保持应用在前台。"
+                        stringResource(R.string.chat_load_detail, state.modelPath.substringAfterLast('/'))
                     } else {
-                        "模型权重与 KV 缓存已从内存释放。"
+                        stringResource(R.string.chat_weight_released)
                     },
                     showSpinner = state.loadStatus == LoadStatus.LOADING,
-                    primaryText = if (state.loadStatus == LoadStatus.IDLE) "重新加载" else null,
+                    primaryText = if (state.loadStatus == LoadStatus.IDLE) stringResource(R.string.chat_reload) else null,
                     onPrimary = { vm.retryLoad() },
                 )
                 LoadStatus.FAILED -> CenterPane(
-                    title = "模型加载失败",
-                    detail = state.loadError ?: "未知错误",
+                    title = stringResource(R.string.chat_load_failed),
+                    detail = state.loadError ?: stringResource(R.string.chat_unknown_error),
                     showSpinner = false,
                     isError = true,
-                    primaryText = "重试",
+                    primaryText = stringResource(R.string.chat_retry),
                     onPrimary = { vm.retryLoad() },
                 )
                 LoadStatus.READY -> {
@@ -314,7 +326,12 @@ fun ChatScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(reversed, key = { it.id }) { msg -> MessageBubble(msg) }
+                        items(reversed, key = { it.id }) { msg ->
+                            MessageBubble(
+                                msg = msg,
+                                streamingContent = if (msg.id == state.streamingMessageId) streamingState.value else null,
+                            )
+                        }
                     }
                 }
             }
@@ -330,7 +347,7 @@ fun ChatScreen(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (state.loadStatus == LoadStatus.READY) "给 Fern 发消息…" else "模型就绪后可输入") },
+                    placeholder = { Text(if (state.loadStatus == LoadStatus.READY) stringResource(R.string.chat_input_ready) else stringResource(R.string.chat_input_not_ready)) },
                     maxLines = 4,
                     shape = RoundedCornerShape(22.dp),
                     enabled = state.loadStatus == LoadStatus.READY && !state.isGenerating,
@@ -352,7 +369,7 @@ fun ChatScreen(
                     ) {
                         FernIcon(R.drawable.ic_stop, size = 16.dp, tint = MaterialTheme.colorScheme.onError)
                         Spacer(Modifier.width(6.dp))
-                        Text("停止")
+                        Text(stringResource(R.string.chat_stop))
                     }
                 } else {
                     Button(
@@ -368,7 +385,7 @@ fun ChatScreen(
                     ) {
                         FernIcon(R.drawable.ic_send, size = 18.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("发送")
+                        Text(stringResource(R.string.chat_send))
                     }
                 }
             }
@@ -422,8 +439,10 @@ private fun CenterPane(
 }
 
 @Composable
-private fun MessageBubble(msg: ChatMessage) {
+private fun MessageBubble(msg: ChatMessage, streamingContent: String? = null) {
     val isUser = msg.role == "user"
+    val displayContent = streamingContent ?: msg.content
+    val isStreaming = msg.isStreaming || streamingContent != null
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -445,15 +464,15 @@ private fun MessageBubble(msg: ChatMessage) {
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     if (isUser) {
-                        Text(text = msg.content, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        Text(text = displayContent, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        val (reasoning, answer) = remember(msg.content) { splitThink(msg.content) }
-                        if (msg.isStreaming && answer.isBlank()) {
+                        val (reasoning, answer) = remember(displayContent) { splitThink(displayContent) }
+                        if (isStreaming && answer.isBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (reasoning.isBlank()) "正在思考…" else "思考中…",
+                                    text = if (reasoning.isBlank()) stringResource(R.string.chat_thinking) else stringResource(R.string.chat_thinking_now),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -471,7 +490,7 @@ private fun MessageBubble(msg: ChatMessage) {
                             }
                         } else {
                             val body = answer.trim()
-                            val shown = if (msg.isStreaming) body + " ▌" else body
+                            val shown = if (isStreaming) body + " ▌" else body
                             Text(
                                 text = shown,
                                 style = MaterialTheme.typography.bodyMedium,

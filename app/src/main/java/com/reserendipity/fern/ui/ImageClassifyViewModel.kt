@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,8 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 data class ClassifyUiState(
     val models: List<InstalledModel> = emptyList(),
@@ -62,7 +59,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     private val _state = MutableStateFlow(ClassifyUiState())
     val state: StateFlow<ClassifyUiState> = _state.asStateFlow()
-    private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
 
     /** 设备是否具备 QNN NPU 平台前提（非 Qualcomm 设备 QNN 选项直接回退 CPU） */
     val supportsQnnNpu: Boolean get() = container.deviceCapability.supportsQnnNpu
@@ -80,16 +77,22 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         container.onnxClassifyEngine.backend = savedBackend
         _state.update {
             it.copy(
-                liteRtGpu = prefs.getBoolean(KEY_LITERT_GPU, false),
+                liteRtGpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false),
                 onnxBackend = savedBackend,
             )
         }
     }
 
+    /** 三个 LiteRT 页面共用同一 GPU 设置：进入页面时同步其他页面的切换结果。 */
+    private fun syncGpuPref() {
+        val gpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)
+        if (_state.value.liteRtGpu != gpu) _state.update { it.copy(liteRtGpu = gpu) }
+    }
+
     fun selectLiteRtGpu(enabled: Boolean) {
         if (_state.value.running || _state.value.engineLoading) return
         if (_state.value.liteRtGpu == enabled) return
-        prefs.edit().putBoolean(KEY_LITERT_GPU, enabled).apply()
+        prefs.edit().putBoolean(LiteRtPrefs.KEY_GPU, enabled).apply()
         _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null) }
         val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
         if (model?.formatId == ModelFormat.TFLITE.id) loadModel(model.id, force = true)
@@ -111,6 +114,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         visible = true
         unloadAfterRun = false
         pendingPreferredId = preferredModelId
+        syncGpuPref()
         if (observeJob?.isActive == true) return
         observeJob = viewModelScope.launch {
             store.installed.collect { list ->
@@ -151,7 +155,9 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         } else {
             loadJob?.cancel()
             loadSeq++
-            _state.update { it.copy(engineLoading = false, engineInfo = null) }
+            val oldInput = _state.value.inputBitmap
+            _state.update { it.copy(engineLoading = false, engineInfo = null, inputBitmap = null) }
+            recycleAfterFrame(oldInput)
             unloadAllAsync()
         }
     }
@@ -269,7 +275,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                     it.copy(
                         engineLoading = false,
                         engineInfo = null,
-                        engineError = "${engineDisplayName(model)} 模型加载失败：${friendlyMessage(t)}",
+                        engineError = "${engineDisplayName(model)} 模型加载失败：${engineErrorMessage(t)}",
                     )
                 }
             }
@@ -282,6 +288,7 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { decodeInput(uri) } }
             result.onSuccess { input ->
+                val old = _state.value.inputBitmap
                 _state.update {
                     it.copy(
                         inputBitmap = input.bitmap,
@@ -292,42 +299,21 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                         error = null,
                     )
                 }
+                if (old !== input.bitmap) recycleAfterFrame(old)
             }.onFailure { t ->
-                _state.update { it.copy(error = "读取图片失败：${friendlyMessage(t)}") }
+                _state.update { it.copy(error = "读取图片失败：${engineErrorMessage(t)}") }
             }
         }
     }
 
     private fun decodeInput(uri: Uri): DecodedInput {
-        val resolver = app.contentResolver
-        val source = ImageDecoder.createSource(resolver, uri)
-        var origW = 0
-        var origH = 0
-        var scaled = false
-        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.isMutableRequired = false
-            origW = info.size.width
-            origH = info.size.height
-            val longest = max(origW, origH)
-            if (longest > MAX_DECODE_SIDE) {
-                // 仅用于预览与模型输入，过大的原图先等比降采样以控制内存
-                scaled = true
-                val ratio = MAX_DECODE_SIDE.toFloat() / longest
-                decoder.setTargetSize(
-                    max(1, (origW * ratio).roundToInt()),
-                    max(1, (origH * ratio).roundToInt()),
-                )
-            }
-        }
-        val w = decoded.width
-        val h = decoded.height
-        val note = if (scaled) {
-            "原图 ${origW}×${origH}，已等比缩小到 ${w}×${h} 用于预览；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化"
+        val decoded = decodeImage(uri, app.contentResolver, MAX_DECODE_SIDE)
+        val note = if (decoded.scaled) {
+            "原图 ${decoded.originalWidth}×${decoded.originalHeight}，已等比缩小到 ${decoded.width}×${decoded.height} 用于预览；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化"
         } else {
-            "原图 ${w}×${h}；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化（如 ImageNet mean/std 或图内量化）"
+            "原图 ${decoded.width}×${decoded.height}；推理时按所选模型预处理（中心裁剪或拉伸）并按模型 I/O 约定量化或归一化（如 ImageNet mean/std 或图内量化）"
         }
-        return DecodedInput(decoded, w, h, note)
+        return DecodedInput(decoded.bitmap, decoded.width, decoded.height, note)
     }
 
     fun classify() {
@@ -366,30 +352,16 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                 _state.update { it.copy(running = false, result = out, error = null) }
             }.onFailure { t ->
                 _state.update {
-                    it.copy(running = false, error = "分类失败：${friendlyMessage(t)}")
+                    it.copy(running = false, error = "分类失败：${engineErrorMessage(t)}")
                 }
             }
             if (!visible || unloadAfterRun) {
                 unloadAfterRun = false
+                val oldInput = _state.value.inputBitmap
+                _state.update { it.copy(inputBitmap = null) }
+                recycleAfterFrame(oldInput)
                 withContext(Dispatchers.IO) { engines.forEach { runCatching { it.unload() } } }
             }
-        }
-    }
-
-    private fun friendlyMessage(t: Throwable): String {
-        val raw = t.message ?: t.javaClass.simpleName
-        return when {
-            raw.contains("libLiteRt", ignoreCase = true) || raw.contains("liblitert_jni", ignoreCase = true) ->
-                "找不到 LiteRT 原生库（libLiteRt.so / liblitert_jni.so）：$raw"
-            raw.contains("libexecutorch", ignoreCase = true) ->
-                "找不到 ExecuTorch 原生库（libexecutorch.so）：$raw"
-            raw.contains("libonnxruntime", ignoreCase = true) ->
-                "找不到 ONNX Runtime 原生库（libonnxruntime.so）：$raw"
-            raw.contains("libfbjni", ignoreCase = true) ->
-                "找不到 ExecuTorch 依赖的 fbjni 原生库（libfbjni.so）：$raw"
-            raw.contains("libc++_shared", ignoreCase = true) ->
-                "C++ 运行库（libc++_shared.so）加载失败：$raw"
-            else -> raw
         }
     }
 
@@ -407,8 +379,6 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     companion object {
         private const val MAX_DECODE_SIDE = 1024
-        private const val PREFS_NAME = "fern_litert_prefs"
-        private const val KEY_LITERT_GPU = "gpu_enabled"
         private const val KEY_ONNX_BACKEND = "onnx_backend"
     }
 }

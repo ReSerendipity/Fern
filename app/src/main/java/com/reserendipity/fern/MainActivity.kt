@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -41,6 +42,7 @@ import com.reserendipity.fern.ui.LibraryViewModel
 import com.reserendipity.fern.ui.SegmentationScreen
 import com.reserendipity.fern.ui.SegmentationViewModel
 import com.reserendipity.fern.ui.SettingsScreen
+import com.reserendipity.fern.ui.SettingsViewModel
 import com.reserendipity.fern.ui.SpeechScreen
 import com.reserendipity.fern.ui.SpeechViewModel
 import com.reserendipity.fern.ui.T2iScreen
@@ -62,13 +64,14 @@ class MainActivity : ComponentActivity() {
     private val detectionVm: DetectionViewModel by viewModels { vmFactory }
     private val segmentationVm: SegmentationViewModel by viewModels { vmFactory }
     private val t2iVm: T2iViewModel by viewModels { vmFactory }
+    private val settingsVm: SettingsViewModel by viewModels { vmFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             FernTheme {
-                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm, detectionVm, segmentationVm, t2iVm)
+                FernNavHost(libraryVm, chatVm, speechVm, upscaleVm, classifyVm, detectionVm, segmentationVm, t2iVm, settingsVm)
             }
         }
     }
@@ -104,7 +107,7 @@ object FernRoutes {
     fun segment(modelId: String?) = if (modelId.isNullOrBlank()) SEGMENT else "segment?$SEGMENT_ARG=${Uri.encode(modelId)}"
 }
 
-private data class BottomTab(val route: String, @DrawableRes val icon: Int, val label: String)
+private data class BottomTab(val route: String, @param:DrawableRes val icon: Int, val label: String)
 
 @Composable
 fun FernNavHost(
@@ -116,6 +119,7 @@ fun FernNavHost(
     detectionVm: DetectionViewModel,
     segmentationVm: SegmentationViewModel,
     t2iVm: T2iViewModel,
+    settingsVm: SettingsViewModel,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -124,9 +128,9 @@ fun FernNavHost(
     val chatModels = installed.filter { it.task == ModelTask.CHAT }
 
     val tabs = listOf(
-        BottomTab(FernRoutes.HOME, R.drawable.ic_tab_home, "首页"),
-        BottomTab(FernRoutes.LIBRARY, R.drawable.ic_tab_library, "模型库"),
-        BottomTab(FernRoutes.SETTINGS, R.drawable.ic_tab_settings, "设置"),
+        BottomTab(FernRoutes.HOME, R.drawable.ic_tab_home, stringResource(R.string.nav_home)),
+        BottomTab(FernRoutes.LIBRARY, R.drawable.ic_tab_library, stringResource(R.string.nav_library)),
+        BottomTab(FernRoutes.SETTINGS, R.drawable.ic_tab_settings, stringResource(R.string.nav_settings)),
     )
     val showBottomBar = route == null || route == FernRoutes.HOME || route == FernRoutes.LIBRARY || route == FernRoutes.SETTINGS
 
@@ -204,7 +208,7 @@ fun FernNavHost(
                 )
             }
             composable(FernRoutes.SETTINGS) {
-                SettingsScreen()
+                SettingsScreen(vm = settingsVm)
             }
             composable(FernRoutes.SPEECH) {
                 SpeechScreen(

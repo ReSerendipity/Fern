@@ -83,12 +83,21 @@ data class ChatUiState(
     val thinkingToggleAvailable: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val isGenerating: Boolean = false,
+    /** 正在流式输出的助手消息 id；文本在 ChatViewModel.streamingText 中单独更新 */
+    val streamingMessageId: Long? = null,
 )
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    /**
+     * 流式输出文本单独成流：生成期间只更新这里，避免每 50ms 复制整份 messages 列表
+     * 并触发整个会话列表重组。
+     */
+    private val _streaming = MutableStateFlow("")
+    val streamingText: StateFlow<String> = _streaming.asStateFlow()
 
     private val prefs = container.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -282,10 +291,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun describeLoadError(t: Throwable): String {
-        val raw = t.message?.trim().orEmpty().ifBlank { t.javaClass.simpleName }
-        return raw
-    }
+    private fun describeLoadError(t: Throwable): String = t.toUserMessage()
 
     /** 发送一条用户消息并流式生成回复。 */
     fun send(text: String) {
@@ -299,7 +305,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val userMsg = ChatMessage(userId, "user", trimmed)
         val assistantMsg = ChatMessage(assistantId, "assistant", "", isStreaming = true)
         val base = s.messages
-        _state.update { it.copy(messages = it.messages + userMsg + assistantMsg, isGenerating = true) }
+        _streaming.value = ""
+        _state.update {
+            it.copy(
+                messages = it.messages + userMsg + assistantMsg,
+                isGenerating = true,
+                streamingMessageId = assistantId,
+            )
+        }
 
         val isLiteRt = s.formatId == ModelFormat.LITERT_LM.id
         val isMnn = s.formatId == ModelFormat.MNN.id
@@ -316,10 +329,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastEmit >= 50L) {
                     lastEmit = now
-                    val snapshot = acc.toString()
-                    _state.update { st ->
-                        st.copy(messages = st.messages.map { m -> if (m.id == assistantId) m.copy(content = snapshot) else m })
-                    }
+                    _streaming.value = acc.toString()
                 }
             }
             try {
@@ -474,11 +484,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             else -> "（模型没有输出内容）"
         }
         _state.update { st ->
-            st.copy(messages = st.messages.map { m ->
-                if (m.id != id) m
-                else m.copy(content = finalContent, isStreaming = false, stats = stats, error = error)
-            })
+            st.copy(
+                messages = st.messages.map { m ->
+                    if (m.id != id) m
+                    else m.copy(content = finalContent, isStreaming = false, stats = stats, error = error)
+                },
+                streamingMessageId = null,
+            )
         }
+        _streaming.value = ""
     }
 
     private fun welcomeText(name: String, info: LlamaModelInfo): String {
@@ -492,12 +506,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     override fun onCleared() {
-        runCatching { container.llamaEngine.cancel() }
-        runCatching { container.litertLmEngine.cancel() }
-        runCatching { container.mnnEngine.cancel() }
-        runCatching { container.llamaEngine.unload() }
-        runCatching { container.litertLmEngine.unload() }
-        runCatching { container.mnnEngine.unload() }
+        // 取消与卸载 GB 级模型可能耗时，放到后台线程，避免退出应用时阻塞主线程
+        Thread({
+            runCatching { container.llamaEngine.cancel() }
+            runCatching { container.litertLmEngine.cancel() }
+            runCatching { container.mnnEngine.cancel() }
+            runCatching { container.llamaEngine.unload() }
+            runCatching { container.litertLmEngine.unload() }
+            runCatching { container.mnnEngine.unload() }
+        }, "fern-chat-release").start()
         super.onCleared()
     }
 

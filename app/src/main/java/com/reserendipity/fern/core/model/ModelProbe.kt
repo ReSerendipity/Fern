@@ -2,6 +2,7 @@ package com.reserendipity.fern.core.model
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.Locale
 import kotlin.math.min
 
 /** 一次格式探测的完整结果，直接渲染在"识别结果卡片"上。 */
@@ -481,9 +482,9 @@ object ModelProbe {
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024) return "$bytes B"
         val kb = bytes / 1024.0
-        if (kb < 1024) return String.format("%.1f KB", kb)
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
         val mb = kb / 1024.0
-        if (mb < 1024) return String.format("%.1f MB", mb)
-        return String.format("%.2f GB", mb / 1024.0)
+        if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb)
+        return String.format(Locale.US, "%.2f GB", mb / 1024.0)
     }
 }

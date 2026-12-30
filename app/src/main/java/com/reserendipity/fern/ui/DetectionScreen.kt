@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +83,15 @@ fun DetectionScreen(
 
     val selectedModel = state.models.firstOrNull { it.id == state.selectedModelId } ?: state.models.firstOrNull()
     val objects = state.visibleObjects
+    // 标签在组合阶段预排版，避免每帧 draw 里重新 measure
+    val labelLayouts = remember(objects, textMeasurer) {
+        objects.map { obj ->
+            textMeasurer.measure(
+                text = DetectionAnnotator.labelText(obj),
+                style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -89,8 +100,8 @@ fun DetectionScreen(
             .padding(bottom = 30.dp),
     ) {
         ScreenHeader(
-            title = "目标检测",
-            subtitle = "LiteRT（TFLite）离线检测 · EfficientDet-Lite0 在图上画框，图片不离开手机",
+            title = stringResource(R.string.detect_title),
+            subtitle = stringResource(R.string.detect_subtitle),
             onBack = onBack,
         )
 
@@ -118,44 +129,33 @@ fun DetectionScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_detect, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("模型与引擎", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.detect_card_model), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    when {
-                        state.engineLoading -> Pill("加载中…", Color(0xFFD3E8F0), Color(0xFF173E4D))
-                        state.engineInfo != null -> Pill("已加载", Color(0xFFCDE9D6), Color(0xFF0F3D25))
-                        state.models.isEmpty() -> Pill("未安装", Color(0xFFE7E7E2), Color(0xFF44463F))
-                        else -> Pill("未加载", Color(0xFFE7E7E2), Color(0xFF44463F))
-                    }
+                    EngineStatusPill(
+                        loading = state.engineLoading,
+                        loaded = state.engineInfo != null,
+                        hasModels = state.models.isNotEmpty(),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (state.models.isEmpty()) {
-                    Text(
-                        text = "还没有可用的 .tflite 检测模型。可在模型库下载 EfficientDet-Lite0 · LiteRT（约 4.3 MB，COCO 90 类），下载后会自动加载。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MissingModelHint(
+                        text = stringResource(R.string.detect_empty_model),
+                        onGoLibrary = onGoLibrary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onGoLibrary) { Text("去模型库下载") }
                 } else {
                     val models = state.models
-                    if (models.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            models.forEach { m ->
-                                val isSel = m.id == selectedModel?.id
-                                Pill(
-                                    text = (if (isSel) "● " else "○ ") + m.name,
-                                    container = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    content = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.clickable(enabled = !state.running) { vm.selectModel(m.id) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    ModelPillsRow(
+                        models = models,
+                        selectedId = selectedModel?.id,
+                        enabled = !state.running,
+                        onSelect = vm::selectModel,
+                    )
+                    if (models.size > 1) Spacer(Modifier.height(6.dp))
                     selectedModel?.let { m ->
                         Text(
-                            text = "模型：${m.name} · ${m.sizeBytes.readableSize()} · ${m.sourceLabel}",
+                            text = stringResource(R.string.image_model_line, m.name, m.sizeBytes.readableSize(), m.sourceLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -164,10 +164,10 @@ fun DetectionScreen(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("GPU 加速（OpenCL）", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.image_gpu_opencl), style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "关闭为 CPU/XNNPACK；首次 GPU 加载约 0.5~1 秒，失败自动回退 CPU" +
-                                        if (vm.supportsOpenCl) "" else "（未检测到 OpenCL）",
+                                    text = stringResource(R.string.detect_gpu_hint) +
+                                        if (vm.supportsOpenCl) "" else stringResource(R.string.image_no_opencl),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -209,12 +209,12 @@ fun DetectionScreen(
                             OutlinedButton(
                                 onClick = { labelsLauncher.launch(arrayOf("*/*")) },
                                 enabled = !state.running && !state.engineLoading && !state.labelsBusy,
-                            ) { Text(if (state.labelsBusy) "读取标签中…" else "导入 labels.txt") }
+                            ) { Text(if (state.labelsBusy) stringResource(R.string.detect_reading_labels) else stringResource(R.string.detect_import_labels)) }
                             if (state.hasCustomLabels) {
                                 OutlinedButton(
                                     onClick = vm::resetLabels,
                                     enabled = !state.running && !state.engineLoading && !state.labelsBusy,
-                                ) { Text("恢复默认标签") }
+                                ) { Text(stringResource(R.string.detect_restore_labels)) }
                             }
                         }
                         Spacer(Modifier.height(4.dp))
@@ -251,9 +251,9 @@ fun DetectionScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FernIcon(R.drawable.ic_tab_detect, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
-                    Text("选择图片", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.detect_card_pick), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Pill("阈值 ${(state.threshold * 100).toInt()}%", Color(0xFFD8EEE8), Color(0xFF0D4438))
+                    Pill(stringResource(R.string.detect_threshold_badge, (state.threshold * 100).toInt()), Color(0xFFD8EEE8), Color(0xFF0D4438))
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -279,13 +279,15 @@ fun DetectionScreen(
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                             )
                             Canvas(Modifier.fillMaxSize()) {
-                                objects.forEach { obj -> drawDetectionBox(obj, textMeasurer) }
+                                objects.forEachIndexed { i, obj ->
+                                    drawDetectionBox(obj, labelLayouts.getOrNull(i))
+                                }
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "输入：${state.inputWidth}×${state.inputHeight}",
+                        text = stringResource(R.string.classify_input, state.inputWidth, state.inputHeight),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -314,7 +316,7 @@ fun DetectionScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "还没有选择图片",
+                                stringResource(R.string.detect_empty_image),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -324,7 +326,7 @@ fun DetectionScreen(
 
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "置信度阈值：${(state.threshold * 100).toInt()}%（只影响显示，不会重新推理）",
+                    text = stringResource(R.string.detect_threshold_label, (state.threshold * 100).toInt()),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -336,37 +338,27 @@ fun DetectionScreen(
                 )
 
                 Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            pickLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (inputBitmap == null) "选择图片" else "重新选择") }
-                    Button(
-                        onClick = vm::detect,
-                        enabled = inputBitmap != null &&
-                            state.models.isNotEmpty() &&
-                            state.engineInfo != null &&
-                            !state.engineLoading &&
-                            !state.running,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (state.running) "检测中…" else "开始检测") }
-                }
+                TaskRunButtons(
+                    hasInput = inputBitmap != null,
+                    pickEnabled = !state.running,
+                    runEnabled = inputBitmap != null &&
+                        state.models.isNotEmpty() &&
+                        state.engineInfo != null &&
+                        !state.engineLoading &&
+                        !state.running,
+                    running = state.running,
+                    runningText = stringResource(R.string.detect_running),
+                    idleRunText = stringResource(R.string.detect_run),
+                    onPick = {
+                        pickLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onRun = vm::detect,
+                )
                 if (state.running) {
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "正在预处理并推理…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    InlineProcessing(stringResource(R.string.image_processing))
                 }
             }
         }
@@ -382,9 +374,9 @@ fun DetectionScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FernIcon(R.drawable.ic_tab_detect, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("检测结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.detect_result), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Pill("${objects.size} 个目标", Color(0xFFD8EEE8), Color(0xFF0D4438))
+                        Pill(stringResource(R.string.detect_object_count, objects.size), Color(0xFFD8EEE8), Color(0xFF0D4438))
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -438,10 +430,10 @@ fun DetectionScreen(
                         Button(
                             onClick = vm::saveAnnotated,
                             enabled = objects.isNotEmpty() && !state.saving && !state.running,
-                        ) { Text(if (state.saving) "保存中…" else "保存标注图到相册") }
+                        ) { Text(if (state.saving) stringResource(R.string.detect_saving) else stringResource(R.string.detect_save)) }
                         if (objects.isEmpty()) {
                             Text(
-                                text = "当前阈值下没有可保存的检测框",
+                                text = stringResource(R.string.detect_no_savable),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -473,7 +465,7 @@ fun DetectionScreen(
 /** 在预览图上画一个检测框与类别标签。 */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
     obj: DetectedObject,
-    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    labelLayout: androidx.compose.ui.text.TextLayoutResult?,
 ) {
     val left = obj.left * size.width
     val top = obj.top * size.height
@@ -490,14 +482,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
         style = Stroke(width = 2.5.dp.toPx()),
     )
 
-    val label = DetectionAnnotator.labelText(obj)
-    val measured = textMeasurer.measure(
-        text = label,
-        style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium),
-    )
+    if (labelLayout == null) return
     val padding = 3f.dp.toPx()
-    val labelW = measured.size.width + padding * 2
-    val labelH = measured.size.height + padding * 2
+    val labelW = labelLayout.size.width + padding * 2
+    val labelH = labelLayout.size.height + padding * 2
     val labelTop = (top - labelH).coerceAtLeast(0f)
     drawRect(
         color = color,
@@ -505,7 +493,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDetectionBox(
         size = Size(labelW, labelH),
     )
     drawText(
-        textLayoutResult = measured,
+        textLayoutResult = labelLayout,
         topLeft = Offset(left + padding, labelTop + padding),
     )
 }

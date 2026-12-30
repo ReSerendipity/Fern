@@ -2,6 +2,7 @@ package com.reserendipity.fern
 
 import android.content.Context
 import com.reserendipity.fern.core.data.DownloadManager
+import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.data.ModelStore
 import com.reserendipity.fern.core.device.AudioRecorder
 import com.reserendipity.fern.core.device.DeviceCapability
@@ -49,4 +50,21 @@ class AppContainer(context: Context) {
     val sdEngine by lazy { SdEngine() }
 
     val cacheDir: File get() = appContext.cacheDir
+
+    /**
+     * 删除模型前释放仍在内存中的对应引擎（按入口路径/目录匹配，未加载时不做任何事）。
+     * 只处理 load/unload 与推理共用同一把锁的引擎；三个 LLM 引擎的 generate 不持锁，
+     * 并发 unload 会造成 native use-after-free，仍由对话页在离开时自行卸载。
+     */
+    fun releaseModel(model: InstalledModel) {
+        val entry = model.entryFile
+        runCatching { if (ncnnEngine.loadedModelPath == entry) ncnnEngine.unload() }
+        runCatching { if (sdEngine.loadedModelPath == entry) sdEngine.release() }
+        runCatching { if (tfliteEngine.loadedModelPath == entry) tfliteEngine.unload() }
+        runCatching { if (tfliteDetectionEngine.loadedModelPath == entry) tfliteDetectionEngine.unload() }
+        runCatching { if (tfliteSegmentationEngine.loadedModelPath == entry) tfliteSegmentationEngine.unload() }
+        runCatching { if (executorchEngine.loadedModelPath == entry) executorchEngine.unload() }
+        runCatching { if (onnxClassifyEngine.loadedModelPath == entry) onnxClassifyEngine.unload() }
+        runCatching { speechEngine.releaseIfLoaded(model.dir) }
+    }
 }
