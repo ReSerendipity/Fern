@@ -59,8 +59,11 @@ internal fun buildMiniCpm5Prompt(messages: List<ChatTurn>, disableThinking: Bool
 internal fun isPhi4MiniModel(desc: String, path: String): Boolean {
     val d = desc.lowercase()
     val p = path.lowercase()
-    return d.contains("phi-4-mini") || d.contains("phi4-mini") ||
-        p.contains("phi-4-mini") || p.contains("phi4-mini") || p.contains("phi_4_mini")
+    return d.contains("phi-4-mini") ||
+        d.contains("phi4-mini") ||
+        p.contains("phi-4-mini") ||
+        p.contains("phi4-mini") ||
+        p.contains("phi_4_mini")
 }
 
 internal fun buildPhi4MiniPrompt(messages: List<ChatTurn>): String {
