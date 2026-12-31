@@ -6,6 +6,9 @@ import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelProbe
 import com.reserendipity.fern.core.model.ModelTask
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -315,5 +318,71 @@ class ModelStoreTest {
         assertTrue(File(store.importsDir, expected).exists())
         assertFalse(File(filesDir, "escape.onnx").exists())
         assertEquals(store.importsDir.canonicalPath, File(rec2!!.entryFile).parentFile!!.canonicalPath)
+    }
+
+    @Test
+    fun empty_index_recovers_models_from_disk() {
+        val filesDir = tmp.newFolder("files-recover")
+        val store = newStore(filesDir)
+        // 直接往 imports/ 放文件，模拟索引丢失（被清空/损坏）后磁盘仍有模型的情况（F-10 ③）
+        File(store.importsDir, "mobilenet.onnx").writeBytes(onnxBytes())
+        File(store.importsDir, "mobilenet.onnx.data").writeBytes(ByteArray(128) { 3 })
+        File(store.importsDir, "tiny.param").writeText("7767517\n2 2\nInput data 0 1 data\nOutput out 1 1 data\n")
+        File(store.importsDir, "tiny.bin").writeBytes(ByteArray(256) { 1 })
+        File(store.importsDir, "labels.txt").writeText("a\nb\n")
+
+        store.refresh()
+
+        val ids = store.installed.value.map { it.id }.sorted()
+        assertEquals(listOf("import-mobilenet.onnx", "import-ncnn-tiny"), ids)
+        val onnx = store.installed.value.first { it.id == "import-mobilenet.onnx" }
+        assertEquals(ModelTask.CLASSIFY, onnx.task)
+        assertTrue(onnx.summary.contains("含外置权重 mobilenet.onnx.data"))
+        assertEquals(onnxBytes().size + 128L, onnx.sizeBytes)
+        val ncnn = store.installed.value.first { it.id == "import-ncnn-tiny" }
+        assertEquals(ModelTask.UPSCALE, ncnn.task)
+        assertTrue(ncnn.entryFile.endsWith("tiny.param"))
+
+        // 恢复结果已写回索引：重开仓库直接读索引，不再走扫描
+        val reopened = newStore(filesDir)
+        assertEquals(ids, reopened.installed.value.map { it.id }.sorted())
+    }
+
+    @Test
+    fun corrupt_index_recovers_imports_from_disk_and_backs_up_corrupt() {
+        val filesDir = tmp.newFolder("files-corrupt-recover")
+        val store = newStore(filesDir)
+        File(store.importsDir, "mobilenet.onnx").writeBytes(onnxBytes())
+        File(store.rootDir, "installed.json").writeText("{not valid json")
+
+        val reopened = newStore(filesDir)
+        assertEquals(1, reopened.installed.value.size)
+        assertEquals("import-mobilenet.onnx", reopened.installed.value.single().id)
+        assertTrue(File(store.rootDir, "installed.json.corrupt").exists())
+        assertTrue(File(store.rootDir, "installed.json").readText().contains("import-mobilenet.onnx"))
+    }
+
+    @Test
+    fun index_write_failure_emits_user_visible_event() {
+        val filesDir = tmp.newFolder("files-index-fail")
+        val store = newStore(filesDir)
+        // 让临时文件路径变成目录，saveIndex 写 tmp 必然失败（F-15）
+        File(store.rootDir, "installed.json.tmp").mkdirs()
+        val events = mutableListOf<String>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch {
+            store.events.collect { events += it }
+        }
+        try {
+            val tempDir = tmp.newFolder("temp-index-fail")
+            val onnxFile = File(tempDir, "mobilenet.onnx").apply { writeBytes(onnxBytes()) }
+            val rec = store.registerImport(onnxFile, ModelProbe.probe(onnxFile))
+            assertNotNull(rec)
+            assertTrue(
+                "应发出索引写入失败提示，实际：$events",
+                events.any { it.contains("索引写入失败") && it.contains("导入模型") },
+            )
+        } finally {
+            job.cancel()
+        }
     }
 }

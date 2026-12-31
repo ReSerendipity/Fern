@@ -85,6 +85,13 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     private val jobs = mutableMapOf<String, Job>()
 
+    init {
+        // ModelStore 的索引写入失败等提示转发到本页 Snackbar（F-15）
+        viewModelScope.launch {
+            container.modelStore.events.collect { _events.emit(it) }
+        }
+    }
+
     // ------------------------------------------------------------- 下载
 
     fun startDownload(model: CatalogModel, source: DownloadSource) {

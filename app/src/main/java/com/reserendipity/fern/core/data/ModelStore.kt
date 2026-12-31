@@ -10,8 +10,11 @@ import com.reserendipity.fern.core.model.ModelProbe
 import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.core.model.ProbeResult
 import com.reserendipity.fern.core.model.TfliteTaskProbe
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,6 +87,11 @@ class ModelStore(context: Context) {
     private val _installed = MutableStateFlow<List<InstalledModel>>(emptyList())
     val installed: StateFlow<List<InstalledModel>> = _installed.asStateFlow()
 
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** 模型仓库的提示事件（如索引写入失败），由界面层收集后以 Snackbar 展示（F-15） */
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
     init {
         refresh()
     }
@@ -94,10 +102,21 @@ class ModelStore(context: Context) {
 
     @Synchronized
     fun refresh() {
-        val list = readIndex()
+        val indexed = readIndex()
+        if (indexed.isEmpty()) {
+            // 索引丢失/损坏/为空但磁盘仍有模型文件时做最小恢复（F-10 ③）：
+            // 只扫描不移动文件，恢复结果写回索引并立即生效
+            val recovered = recoverFromDisk()
+            if (recovered.isNotEmpty()) {
+                _installed.value = recovered.sortedByDescending { it.addedAt }
+                Log.i(TAG, "installed.json 缺失或损坏，已从磁盘恢复 ${recovered.size} 个模型记录")
+                saveIndexOrReport(recovered, "恢复模型索引")
+                return
+            }
+        }
+        _installed.value = indexed
             .filter { isUsable(it) }
             .sortedByDescending { it.addedAt }
-        _installed.value = list
     }
 
     /** 已登记模型是否仍可用于加载：入口非空；目录模型校验全部文件大小；导入的 ncnn 配对/ONNX 外置权重校验配套文件。 */
@@ -152,20 +171,21 @@ class ModelStore(context: Context) {
             sizeBytes = model.totalBytes,
             addedAt = existing?.addedAt ?: System.currentTimeMillis(),
             sourceLabel = source.label,
-            summary = buildString {
-                append(model.paramsLabel).append(" · ").append(model.format.displayName)
-                model.files.firstOrNull { it.path.endsWith(".onnx.data", ignoreCase = true) }
-                    ?.let { File(dir, it.path) }
-                    ?.takeIf { it.exists() && it.length() > 0L }
-                    ?.let { append(externalDataSuffix(it)) }
-            },
+            summary = catalogSummary(model, dir),
             fromCatalog = true,
         )
-        if (!saveIndex(readIndex().filter { it.id != model.id } + record)) {
-            Log.w(TAG, "registerCatalog 索引写入失败：${model.id}")
-        }
+        saveIndexOrReport(readIndex().filter { it.id != model.id } + record, "安装模型「${model.name}」")
         refresh()
         return record
+    }
+
+    /** 目录型内置模型的摘要文案（registerCatalog 与索引恢复共用）。 */
+    private fun catalogSummary(model: CatalogModel, dir: File): String = buildString {
+        append(model.paramsLabel).append(" · ").append(model.format.displayName)
+        model.files.firstOrNull { it.path.endsWith(".onnx.data", ignoreCase = true) }
+            ?.let { File(dir, it.path) }
+            ?.takeIf { it.exists() && it.length() > 0L }
+            ?.let { append(externalDataSuffix(it)) }
     }
 
     /**
@@ -199,6 +219,43 @@ class ModelStore(context: Context) {
         if (safeName.lowercase(Locale.ROOT).endsWith(".onnx.data")) {
             return registerExternalData(target, safeName)
         }
+        val record = buildImportRecord(target, safeName, probe, tfliteTask)
+        val existingIndex = readIndex()
+        val relatedIds = relatedImportIds(safeName, probe)
+        saveIndexOrReport(
+            existingIndex.filterNot { it.dir == importsDir.absolutePath && it.id in relatedIds } + record,
+            "导入模型「${record.name}」",
+        )
+        refresh()
+        return record
+    }
+
+    /** registerImport 覆盖旧记录时需要一并替换的同组记录 id（ncnn 配对替换旧单文件记录）。 */
+    private fun relatedImportIds(safeName: String, probe: ProbeResult): Set<String> {
+        val lower = safeName.lowercase(Locale.ROOT)
+        val ncnnBase = when {
+            probe.format == ModelFormat.NCNN && lower.endsWith(".param") -> safeName.dropLast(".param".length)
+            probe.format == ModelFormat.NCNN && lower.endsWith(".bin") -> safeName.dropLast(".bin".length)
+            else -> null
+        }
+        return if (ncnnBase != null) {
+            setOf("import-$ncnnBase.param", "import-$ncnnBase.bin", "import-ncnn-$ncnnBase", "import-$safeName")
+        } else {
+            setOf("import-$safeName")
+        }
+    }
+
+    /**
+     * 按统一规则为已位于 imports/ 的导入文件生成模型记录（registerImport 与索引恢复共用）。
+     * [target] 必须已经位于 [importsDir] 内且文件名已净化；不读写索引、不移动文件。
+     */
+    private fun buildImportRecord(
+        target: File,
+        safeName: String,
+        probe: ProbeResult,
+        tfliteTask: ModelTask?,
+        addedAt: Long = System.currentTimeMillis(),
+    ): InstalledModel {
         val lower = safeName.lowercase(Locale.ROOT)
         val ncnnBase = when {
             probe.format == ModelFormat.NCNN && lower.endsWith(".param") -> safeName.dropLast(".param".length)
@@ -211,13 +268,10 @@ class ModelStore(context: Context) {
         var displayName = safeName
         var task: ModelTask
         var summary: String
-        val existingIndex = readIndex()
-        var relatedIds = setOf(id)
         if (ncnnBase != null) {
             val param = File(importsDir, "$ncnnBase.param")
             val bin = File(importsDir, "$ncnnBase.bin")
             val paired = param.exists() && param.length() > 0L && bin.exists() && bin.length() > 0L
-            relatedIds = setOf("import-$ncnnBase.param", "import-$ncnnBase.bin", "import-ncnn-$ncnnBase", "import-$safeName")
             if (paired) {
                 id = "import-ncnn-$ncnnBase"
                 entry = param.absolutePath
@@ -258,7 +312,7 @@ class ModelStore(context: Context) {
             size += onnxExternalData.length()
             summary = summary.substringBefore(" · 含外置权重 ") + externalDataSuffix(onnxExternalData)
         }
-        val record = InstalledModel(
+        return InstalledModel(
             id = id,
             name = displayName,
             task = task,
@@ -266,16 +320,71 @@ class ModelStore(context: Context) {
             dir = importsDir.absolutePath,
             entryFile = entry,
             sizeBytes = size,
-            addedAt = System.currentTimeMillis(),
+            addedAt = addedAt,
             sourceLabel = "本地导入",
             summary = summary,
             fromCatalog = false,
         )
-        if (!saveIndex(existingIndex.filterNot { it.dir == importsDir.absolutePath && it.id in relatedIds } + record)) {
-            Log.w(TAG, "registerImport 索引写入失败：$safeName")
+    }
+
+    /**
+     * 索引为空/损坏时从磁盘最小恢复记录（F-10 ③）：
+     *  - 目录型内置模型：按 ModelCatalog 元数据逐文件核对大小，齐全才恢复（不重算 SHA-256）；
+     *  - imports/：按与 registerImport 相同的识别与命名规则重建（.onnx.data 随主模型计入、
+     *    ncnn .param/.bin 配对、TFLite 按真实契约探测任务）。
+     * 只读扫描，不移动/删除任何文件；恢复结果由 refresh() 写回索引。
+     */
+    private fun recoverFromDisk(): List<InstalledModel> {
+        val recovered = mutableListOf<InstalledModel>()
+        val now = System.currentTimeMillis()
+        for (spec in ModelCatalog.models) {
+            val dir = modelDir(spec.id)
+            val entry = File(dir, spec.entryFile)
+            if (!entry.exists() || entry.length() == 0L) continue
+            val complete = spec.files.all { rf ->
+                val f = File(dir, rf.path)
+                f.exists() && f.length() == rf.sizeBytes
+            }
+            if (!complete) continue
+            recovered += InstalledModel(
+                id = spec.id,
+                name = spec.name,
+                task = spec.task,
+                formatId = spec.format.id,
+                dir = dir.absolutePath,
+                entryFile = entry.absolutePath,
+                sizeBytes = spec.totalBytes,
+                addedAt = entry.lastModified().takeIf { it > 0L } ?: now,
+                sourceLabel = "本地恢复",
+                summary = catalogSummary(spec, dir),
+                fromCatalog = true,
+            )
         }
-        refresh()
-        return record
+        val files = importsDir.listFiles()
+            ?.filter { it.isFile && !it.name.startsWith(".") }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        for (f in files) {
+            val name = f.name
+            val lower = name.lowercase(Locale.ROOT)
+            // 外置权重随同名 .onnx 一并计入
+            if (lower.endsWith(".onnx.data")) continue
+            // 有配对 .param 的 .bin 由 .param 生成的配对记录覆盖，避免重复登记
+            if (lower.endsWith(".bin")) {
+                val param = File(importsDir, name.dropLast(".bin".length) + ".param")
+                if (param.exists() && param.length() > 0L) continue
+            }
+            val probe = runCatching { ModelProbe.probe(f) }.getOrNull() ?: continue
+            if (probe.format == ModelFormat.UNKNOWN) continue
+            recovered += buildImportRecord(
+                target = f,
+                safeName = name,
+                probe = probe,
+                tfliteTask = null,
+                addedAt = f.lastModified().takeIf { it > 0L } ?: now,
+            )
+        }
+        return recovered.distinctBy { it.id }
     }
 
     /**
@@ -292,9 +401,10 @@ class ModelStore(context: Context) {
             sizeBytes = base.length() + dataFile.length(),
             summary = existing.summary.substringBefore(" · 含外置权重 ") + externalDataSuffix(dataFile),
         )
-        if (!saveIndex(readIndex().map { if (it.id == existing.id) updated else it })) {
-            Log.w(TAG, "registerExternalData 索引写入失败：$safeName")
-        }
+        saveIndexOrReport(
+            readIndex().map { if (it.id == existing.id) updated else it },
+            "关联外置权重「$safeName」",
+        )
         refresh()
         return updated
     }
@@ -336,7 +446,7 @@ class ModelStore(context: Context) {
             }
         }
         if (changed) {
-            if (!saveIndex(updated)) Log.w(TAG, "reclassifyImportedTflite 索引写入失败")
+            saveIndexOrReport(updated, "更新导入模型任务分类")
             refresh()
         }
         return changed
@@ -373,9 +483,7 @@ class ModelStore(context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "delete model failed: ${model.id}", e)
         }
-        if (!saveIndex(readIndex().filter { it.id != model.id })) {
-            Log.w(TAG, "delete 后索引写入失败：${model.id}")
-        }
+        saveIndexOrReport(readIndex().filter { it.id != model.id }, "删除模型「${model.name}」")
         refresh()
     }
 
@@ -428,6 +536,19 @@ class ModelStore(context: Context) {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * 原子写 installed.json（tmp + ATOMIC_MOVE，失败回退覆盖写）。
+     * 返回是否写入成功（F-15）；失败时额外通过 [events] 发一条用户可见提示，避免索引写失败被静默吞掉。
+     */
+    private fun saveIndexOrReport(list: List<InstalledModel>, what: String): Boolean {
+        val ok = saveIndex(list)
+        if (!ok) {
+            Log.w(TAG, "saveIndex 失败：$what")
+            _events.tryEmit("模型索引写入失败（$what）：本次变更可能在重启后丢失，请检查存储空间后重试")
+        }
+        return ok
     }
 
     /**
