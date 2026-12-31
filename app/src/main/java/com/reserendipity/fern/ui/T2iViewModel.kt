@@ -67,8 +67,10 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
     private var prepareJob: Job? = null
     private var generateJob: Job? = null
     private var refreshSeq = 0
+
     @Volatile
     private var screenVisible = false
+
     @Volatile
     private var releaseAfterGeneration = false
 
@@ -391,10 +393,14 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
             if (screenVisible || _state.value.processing) return@launch
             engine.release()
             _state.update {
-                if (it.processing) it else it.copy(
-                    modelStatus = if (it.models.isEmpty()) T2iModelStatus.NO_MODEL else T2iModelStatus.NOT_LOADED,
-                    modelStatusText = if (it.models.isEmpty()) "未安装文生图模型" else "模型未加载（进入页面自动加载）",
-                )
+                if (it.processing) {
+                    it
+                } else {
+                    it.copy(
+                        modelStatus = if (it.models.isEmpty()) T2iModelStatus.NO_MODEL else T2iModelStatus.NOT_LOADED,
+                        modelStatusText = if (it.models.isEmpty()) "未安装文生图模型" else "模型未加载（进入页面自动加载）",
+                    )
+                }
             }
             // 释放期间页面已重新可见：立刻补一次预加载，不会停在「模型未加载（进入页面自动加载）」（F-11）
             if (screenVisible && !_state.value.processing) {

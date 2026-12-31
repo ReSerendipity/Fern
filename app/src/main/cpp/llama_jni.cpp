@@ -28,6 +28,7 @@
 #include "llama.h"
 #include "ggml-backend.h"
 #include "fern_jni_text.h"
+#include "fern_jni_utils.h"
 
 #ifndef FERN_JNI_PREFIX
 #define FERN_JNI_PREFIX Java_com_reserendipity_fern_engine_llama_LlamaNative_
@@ -77,15 +78,10 @@ std::mutex g_error_mutex;
 std::string g_last_error;
 
 // 全局会话句柄表：id → shared_ptr<LlamaSession>
-std::mutex g_sessions_mutex;
-std::unordered_map<jlong, std::shared_ptr<LlamaSession>> g_sessions;
-std::atomic<jlong> g_next_session_id{1};
+fern::HandleTable<LlamaSession> g_sessions;
 
 std::shared_ptr<LlamaSession> find_session(jlong handle) {
-    if (handle == 0) return nullptr;
-    std::lock_guard<std::mutex> lock(g_sessions_mutex);
-    auto it = g_sessions.find(handle);
-    return it == g_sessions.end() ? nullptr : it->second;
+    return g_sessions.find(static_cast<fern::HandleTable<LlamaSession>::Handle>(handle));
 }
 
 void set_last_error(const std::string & msg) {
@@ -114,62 +110,6 @@ void throw_illegal_state(JNIEnv * env, const std::string & msg) {
 bool abort_callback(void * data) {
     auto * session = static_cast<LlamaSession *>(data);
     return session != nullptr && session->cancel.load();
-}
-
-std::string json_escape(const std::string & in) {
-    std::string out;
-    out.reserve(in.size() + 16);
-    for (unsigned char c : in) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out.push_back(static_cast<char>(c));
-                }
-        }
-    }
-    return out;
-}
-
-// 返回 s 开头完整 UTF-8 序列的字节数（末尾可能是被 token 切断的半个字符，留到下一次）
-size_t utf8_complete_len(const std::string & s) {
-    size_t i = 0;
-    const size_t n = s.size();
-    while (i < n) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        size_t len = 1;
-        if (c < 0x80) {
-            len = 1;
-        } else if ((c & 0xE0) == 0xC0) {
-            len = 2;
-        } else if ((c & 0xF0) == 0xE0) {
-            len = 3;
-        } else if ((c & 0xF8) == 0xF0) {
-            len = 4;
-        }
-        if (i + len > n) break;  // 不完整，等后续字节
-        bool ok = true;
-        for (size_t k = 1; k < len; ++k) {
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) {
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) {
-            i += 1;  // 非法起始字节：原样透传
-            continue;
-        }
-        i += len;
-    }
-    return i;
 }
 
 void emit_bytes(JNIEnv * env, jobject sink, jmethodID on_token, const std::string & bytes) {
@@ -319,11 +259,7 @@ FERN_JNI_FN(loadModel)(
     LOGI("loadModel ok, n_ctx=%d, hasTemplate=%d, backend=%s", session->n_ctx,
          session->chat_template.empty() ? 0 : 1, session->backend_label.c_str());
 
-    const jlong handle = g_next_session_id.fetch_add(1);
-    {
-        std::lock_guard<std::mutex> lock(g_sessions_mutex);
-        g_sessions[handle] = session;
-    }
+    const jlong handle = static_cast<jlong>(g_sessions.insert(session));
     return handle;
     FERN_JNI_CATCH_THROW(env, 0)
 }
@@ -333,15 +269,7 @@ FERN_JNI_FN(freeModel)(
         JNIEnv * env, jobject /*thiz*/, jlong handle) {
     if (handle == 0) return;
     FERN_JNI_TRY
-    std::shared_ptr<LlamaSession> session;
-    {
-        std::lock_guard<std::mutex> lock(g_sessions_mutex);
-        auto it = g_sessions.find(handle);
-        if (it != g_sessions.end()) {
-            session = std::move(it->second);
-            g_sessions.erase(it);
-        }
-    }
+    auto session = g_sessions.erase(static_cast<fern::HandleTable<LlamaSession>::Handle>(handle));
     // 若仍有进行中的 generate 持有 shared_ptr，原生上下文会延迟到最后一次引用释放时销毁
     LOGI("freeModel handle=%lld %s", static_cast<long long>(handle),
          session != nullptr ? "released" : "already freed");
@@ -371,12 +299,12 @@ FERN_JNI_FN(modelInfo)(
     const int n_vocab = session->vocab != nullptr ? llama_vocab_n_tokens(session->vocab) : 0;
 
     std::string json = "{";
-    json += "\"desc\":\"" + json_escape(desc) + "\",";
+    json += "\"desc\":\"" + fern::json_escape(desc) + "\",";
     json += "\"nCtx\":" + std::to_string(session->n_ctx) + ",";
     json += "\"nCtxTrain\":" + std::to_string(n_ctx_train) + ",";
     json += "\"nVocab\":" + std::to_string(n_vocab) + ",";
     json += "\"hasTemplate\":" + std::string(session->chat_template.empty() ? "false" : "true") + ",";
-    json += "\"backend\":\"" + json_escape(session->backend_label) + "\"";
+    json += "\"backend\":\"" + fern::json_escape(session->backend_label) + "\"";
     json += "}";
     return env->NewStringUTF(json.c_str());
     FERN_JNI_CATCH_THROW(env, nullptr)
@@ -640,7 +568,7 @@ FERN_JNI_FN(generate)(
             pending.append(buf, static_cast<size_t>(np));
         }
 
-        const size_t complete = utf8_complete_len(pending);
+        const size_t complete = fern::utf8_complete_len(pending);
         if (complete > 0) {
             emit_bytes(env, sink, on_token, pending.substr(0, complete));
             pending.erase(0, complete);

@@ -33,6 +33,7 @@
 
 #include "llm/llm.hpp"
 #include "fern_jni_text.h"
+#include "fern_jni_utils.h"
 
 #define LOG_TAG "FernMnn"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -75,15 +76,10 @@ std::mutex g_error_mutex;
 std::string g_last_error;
 
 // 全局会话句柄表：id → shared_ptr<MnnSession>
-std::mutex g_sessions_mutex;
-std::unordered_map<jlong, std::shared_ptr<MnnSession>> g_sessions;
-std::atomic<jlong> g_next_session_id{1};
+fern::HandleTable<MnnSession> g_sessions;
 
 std::shared_ptr<MnnSession> find_session(jlong handle) {
-    if (handle == 0) return nullptr;
-    std::lock_guard<std::mutex> lock(g_sessions_mutex);
-    auto it = g_sessions.find(handle);
-    return it == g_sessions.end() ? nullptr : it->second;
+    return g_sessions.find(static_cast<fern::HandleTable<MnnSession>::Handle>(handle));
 }
 
 void set_last_error(const std::string & msg) {
@@ -107,39 +103,6 @@ void throw_illegal_state(JNIEnv * env, const std::string & msg) {
 // jstring(UTF-16) → 标准 UTF-8（处理代理对，避免 GetStringUTFChars 的 modified UTF-8 破坏 emoji 等 4 字节字符）
 std::string jstring_to_utf8(JNIEnv * env, jstring s) {
     return fern::jstring_to_utf8(env, s);
-}
-
-// 返回 s 开头完整 UTF-8 序列的字节数（末尾可能是被 token 切断的半个字符，留到下一次）
-size_t utf8_complete_len(const std::string & s) {
-    size_t i = 0;
-    const size_t n = s.size();
-    while (i < n) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        size_t len = 1;
-        if (c < 0x80) {
-            len = 1;
-        } else if ((c & 0xE0) == 0xC0) {
-            len = 2;
-        } else if ((c & 0xF0) == 0xE0) {
-            len = 3;
-        } else if ((c & 0xF8) == 0xF0) {
-            len = 4;
-        }
-        if (i + len > n) break;  // 不完整，等后续字节
-        bool ok = true;
-        for (size_t k = 1; k < len; ++k) {
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) {
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) {
-            i += 1;  // 非法起始字节：原样透传
-            continue;
-        }
-        i += len;
-    }
-    return i;
 }
 
 // 透传 MNN 输出的字节流：剥离 end_with 标记，只在完整 UTF-8 字符边界回调
@@ -196,7 +159,7 @@ private:
 
         // 3) 只发完整的 UTF-8 字符
         const size_t usable = pending_.size() - hold;
-        size_t emitLen = final ? usable : utf8_complete_len(pending_.substr(0, usable));
+        size_t emitLen = final ? usable : fern::utf8_complete_len(pending_.substr(0, usable));
         if (emitLen > 0) {
             if (emit_) emit_(pending_.data(), emitLen);
             pending_.erase(0, emitLen);
@@ -294,11 +257,7 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_create(
     std::unique_ptr<Llm, LlmDeleter> llm_holder(llm);
     auto session = std::make_shared<MnnSession>();
     session->llm = llm_holder.release();
-    const jlong handle = g_next_session_id.fetch_add(1);
-    {
-        std::lock_guard<std::mutex> lock(g_sessions_mutex);
-        g_sessions[handle] = session;
-    }
+    const jlong handle = static_cast<jlong>(g_sessions.insert(session));
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - t0).count();
     LOGI("MNN model loaded in %lld ms: %s (handle=%lld)", static_cast<long long>(ms), path.c_str(),
@@ -310,15 +269,7 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_create(
 JNIEXPORT void JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_free(JNIEnv *, jclass, jlong handle) {
     if (handle == 0) return;
-    std::shared_ptr<MnnSession> session;
-    {
-        std::lock_guard<std::mutex> lock(g_sessions_mutex);
-        auto it = g_sessions.find(handle);
-        if (it != g_sessions.end()) {
-            session = std::move(it->second);
-            g_sessions.erase(it);
-        }
-    }
+    auto session = g_sessions.erase(static_cast<fern::HandleTable<MnnSession>::Handle>(handle));
     // 若仍有进行中的 generate 持有 shared_ptr，delete llm 延迟到最后一个引用释放时执行
     LOGI("free handle=%lld %s", static_cast<long long>(handle),
          session != nullptr ? "released" : "already freed");

@@ -183,18 +183,16 @@ object GgufParser {
     }
 
     /** 只支持标量整数（UINT8/INT8/UINT16/INT16/UINT32/INT32/UINT64/INT64/BOOL）；其他类型跳过。 */
-    private fun readIntValue(din: DataInputStream, type: Int): Int? {
-        return when (type) {
-            0, 1, 7 -> din.readUnsignedByte().toInt()
-            2 -> readU16(din)
-            3 -> din.readShort().toInt()
-            4 -> readU32(din).toInt()
-            5 -> readU32(din).toInt()
-            10, 11 -> readU64(din).toInt()
-            else -> {
-                skipValue(din, type)
-                null
-            }
+    private fun readIntValue(din: DataInputStream, type: Int): Int? = when (type) {
+        0, 1, 7 -> din.readUnsignedByte().toInt()
+        2 -> readU16(din)
+        3 -> din.readShort().toInt()
+        4 -> readU32(din).toInt()
+        5 -> readU32(din).toInt()
+        10, 11 -> readU64(din).toInt()
+        else -> {
+            skipValue(din, type)
+            null
         }
     }
 

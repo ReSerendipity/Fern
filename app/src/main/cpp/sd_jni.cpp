@@ -22,6 +22,7 @@
 
 #include "stable-diffusion.h"
 #include "fern_jni_text.h"
+#include "fern_jni_utils.h"
 
 #define LOG_TAG "FernSd"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -87,15 +88,10 @@ struct SdImageOwner {
     }
 };
 
-std::mutex g_handles_mutex;
-std::unordered_map<jlong, std::shared_ptr<SdHandle>> g_handles;
-std::atomic<jlong> g_next_handle_id{1};
+fern::HandleTable<SdHandle> g_handles;
 
 std::shared_ptr<SdHandle> find_handle(jlong handle) {
-    if (handle == 0) return nullptr;
-    std::lock_guard<std::mutex> lock(g_handles_mutex);
-    auto it = g_handles.find(handle);
-    return it == g_handles.end() ? nullptr : it->second;
+    return g_handles.find(static_cast<fern::HandleTable<SdHandle>::Handle>(handle));
 }
 
 // 进度回调期间只有一个生成任务，用全局 listener 即可
@@ -224,11 +220,7 @@ Java_com_reserendipity_fern_engine_sd_SdNative_nativeLoad(
     ctxOwner->ctx = ctx;
     auto handleObj = std::make_shared<SdHandle>();
     handleObj->owner = std::move(ctxOwner);
-    const jlong handle = g_next_handle_id.fetch_add(1);
-    {
-        std::lock_guard<std::mutex> lock(g_handles_mutex);
-        g_handles[handle] = handleObj;
-    }
+    const jlong handle = static_cast<jlong>(g_handles.insert(handleObj));
     LOGI("nativeLoad ok: %s (%lld ms, threads=%d, handle=%lld)", path.c_str(),
          static_cast<long long>(ms), params.n_threads, static_cast<long long>(handle));
     return handle;
@@ -241,15 +233,7 @@ Java_com_reserendipity_fern_engine_sd_SdNative_nativeFree(
     FERN_JNI_TRY
     clear_progress_listener(env);
     if (handle == 0) return;
-    std::shared_ptr<SdHandle> handleObj;
-    {
-        std::lock_guard<std::mutex> lock(g_handles_mutex);
-        auto it = g_handles.find(handle);
-        if (it != g_handles.end()) {
-            handleObj = std::move(it->second);
-            g_handles.erase(it);
-        }
-    }
+    auto handleObj = g_handles.erase(static_cast<fern::HandleTable<SdHandle>::Handle>(handle));
     // 进行中的 nativeGenerate 持有 shared_ptr，free_sd_ctx 延迟到最后一次引用释放
     LOGI("nativeFree handle=%lld %s", static_cast<long long>(handle),
          handleObj != nullptr ? "released" : "already freed");

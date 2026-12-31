@@ -1,0 +1,10 @@
+# Fern 原生代码静态检查配置（只用于本项目自有 C++ 源码 / 纯逻辑头，不检查 third_party）
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  performance-*,
+  modernize-use-nullptr
+WarningsAsErrors: "clang-analyzer-*,bugprone-*"
+HeaderFilterRegex: 'fern_jni_utils\.h$'
+FormatStyle: none

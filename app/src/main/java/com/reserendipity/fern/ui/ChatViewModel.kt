@@ -98,11 +98,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * 流式输出文本单独成流：生成期间只更新这里，避免每 50ms 复制整份 messages 列表
      * 并触发整个会话列表重组。
      */
-    private val _streaming = MutableStateFlow("")
-    val streamingText: StateFlow<String> = _streaming.asStateFlow()
+    private val _streamingText = MutableStateFlow("")
+    val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
     // SharedPreferences 首次读取/写入涉及磁盘 IO，统一放在 IO 线程加载后再更新状态（F-22）
     private val prefsReady = CompletableDeferred<Unit>()
+
     @Volatile
     private var prefs: SharedPreferences? = null
 
@@ -200,6 +201,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         persistPrefs { it.putBoolean(KEY_GGUF_DISABLE_THINKING, enabled) }
         _state.update { it.copy(ggufDisableThinking = enabled) }
     }
+
     /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
     fun openModel(modelId: String) = ensureModel(modelId)
 
@@ -219,9 +221,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         loadJob?.cancel()
         if (inst == null) {
             _state.value = ChatUiState(
-                modelId = modelId, modelName = modelId, loadStatus = LoadStatus.FAILED,
+                modelId = modelId,
+                modelName = modelId,
+                loadStatus = LoadStatus.FAILED,
                 loadError = "模型未安装或已被删除，请返回模型库重新下载或导入",
-                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+                ggufBackend = cur.ggufBackend,
+                litertLmGpu = cur.litertLmGpu,
                 ggufDisableThinking = cur.ggufDisableThinking,
             )
             return
@@ -230,10 +235,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val supported = fmt == ModelFormat.GGUF || fmt == ModelFormat.LITERT_LM || fmt == ModelFormat.MNN
         if (inst.task != ModelTask.CHAT || !supported) {
             _state.value = ChatUiState(
-                modelId = modelId, modelName = inst.name, loadStatus = LoadStatus.FAILED,
+                modelId = modelId,
+                modelName = inst.name,
+                loadStatus = LoadStatus.FAILED,
                 formatId = inst.formatId,
                 loadError = "「${inst.name}」不是可对话模型（当前支持 GGUF、LiteRT-LM 与 MNN；${ModelTask.entries.firstOrNull { it.name == inst.task.name }?.label ?: inst.task.label}），无法在对话页加载",
-                ggufBackend = cur.ggufBackend, litertLmGpu = cur.litertLmGpu,
+                ggufBackend = cur.ggufBackend,
+                litertLmGpu = cur.litertLmGpu,
                 ggufDisableThinking = cur.ggufDisableThinking,
             )
             return
@@ -315,29 +323,41 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             if (now.modelId != modelId || now.loadStatus != LoadStatus.LOADING) return@launch
             if (result == null) {
                 _state.update { st ->
-                    if (st.modelId != modelId) st else st.copy(
-                        loadStatus = LoadStatus.FAILED,
-                        loadError = memoryError ?: "可用内存不足，请关闭后台应用或换用更小的模型后重试",
-                    )
+                    if (st.modelId != modelId) {
+                        st
+                    } else {
+                        st.copy(
+                            loadStatus = LoadStatus.FAILED,
+                            loadError = memoryError ?: "可用内存不足，请关闭后台应用或换用更小的模型后重试",
+                        )
+                    }
                 }
                 return@launch
             }
             result.onSuccess { info ->
                 _state.update { st ->
-                    if (st.modelId != modelId) st else st.copy(
-                        loadStatus = LoadStatus.READY,
-                        modelInfo = info,
-                        loadError = null,
-                        thinkingToggleAvailable = fmt == ModelFormat.GGUF && container.llamaEngine.supportsThinkingToggle(),
-                        messages = listOf(ChatMessage(0, "assistant", welcomeText(inst.name, info))),
-                    )
+                    if (st.modelId != modelId) {
+                        st
+                    } else {
+                        st.copy(
+                            loadStatus = LoadStatus.READY,
+                            modelInfo = info,
+                            loadError = null,
+                            thinkingToggleAvailable = fmt == ModelFormat.GGUF && container.llamaEngine.supportsThinkingToggle(),
+                            messages = listOf(ChatMessage(0, "assistant", welcomeText(inst.name, info))),
+                        )
+                    }
                 }
             }.onFailure { t ->
                 _state.update { st ->
-                    if (st.modelId != modelId) st else st.copy(
-                        loadStatus = LoadStatus.FAILED,
-                        loadError = describeLoadError(t),
-                    )
+                    if (st.modelId != modelId) {
+                        st
+                    } else {
+                        st.copy(
+                            loadStatus = LoadStatus.FAILED,
+                            loadError = describeLoadError(t),
+                        )
+                    }
                 }
             }
         }
@@ -357,7 +377,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val userMsg = ChatMessage(userId, "user", trimmed)
         val assistantMsg = ChatMessage(assistantId, "assistant", "", isStreaming = true)
         val base = s.messages
-        _streaming.value = ""
+        _streamingText.value = ""
         _state.update {
             it.copy(
                 messages = it.messages + userMsg + assistantMsg,
@@ -381,7 +401,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastEmit >= 50L) {
                     lastEmit = now
-                    _streaming.value = acc.toString()
+                    _streamingText.value = acc.toString()
                 }
             }
             try {
@@ -543,13 +563,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { st ->
             st.copy(
                 messages = st.messages.map { m ->
-                    if (m.id != id) m
-                    else m.copy(content = finalContent, isStreaming = false, stats = stats, error = error)
+                    if (m.id != id) {
+                        m
+                    } else {
+                        m.copy(content = finalContent, isStreaming = false, stats = stats, error = error)
+                    }
                 },
                 streamingMessageId = null,
             )
         }
-        _streaming.value = ""
+        _streamingText.value = ""
     }
 
     private fun welcomeText(name: String, info: LlamaModelInfo): String {

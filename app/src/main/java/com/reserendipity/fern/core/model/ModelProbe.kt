@@ -36,7 +36,12 @@ object ModelProbe {
         val size = file.length()
         if (!file.exists() || size == 0L) {
             return ProbeResult(
-                ModelFormat.UNKNOWN, "—", "空文件", size, emptyList(), "文件不存在或为空"
+                ModelFormat.UNKNOWN,
+                "—",
+                "空文件",
+                size,
+                emptyList(),
+                "文件不存在或为空",
             )
         }
 
@@ -67,18 +72,27 @@ object ModelProbe {
         }
 
         // 1) GGUF
-        if (header.size >= 4 && header[0] == 'G'.code.toByte() && header[1] == 'G'.code.toByte() &&
-            header[2] == 'U'.code.toByte() && header[3] == 'F'.code.toByte()
+        if (header.size >= 4 &&
+            header[0] == 'G'.code.toByte() &&
+            header[1] == 'G'.code.toByte() &&
+            header[2] == 'U'.code.toByte() &&
+            header[3] == 'F'.code.toByte()
         ) {
             return probeGguf(file, size)
         }
 
         // 2) 旧版 GGML（不在支持格式内，给出转换提示）
-        if (header.size >= 4 && header[0] == 'G'.code.toByte() && header[1] == 'G'.code.toByte() &&
-            header[2] == 'M'.code.toByte() && header[3] == 'L'.code.toByte()
+        if (header.size >= 4 &&
+            header[0] == 'G'.code.toByte() &&
+            header[1] == 'G'.code.toByte() &&
+            header[2] == 'M'.code.toByte() &&
+            header[3] == 'L'.code.toByte()
         ) {
             return ProbeResult(
-                ModelFormat.UNKNOWN, "A · 文件头 magic", "文件头 GGML", size,
+                ModelFormat.UNKNOWN,
+                "A · 文件头 magic",
+                "文件头 GGML",
+                size,
                 listOf("识别" to "旧版 GGML 权重"),
                 "旧版 GGML 格式（非 GGUF）",
                 listOf("旧版 GGML 已淘汰，请转换为 GGUF 后再在 Fern 中加载"),
@@ -87,11 +101,16 @@ object ModelProbe {
 
         // 3) TFLite / LiteRT：FlatBuffer 偏移 4 字节处为 "TFL3"
         if (header.size >= 8 &&
-            header[4] == 'T'.code.toByte() && header[5] == 'F'.code.toByte() &&
-            header[6] == 'L'.code.toByte() && header[7] == '3'.code.toByte()
+            header[4] == 'T'.code.toByte() &&
+            header[5] == 'F'.code.toByte() &&
+            header[6] == 'L'.code.toByte() &&
+            header[7] == '3'.code.toByte()
         ) {
             return ProbeResult(
-                ModelFormat.TFLITE, "B · 文件头特征", "FlatBuffer 标识 TFL3 @ offset 4", size,
+                ModelFormat.TFLITE,
+                "B · 文件头特征",
+                "FlatBuffer 标识 TFL3 @ offset 4",
+                size,
                 listOf("容器" to "FlatBuffer (TFL3)"),
                 "TFLite / LiteRT 模型（.tflite）",
                 listOf("LiteRT 运行时已接入（litert 2.5.0 + litert-gpu，三页默认 CPU/XNNPACK，可在页面切 GPU/OpenCL，失败回退 CPU）：float32 / int8 / uint8 的 NHWC（[1,H,W,3]）或 NCHW（[1,3,H,W]）输入 .tflite 图像分类模型可在「图像分类」页加载（量化输入按 scale/zero_point 自动预处理与反量化，支持图内 softmax 概率输出），带 Detection_PostProcess 的 4 输出 NHWC 检测模型（如 EfficientDet-Lite0 int8）可在「目标检测」页加载，NHWC / NCHW 输入、单输出 [1,H,W,C] float32 / int8 / uint8 多类掩码模型（如 MediaPipe Selfie 6 类、DeepLabV3 int8 21 类）可在「图像分割」页加载；同目录 labels.txt / coco_labels.txt / imagenet_classes.txt 可提供类别名；其它结构模型仅保存"),
@@ -101,7 +120,10 @@ object ModelProbe {
         // 4a) LiteRT Task 包（.task）：带元数据的 ZIP 容器，LiteRT 解释器不能直接加载
         if (ext == "task") {
             return ProbeResult(
-                ModelFormat.UNKNOWN, "—", ".task 扩展名（不支持的 LiteRT Task 包）", size,
+                ModelFormat.UNKNOWN,
+                "—",
+                ".task 扩展名（不支持的 LiteRT Task 包）",
+                size,
                 listOf("容器" to "LiteRT Task 元数据包（ZIP）"),
                 "LiteRT Task 模型包（.task）暂不支持",
                 listOf("Fern 仅支持 .tflite FlatBuffer 模型；.task 是带任务元数据的 ZIP 包，无法由 LiteRT 解释器直接加载，请改用 .tflite 文件"),
@@ -110,11 +132,16 @@ object ModelProbe {
 
         // 4b) ExecuTorch：FlatBuffer 偏移 4 字节处为文件标识 "ET12"
         if (header.size >= 8 &&
-            header[4] == 'E'.code.toByte() && header[5] == 'T'.code.toByte() &&
-            header[6] == '1'.code.toByte() && header[7] == '2'.code.toByte()
+            header[4] == 'E'.code.toByte() &&
+            header[5] == 'T'.code.toByte() &&
+            header[6] == '1'.code.toByte() &&
+            header[7] == '2'.code.toByte()
         ) {
             return ProbeResult(
-                ModelFormat.EXECUTORCH, "B · 文件头特征", "FlatBuffer 标识 ET12 @ offset 4", size,
+                ModelFormat.EXECUTORCH,
+                "B · 文件头特征",
+                "FlatBuffer 标识 ET12 @ offset 4",
+                size,
                 listOf("容器" to "FlatBuffer (ET12)"),
                 "ExecuTorch 程序（.pte）",
                 listOf("ExecuTorch 运行时已接入（executorch-android-qnn 1.5.1，XNNPACK CPU + QNN Hexagon NPU）：输入 1×3×384×384 float32（NCHW）、1000 类输出的 EfficientNetV2-S 图像分类 .pte 可在「图像分类」页加载，QNN 导出的 .pte 在 Qualcomm Snapdragon 设备上使用 Hexagon NPU（非 Qualcomm 设备会明确提示并请改用 XNNPACK 版 .pte），同目录 imagenet_classes.txt / labels.txt / classes.txt 可提供类别名；其它模型结构仅保存"),
@@ -171,7 +198,11 @@ object ModelProbe {
                 val binFile = File(file.parentFile, file.name.removeSuffix(".param") + ".bin")
                 meta += "配对权重 .bin" to if (binFile.exists()) "已找到（${formatBytes(binFile.length())}）" else "未找到"
                 return ProbeResult(
-                    ModelFormat.NCNN, "A · 文本魔数", "ncnn param 魔数 7767517", size, meta,
+                    ModelFormat.NCNN,
+                    "A · 文本魔数",
+                    "ncnn param 魔数 7767517",
+                    size,
+                    meta,
                     "ncnn 模型定义（.param）" + if (binFile.exists()) " + 权重（.bin）" else "（缺少 .bin）",
                     buildList {
                         if (!binFile.exists()) add("未找到同名 .bin 权重文件，模型无法完整运行")
@@ -184,7 +215,10 @@ object ModelProbe {
             val param = File(file.parentFile, file.name.removeSuffix(".bin") + ".param")
             if (param.exists() && String(readHeader(param, 64), Charsets.UTF_8).trimStart().startsWith("7767517")) {
                 return ProbeResult(
-                    ModelFormat.NCNN, "B · 与同名 .param 配对", "同名 .param 魔数 7767517", size,
+                    ModelFormat.NCNN,
+                    "B · 与同名 .param 配对",
+                    "同名 .param 魔数 7767517",
+                    size,
                     listOf("配对定义" to param.name),
                     "ncnn 权重文件（.bin），与 ${param.name} 配对",
                     listOf("ncnn 运行时已接入（ncnn 20261020，Vulkan/CPU）：与同名 .param 一起导入后可在「图像超分」页加载"),
@@ -193,7 +227,10 @@ object ModelProbe {
             // 导入时文件先拷到独立临时目录，此时看不到已导入的同名 .param；按扩展名给出候选结果，
             // 由 ModelStore.registerImport 在真正落盘后检查同名 .param 是否已存在并完成配对。
             return ProbeResult(
-                ModelFormat.NCNN, "C · 扩展名推断（未找到同名 .param）", ".bin 扩展名", size,
+                ModelFormat.NCNN,
+                "C · 扩展名推断（未找到同名 .param）",
+                ".bin 扩展名",
+                size,
                 listOf("配对定义" to "未在同目录找到同名 .param"),
                 "ncnn 权重候选（.bin），需与同名 .param 配对",
                 listOf(
@@ -207,7 +244,10 @@ object ModelProbe {
         // 8) 扩展名推断类：MNN / ExecuTorch
         if (ext == "mnn") {
             return ProbeResult(
-                ModelFormat.MNN, "C · 扩展名推断", ".mnn 扩展名", size,
+                ModelFormat.MNN,
+                "C · 扩展名推断",
+                ".mnn 扩展名",
+                size,
                 listOf("容器" to "MNN 模型文件"),
                 "MNN 模型（.mnn）",
                 listOf(
@@ -218,7 +258,10 @@ object ModelProbe {
         }
         if (ext == "pte") {
             return ProbeResult(
-                ModelFormat.EXECUTORCH, "C · 扩展名推断", ".pte 扩展名", size,
+                ModelFormat.EXECUTORCH,
+                "C · 扩展名推断",
+                ".pte 扩展名",
+                size,
                 listOf("容器" to "ExecuTorch 程序（.pte）"),
                 "ExecuTorch 模型（.pte）",
                 listOf(
@@ -229,14 +272,22 @@ object ModelProbe {
         }
         if (ext == "onnx") {
             return ProbeResult(
-                ModelFormat.ONNX, "C · 仅扩展名", ".onnx 扩展名（结构解析未通过）", size,
-                emptyList(), "ONNX 模型（.onnx，未通过结构校验）",
+                ModelFormat.ONNX,
+                "C · 仅扩展名",
+                ".onnx 扩展名（结构解析未通过）",
+                size,
+                emptyList(),
+                "ONNX 模型（.onnx，未通过结构校验）",
                 listOf("protobuf 结构解析失败：文件可能损坏、被截断，或只是改了扩展名"),
             )
         }
 
         return ProbeResult(
-            ModelFormat.UNKNOWN, "—", "无匹配特征", size, emptyList(),
+            ModelFormat.UNKNOWN,
+            "—",
+            "无匹配特征",
+            size,
+            emptyList(),
             "未识别为 ${ModelFormat.all.size} 种端侧模型格式之一",
             listOf("支持识别：" + ModelFormat.all.joinToString(" / ") { it.displayName }),
         )
@@ -247,8 +298,12 @@ object ModelProbe {
     private fun probeGguf(file: File, size: Long): ProbeResult {
         val meta = GgufParser.parse(file)
             ?: return ProbeResult(
-                ModelFormat.GGUF, "A · 文件头 magic（元数据损坏）", "文件头 GGUF", size,
-                listOf("版本" to "未知"), "GGUF 文件（元数据解析失败）",
+                ModelFormat.GGUF,
+                "A · 文件头 magic（元数据损坏）",
+                "文件头 GGUF",
+                size,
+                listOf("版本" to "未知"),
+                "GGUF 文件（元数据解析失败）",
                 listOf("文件头是 GGUF，但元数据 KV 读取失败，文件可能损坏或被截断"),
             )
 
@@ -276,8 +331,13 @@ object ModelProbe {
             if (meta.tensorCount <= 0) add("张量数为 0，文件可能不完整")
         }
         return ProbeResult(
-            ModelFormat.GGUF, "A · 文件头 magic + 元数据解析", "GGUF v${meta.version} 头 + KV 元数据", size,
-            rows, summary, warnings,
+            ModelFormat.GGUF,
+            "A · 文件头 magic + 元数据解析",
+            "GGUF v${meta.version} 头 + KV 元数据",
+            size,
+            rows,
+            summary,
+            warnings,
         )
     }
 
@@ -302,7 +362,9 @@ object ModelProbe {
                 ModelFormat.LITERT_LM,
                 if (matched) "B · ZIP 条目 / 清单匹配" else "C · 扩展名推断",
                 if (matched) "ZIP 条目含 litertlm / manifest" else ".litertlm 扩展名",
-                size, meta, "LiteRT-LM 模型包（Google 端侧 LLM 格式）",
+                size,
+                meta,
+                "LiteRT-LM 模型包（Google 端侧 LLM 格式）",
                 emptyList(),
             )
         }
@@ -322,60 +384,58 @@ object ModelProbe {
         val opsets: List<String>,
     )
 
-    private fun probeOnnx(file: File): OnnxInfo? {
-        return try {
-            RandomAccessFile(file, "r").use { raf ->
-                val end = raf.length()
-                var irVersion = -1L
-                var producer: String? = null
-                var graphName: String? = null
-                var nodeCount = 0
-                var initializerCount = 0
-                val opsets = mutableListOf<String>()
-                var sawGraph = false
-                var guard = 0
+    private fun probeOnnx(file: File): OnnxInfo? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val end = raf.length()
+            var irVersion = -1L
+            var producer: String? = null
+            var graphName: String? = null
+            var nodeCount = 0
+            var initializerCount = 0
+            val opsets = mutableListOf<String>()
+            var sawGraph = false
+            var guard = 0
 
-                while (raf.filePointer < end && guard++ < 64) {
-                    val tag = readVarint(raf) ?: break
-                    val field = (tag ushr 3).toInt()
-                    val wire = (tag and 7L).toInt()
-                    when (wire) {
-                        0 -> {
-                            val v = readVarint(raf) ?: break
-                            if (field == 1) irVersion = v
-                        }
-                        1 -> skipFully(raf, 8)
-                        5 -> skipFully(raf, 4)
-                        2 -> {
-                            val len = readVarint(raf) ?: break
-                            val start = raf.filePointer
-                            if (len < 0 || start + len > end) break
-                            when (field) {
-                                2 -> producer = readShortString(raf, len, 512)
-                                7 -> {
-                                    sawGraph = true
-                                    val g = parseGraph(raf, start, len)
-                                    graphName = g.first
-                                    nodeCount = g.second
-                                    initializerCount = g.third
-                                }
-                                8 -> parseOpset(raf, start, len)?.let { opsets.add(it) }
-                            }
-                            raf.seek(start + len)
-                        }
-                        else -> break
+            while (raf.filePointer < end && guard++ < 64) {
+                val tag = readVarint(raf) ?: break
+                val field = (tag ushr 3).toInt()
+                val wire = (tag and 7L).toInt()
+                when (wire) {
+                    0 -> {
+                        val v = readVarint(raf) ?: break
+                        if (field == 1) irVersion = v
                     }
-                }
-
-                if (irVersion in 1..64 && sawGraph) {
-                    OnnxInfo(irVersion, producer, graphName, nodeCount, initializerCount, opsets)
-                } else {
-                    null
+                    1 -> skipFully(raf, 8)
+                    5 -> skipFully(raf, 4)
+                    2 -> {
+                        val len = readVarint(raf) ?: break
+                        val start = raf.filePointer
+                        if (len < 0 || start + len > end) break
+                        when (field) {
+                            2 -> producer = readShortString(raf, len, 512)
+                            7 -> {
+                                sawGraph = true
+                                val g = parseGraph(raf, start, len)
+                                graphName = g.first
+                                nodeCount = g.second
+                                initializerCount = g.third
+                            }
+                            8 -> parseOpset(raf, start, len)?.let { opsets.add(it) }
+                        }
+                        raf.seek(start + len)
+                    }
+                    else -> break
                 }
             }
-        } catch (_: Exception) {
-            null
+
+            if (irVersion in 1..64 && sawGraph) {
+                OnnxInfo(irVersion, producer, graphName, nodeCount, initializerCount, opsets)
+            } else {
+                null
+            }
         }
+    } catch (_: Exception) {
+        null
     }
 
     private fun parseGraph(raf: RandomAccessFile, start: Long, len: Long): Triple<String?, Int, Int> {

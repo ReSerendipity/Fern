@@ -3,7 +3,6 @@ package com.reserendipity.fern.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
-
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -11,9 +10,9 @@ import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
 import com.reserendipity.fern.core.data.GallerySaver
 import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.engine.segment.SegmentResult
 import com.reserendipity.fern.core.engine.segment.SegmentationLoadInfo
 import com.reserendipity.fern.core.engine.segment.SegmentationPostprocess
-import com.reserendipity.fern.core.engine.segment.SegmentResult
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
@@ -63,8 +62,10 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(SegmentationUiState())
     val state: StateFlow<SegmentationUiState> = _state.asStateFlow()
+
     // SharedPreferences 首次读写在 IO 线程完成，避免主线程磁盘访问（F-22）
     private val prefsReady = CompletableDeferred<Unit>()
+
     @Volatile
     private var prefs: SharedPreferences? = null
 
@@ -110,8 +111,10 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
 
     @Volatile
     private var visible = false
+
     @Volatile
     private var loadSeq = 0
+
     @Volatile
     private var unloadAfterRun = false
     private var pendingPreferredId: String? = null
@@ -406,7 +409,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
                     val pixels = buildPixels(srcPixels, res, w, h)
                     val outBitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
                     try {
-                        GallerySaver.savePng(app, outBitmap, namePrefix) to "${w}×${h}"
+                        GallerySaver.savePng(app, outBitmap, namePrefix) to "$w×$h"
                     } finally {
                         runCatching { outBitmap.recycle() }
                     }
@@ -414,7 +417,7 @@ class SegmentationViewModel(private val container: AppContainer) : ViewModel() {
             }
             outcome.onSuccess { (location, dims) ->
                 _state.update {
-                    it.copy(exporting = null, savedMessage = "已保存${label}到相册：$location（${dims}）")
+                    it.copy(exporting = null, savedMessage = "已保存${label}到相册：$location（$dims）")
                 }
             }.onFailure { t ->
                 _state.update { it.copy(exporting = null, error = "保存${label}失败：${engineErrorMessage(t)}") }

@@ -129,11 +129,15 @@ class DownloadManager(
                             lastReport = now
                             onProgress(
                                 Progress(
-                                    fileIndex = index, fileCount = fileCount, fileName = rf.path,
-                                    fileDownloaded = fileDone, fileTotal = fileTotal,
-                                    overallDownloaded = overallDone + fileDone, overallTotal = overallTotal,
+                                    fileIndex = index,
+                                    fileCount = fileCount,
+                                    fileName = rf.path,
+                                    fileDownloaded = fileDone,
+                                    fileTotal = fileTotal,
+                                    overallDownloaded = overallDone + fileDone,
+                                    overallTotal = overallTotal,
                                     bytesPerSec = bps,
-                                )
+                                ),
                             )
                         }
                     }

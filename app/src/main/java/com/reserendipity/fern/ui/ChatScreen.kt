@@ -28,7 +28,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -195,8 +194,11 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (vm.supportsSnapdragonRuntime) stringResource(R.string.chat_backend_gguf)
-                                else stringResource(R.string.chat_backend_gguf_non_qualcomm),
+                                text = if (vm.supportsSnapdragonRuntime) {
+                                    stringResource(R.string.chat_backend_gguf)
+                                } else {
+                                    stringResource(R.string.chat_backend_gguf_non_qualcomm)
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -209,7 +211,9 @@ fun ChatScreen(
                                 ) {
                                     val suffix = if (state.loadStatus == LoadStatus.READY) {
                                         state.modelInfo?.backendDisplay?.let { "（当前 $it）" }.orEmpty()
-                                    } else ""
+                                    } else {
+                                        ""
+                                    }
                                     Text("${state.ggufBackend.label}$suffix", style = MaterialTheme.typography.labelMedium)
                                     FernIcon(
                                         R.drawable.ic_arrow_drop_down,
@@ -298,8 +302,11 @@ fun ChatScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (state.loadStatus) {
                 LoadStatus.LOADING, LoadStatus.IDLE -> CenterPane(
-                    title = if (state.loadStatus == LoadStatus.LOADING) stringResource(R.string.chat_loading_model)
-                    else stringResource(R.string.chat_unloaded),
+                    title = if (state.loadStatus == LoadStatus.LOADING) {
+                        stringResource(R.string.chat_loading_model)
+                    } else {
+                        stringResource(R.string.chat_unloaded)
+                    },
                     detail = if (state.loadStatus == LoadStatus.LOADING) {
                         stringResource(R.string.chat_load_detail, state.modelPath.substringAfterLast('/'))
                     } else {

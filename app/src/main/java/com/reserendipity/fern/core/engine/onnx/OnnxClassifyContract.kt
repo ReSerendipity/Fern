@@ -92,7 +92,7 @@ object OnnxClassifyContract {
         "INT8" -> OnnxIoDtype.INT8
         "UINT8" -> OnnxIoDtype.UINT8
         else -> throw IllegalArgumentException(
-            "ONNX 图像分类仅支持 float32 / float16 / int8 / uint8 ${role}张量（当前${role}类型 $typeName）"
+            "ONNX 图像分类仅支持 float32 / float16 / int8 / uint8 ${role}张量（当前${role}类型 $typeName）",
         )
     }
 
@@ -157,13 +157,13 @@ object OnnxClassifyContract {
                 dim > 0L -> dim
                 index == 0 && dims.size > 1 -> 1L // 动态 batch 维（如 [-1, 1000]）按实际推理 batch=1 处理
                 else -> throw IllegalArgumentException(
-                    "ONNX 图像分类仅支持静态类别数输出（输出形状 ${dims.contentToString()}）"
+                    "ONNX 图像分类仅支持静态类别数输出（输出形状 ${dims.contentToString()}）",
                 )
             }
             count *= resolved
             if (count > MAX_OUTPUT_CLASSES) {
                 throw IllegalArgumentException(
-                    "ONNX 模型输出类别数过大（${dims.contentToString()}，上限 $MAX_OUTPUT_CLASSES）"
+                    "ONNX 模型输出类别数过大（${dims.contentToString()}，上限 $MAX_OUTPUT_CLASSES）",
                 )
             }
         }
@@ -201,8 +201,8 @@ object OnnxClassifyContract {
         dst: FloatArray,
     ) {
         val plane = width * height
-        require(pixels.size == plane) { "像素数量 ${pixels.size} 与输入尺寸 ${width}×$height 不一致" }
-        require(dst.size == plane * 3) { "输入缓冲区长度 ${dst.size} 与输入尺寸 ${width}×$height 不一致" }
+        require(pixels.size == plane) { "像素数量 ${pixels.size} 与输入尺寸 $width×$height 不一致" }
+        require(dst.size == plane * 3) { "输入缓冲区长度 ${dst.size} 与输入尺寸 $width×$height 不一致" }
         when (layout) {
             OnnxInputLayout.NCHW -> {
                 for (i in 0 until plane) {

@@ -38,12 +38,18 @@ class GpuPageVerificationInstrumentedTest {
             val cLoad = cpu.load(model, 4, preferGpu = false).getOrThrow()
             var cRes = cpu.classify(bmp) // 预热，不计入统计
             val cTimes = ArrayList<Long>()
-            repeat(5) { cRes = cpu.classify(bmp); cTimes.add(cRes.inferenceMs) }
+            repeat(5) {
+                cRes = cpu.classify(bmp)
+                cTimes.add(cRes.inferenceMs)
+            }
             log("CLS CPU load=${cLoad.loadMs}ms median=${cTimes.sorted()[2]}ms runs=$cTimes runtime=${cRes.runtime} top=${cRes.predictions.take(3).joinToString { "${it.label}:${"%.3f".format(Locale.US, it.probability)}" }}")
             val gLoad = gpu.load(model, 4, preferGpu = true).getOrThrow()
             var gRes = gpu.classify(bmp) // 预热（首次含 shader 编译），不计入统计
             val gTimes = ArrayList<Long>()
-            repeat(5) { gRes = gpu.classify(bmp); gTimes.add(gRes.inferenceMs) }
+            repeat(5) {
+                gRes = gpu.classify(bmp)
+                gTimes.add(gRes.inferenceMs)
+            }
             log("CLS GPU load=${gLoad.loadMs}ms median=${gTimes.sorted()[2]}ms runs=$gTimes runtime=${gRes.runtime} top=${gRes.predictions.take(3).joinToString { "${it.label}:${"%.3f".format(Locale.US, it.probability)}" }}")
             val same = cRes.predictions.firstOrNull()?.label == gRes.predictions.firstOrNull()?.label
             log("CLS COMPARE top1Same=$same cpuTop1=${cRes.predictions.firstOrNull()?.label} gpuTop1=${gRes.predictions.firstOrNull()?.label}")
@@ -63,12 +69,18 @@ class GpuPageVerificationInstrumentedTest {
             val cLoad = cpu.load(model, 4, preferGpu = false).getOrThrow()
             var cRes = cpu.detect(bmp)
             val cTimes = ArrayList<Long>()
-            repeat(5) { cRes = cpu.detect(bmp); cTimes.add(cRes.inferenceMs) }
+            repeat(5) {
+                cRes = cpu.detect(bmp)
+                cTimes.add(cRes.inferenceMs)
+            }
             log("DET CPU load=${cLoad.loadMs}ms median=${cTimes.sorted()[2]}ms runs=$cTimes runtime=${cRes.runtime} dtype=${cRes.inputDtype} count=${cRes.objects.size} top=${cRes.objects.take(3).joinToString { "${it.label}:${"%.3f".format(Locale.US, it.score)}" }}")
             val gLoad = gpu.load(model, 4, preferGpu = true).getOrThrow()
             var gRes = gpu.detect(bmp)
             val gTimes = ArrayList<Long>()
-            repeat(5) { gRes = gpu.detect(bmp); gTimes.add(gRes.inferenceMs) }
+            repeat(5) {
+                gRes = gpu.detect(bmp)
+                gTimes.add(gRes.inferenceMs)
+            }
             log("DET GPU load=${gLoad.loadMs}ms median=${gTimes.sorted()[2]}ms runs=$gTimes runtime=${gRes.runtime} count=${gRes.objects.size} top=${gRes.objects.take(3).joinToString { "${it.label}:${"%.3f".format(Locale.US, it.score)}" }}")
             val cTop = cRes.objects.maxByOrNull { it.score }
             val gTop = gRes.objects.maxByOrNull { it.score }
@@ -89,12 +101,18 @@ class GpuPageVerificationInstrumentedTest {
             val cLoad = cpu.load(model, 4, preferGpu = false).getOrThrow()
             var cRes = cpu.segment(bmp)
             val cTimes = ArrayList<Long>()
-            repeat(3) { cRes = cpu.segment(bmp); cTimes.add(cRes.inferenceMs) }
+            repeat(3) {
+                cRes = cpu.segment(bmp)
+                cTimes.add(cRes.inferenceMs)
+            }
             log("SEG CPU load=${cLoad.loadMs}ms median=${cTimes.sorted()[1]}ms runs=$cTimes runtime=${cRes.runtime} shares=${cRes.shares.joinToString { "${it.label}:${it.percentLabel}" }}")
             val gLoad = gpu.load(model, 4, preferGpu = true).getOrThrow()
             var gRes = gpu.segment(bmp)
             val gTimes = ArrayList<Long>()
-            repeat(5) { gRes = gpu.segment(bmp); gTimes.add(gRes.inferenceMs) }
+            repeat(5) {
+                gRes = gpu.segment(bmp)
+                gTimes.add(gRes.inferenceMs)
+            }
             log("SEG GPU load=${gLoad.loadMs}ms median=${gTimes.sorted()[2]}ms runs=$gTimes runtime=${gRes.runtime} shares=${gRes.shares.joinToString { "${it.label}:${it.percentLabel}" }}")
             val diff = cRes.shares.indices.maxOfOrNull { kotlin.math.abs(cRes.shares[it].fraction - gRes.shares[it].fraction) } ?: 0f
             val maskDiff = cRes.mask.indices.count { cRes.mask[it] != gRes.mask[it] }

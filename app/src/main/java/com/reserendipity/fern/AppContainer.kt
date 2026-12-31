@@ -25,12 +25,15 @@ import java.io.File
 class AppContainer(context: Context) {
 
     val appContext: Context = context.applicationContext
+
     /** 设备能力快照：先于引擎创建，供 Qualcomm / arm64 / OpenCL 门控使用 */
     val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }
     private val socSummary: String get() = "${deviceCapability.socVendor.label} ${deviceCapability.soc}"
     val modelStore = ModelStore(appContext, initAsync = true)
+
     // filesDir 解析与 OkHttpClient 构造延后到首次下载（IO 线程），避免冷启动主线程磁盘访问（F-22）
     val downloadManager by lazy { DownloadManager(File(appContext.filesDir, "models")) }
+
     // 以下引擎依赖 deviceCapability（探测会读 /proc、/sys 并加载 OpenCL 库）：改为懒加载，
     // 由 FernApp 在后台线程提前预热，避免 AppContainer 构造时在主线程同步探测（F-16）。
     val llamaEngine by lazy { LlamaEngine(snapdragonRuntimeAllowed = deviceCapability.supportsSnapdragonLlamaRuntime) }
@@ -47,10 +50,12 @@ class AppContainer(context: Context) {
         )
     }
     val onnxClassifyEngine by lazy { OnnxClassifyEngine(supportsQnnNpu = deviceCapability.supportsQnnNpu) }
+
     /** 图像分类页可切换的引擎（按模型格式分发） */
     val classifyEngines: List<ImageClassifyEngine> by lazy { listOf(tfliteEngine, executorchEngine, onnxClassifyEngine) }
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
+
     /** 内置文生图引擎（stable-diffusion.cpp，CPU JNI）；模型来自模型库下载，不依赖任何外部 App */
     val sdEngine by lazy { SdEngine() }
 

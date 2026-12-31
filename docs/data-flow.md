@@ -4,7 +4,7 @@
 
 ### 数据流
 
-1. **导入/下载 → 识别**：`ModelProbe.probe(file)` → `ProbeResult(format, confidence, detector, metadata, summary, warnings)` → `ModelStore` 写入 `filesDir/models/installed.json`（目录模型在 `filesDir/models/<id>/`，导入模型在 `filesDir/models/imports/`）。
+1. **导入/下载 → 识别**：`ModelProbe.probe(file)` → `ProbeResult(format, confidence, detector, metadata, summary, warnings)` → `ModelStore` 写入 `filesDir/models/installed.json`（目录模型在 `filesDir/models/<id>/`，导入模型在 `filesDir/models/imports/<import-group>/` 独立子目录）。
 2. **加载 → 对话**：`ChatViewModel.ensureModel(id)` 按格式分流——
    - GGUF：`LlamaEngine.load(path, threads, nCtx=4096, nBatch=512, backend)`（`GgufBackend.AUTO` 依次尝试 Snapdragon HTP0 → GPUOpenCL → CPU 静态库，失败记录原因并继续；`CPU` / `OPENCL` / `HTP` 手动指定单一后端并在失败时回退 CPU）→ `buildPrompt(roles, contents)`（模型自带 chat template，无模板时 ChatML 兜底）→ `generate(prompt, GenParams, TokenSink)` 在 `Dispatchers.IO` 阻塞执行，token 经 JNI 回调按完整 UTF-8 字符刷新 `StateFlow`；`cancel()` 触发 C++ abort 回调实现「停止生成」。对话页「GGUF 后端」下拉持久化到 `fern_chat_prefs` 的 `gguf_backend`，切换时卸载并重载当前模型。
    - LiteRT-LM：`LitertLmEngine.load(path, threads, systemPrompt, maxNumTokens=2048, preferGpu)`（CPU 或 `Backend.GPU()` + `EngineConfig` + `ConversationConfig`；GPU 加载失败释放后以 CPU 重试并在 `actualBackend` 标注）→ `generate(prompt, maxTokens, onToken)` 调 `Conversation.sendMessageAsync`，回调线程按增量文本块推送；历史与系统提示词由 `Conversation` 内部维护。对话页「GPU 加速（OpenCL）」开关持久化到 `fern_chat_prefs` 的 `litertlm_gpu`，切换时卸载并重载。`cancel()` 调 `cancelProcess()`，SDK 会把该会话置为 cancelled 且不可再发消息，因此取消后（以及「清空」时）由 `resetConversation(turns)` 重建会话，并把已完成轮次 + 半截回复作为 `initialMessages` 补回历史。

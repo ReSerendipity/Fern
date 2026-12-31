@@ -125,7 +125,7 @@ class TfliteSegmentationEngine(private val context: Context? = null) : ImageSegm
                 }
                 val outShape = outTensor.shape()
                 require(outShape.size == 4 && outShape[0] == 1 && outShape[1] == h && outShape[2] == w) {
-                    "分割模型输出应为与输入同高宽的 [1,H,W,C]（当前输出形状 ${outShape.contentToString()}，输入 ${h}×${w}）"
+                    "分割模型输出应为与输入同高宽的 [1,H,W,C]（当前输出形状 ${outShape.contentToString()}，输入 $h×$w）"
                 }
                 val c = outShape[3]
                 require(c in 2..64) { "分割模型输出类别数无效：${outShape.contentToString()}" }

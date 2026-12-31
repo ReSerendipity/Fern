@@ -111,8 +111,13 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
         loadedTtsId = null
         _state.update {
             it.copy(
-                asrLoaded = false, ttsLoaded = false, loadingAsr = false, loadingTts = false,
-                isTranscribing = false, isSynthesizing = false, isPlaying = false,
+                asrLoaded = false,
+                ttsLoaded = false,
+                loadingAsr = false,
+                loadingTts = false,
+                isTranscribing = false,
+                isSynthesizing = false,
+                isPlaying = false,
             )
         }
     }
@@ -192,7 +197,9 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
                 loadedTtsId = model.id
                 _state.update {
                     it.copy(
-                        loadingTts = false, ttsLoaded = true, ttsNumSpeakers = speakers,
+                        loadingTts = false,
+                        ttsLoaded = true,
+                        ttsNumSpeakers = speakers,
                         ttsSid = it.ttsSid.coerceIn(0, (speakers - 1).coerceAtLeast(0)),
                     )
                 }
@@ -260,7 +267,8 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update {
                     it.copy(
                         recordError = if (_state.value.loadingAsr) "语音识别模型还在加载中，请稍后再试" else "还没有可用的语音识别模型，请先到模型库下载 SenseVoice-Small",
-                        transcript = "", transcriptMeta = "",
+                        transcript = "",
+                        transcriptMeta = "",
                     )
                 }
                 return@launch
@@ -310,8 +318,13 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
         val eventRaw = res.event.trim()
         val event = if (eventRaw.isBlank() || eventRaw.equals("Event_UNK", true) || eventRaw.equals("UNKNOWN", true)) "无事件" else eventRaw
         return String.format(
-            Locale.US, "语种 %s · 情绪 %s · 事件 %s · 音频 %.1fs · 识别耗时 %.2fs",
-            lang, emotion, event, audioMs / 1000.0, res.elapsedMs / 1000.0,
+            Locale.US,
+            "语种 %s · 情绪 %s · 事件 %s · 音频 %.1fs · 识别耗时 %.2fs",
+            lang,
+            emotion,
+            event,
+            audioMs / 1000.0,
+            res.elapsedMs / 1000.0,
         )
     }
 
@@ -359,8 +372,11 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
                         isSynthesizing = false,
                         ttsWavPath = res.wavFile.absolutePath,
                         ttsResultInfo = String.format(
-                            Locale.US, "已合成 %.2f 秒音频 · 采样率 %d Hz · 耗时 %.2f 秒",
-                            res.durationMs / 1000.0, res.sampleRate, res.elapsedMs / 1000.0,
+                            Locale.US,
+                            "已合成 %.2f 秒音频 · 采样率 %d Hz · 耗时 %.2f 秒",
+                            res.durationMs / 1000.0,
+                            res.sampleRate,
+                            res.elapsedMs / 1000.0,
                         ),
                     )
                 }

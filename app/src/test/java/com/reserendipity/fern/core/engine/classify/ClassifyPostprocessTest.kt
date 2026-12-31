@@ -20,7 +20,10 @@ class ClassifyPostprocessTest {
         val logits = floatArrayOf(1000f, 999f, -1000f, 0f)
         val probs = ClassifyPostprocess.softmax(logits)
         assertEquals(logits.size, probs.size)
-        probs.forEach { assertFalse(it.isNaN()); assertTrue(it >= 0f && it <= 1f) }
+        probs.forEach {
+            assertFalse(it.isNaN())
+            assertTrue(it >= 0f && it <= 1f)
+        }
         assertEquals(1f, probs.sum(), 1e-4f)
         assertTrue(probs[0] > probs[1])
         assertTrue(abs(probs[0] - 0.7311f) < 1e-3f)

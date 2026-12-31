@@ -55,10 +55,24 @@ jobs:
           git -C third_party/llama.cpp fetch --depth 1 origin 0e66caddc718cfabf35b7c04c4097a8cfa26eb4e
           git -C third_party/llama.cpp checkout -q FETCH_HEAD
 
-      - name: Unit tests, lint and debug build
+      - name: Static checks, unit tests, lint and debug build
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain --no-daemon
+          ./gradlew :app:spotlessCheck :app:detekt :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain --no-daemon
+
+      - name: Compile native pure-logic tests
+        run: |
+          NDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.0.12077973"
+          CLANG="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          TIDY="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang-tidy"
+          SYSROOT="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          "$TIDY" app/src/test/cpp/fern_jni_utils_test.cpp -- \
+            -std=c++17 --target=aarch64-linux-android28 --sysroot="$SYSROOT" \
+            -I app/src/main/cpp
+          "$CLANG" --target=aarch64-linux-android28 --sysroot="$SYSROOT" \
+            -std=c++17 -O2 -Wall -Wextra -Werror \
+            -I app/src/main/cpp app/src/test/cpp/fern_jni_utils_test.cpp \
+            -o "$RUNNER_TEMP/fern_jni_utils_test"
 
       - name: Upload reports and debug APK
         if: always()
@@ -71,3 +85,5 @@ jobs:
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-debug.txt
             app/build/reports/tests/
+            app/build/reports/detekt/
+            app/build/reports/ktlint/

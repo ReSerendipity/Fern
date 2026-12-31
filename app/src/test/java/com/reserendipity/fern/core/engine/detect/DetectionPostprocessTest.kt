@@ -52,8 +52,14 @@ class DetectionPostprocessTest {
     @Test
     fun pick_clamps_boxes_and_skips_degenerate_ones() {
         val boxes = floatArrayOf(
-            -0.20f, 0.10f, 1.30f, 0.90f,
-            0.50f, 0.50f, 0.50f, 0.50f, // 宽高为 0，应丢弃
+            -0.20f,
+            0.10f,
+            1.30f,
+            0.90f,
+            0.50f,
+            0.50f,
+            0.50f,
+            0.50f, // 宽高为 0，应丢弃
         )
         val classes = floatArrayOf(0f, 0f)
         val scores = floatArrayOf(0.9f, 0.8f)

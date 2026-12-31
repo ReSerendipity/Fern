@@ -18,7 +18,7 @@ data class NcnnLoadInfo(
 ) {
     val usingVulkan: Boolean get() = backend == "vulkan"
     val backendLabel: String
-        get() = if (usingVulkan) "Vulkan · $gpuName" else "CPU · ${threads} 线程"
+        get() = if (usingVulkan) "Vulkan · $gpuName" else "CPU · $threads 线程"
 }
 
 data class UpscaleStats(
@@ -146,7 +146,7 @@ class NcnnEngine {
         val hgt = src.height
         if (w <= 0 || hgt <= 0) return Result.failure(IllegalArgumentException("图片尺寸无效"))
         if (w > MAX_INPUT_SIDE || hgt > MAX_INPUT_SIDE || w.toLong() * hgt > MAX_INPUT_PIXELS) {
-            return Result.failure(IllegalArgumentException("图片超过 ${MAX_INPUT_SIDE}px 上限（${w}×${hgt}）"))
+            return Result.failure(IllegalArgumentException("图片超过 ${MAX_INPUT_SIDE}px 上限（$w×$hgt）"))
         }
         if (scale != SCALE) return Result.failure(IllegalArgumentException("仅支持 ×$SCALE 超分"))
         val outW = w * scale

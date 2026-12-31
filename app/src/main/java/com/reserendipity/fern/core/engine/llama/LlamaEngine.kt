@@ -39,7 +39,8 @@ enum class GgufBackend(val storageKey: String, val label: String) {
     AUTO("auto", "自动"),
     CPU("cpu", "CPU"),
     OPENCL("opencl", "OpenCL GPU"),
-    HTP("htp", "Hexagon NPU");
+    HTP("htp", "Hexagon NPU"),
+    ;
 
     companion object {
         fun fromKey(key: String?): GgufBackend =
@@ -287,15 +288,27 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
             NativeKind.CPU -> {
                 val sink = LlamaNative.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
                 LlamaNative.generate(
-                    h, prompt, params.maxTokens.coerceIn(16, 8192),
-                    params.temperature, params.topP, params.topK.coerceAtLeast(0), params.repeatPenalty, sink,
+                    h,
+                    prompt,
+                    params.maxTokens.coerceIn(16, 8192),
+                    params.temperature,
+                    params.topP,
+                    params.topK.coerceAtLeast(0),
+                    params.repeatPenalty,
+                    sink,
                 )
             }
             NativeKind.SD -> {
                 val sink = LlamaNativeSd.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
                 LlamaNativeSd.generate(
-                    h, prompt, params.maxTokens.coerceIn(16, 8192),
-                    params.temperature, params.topP, params.topK.coerceAtLeast(0), params.repeatPenalty, sink,
+                    h,
+                    prompt,
+                    params.maxTokens.coerceIn(16, 8192),
+                    params.temperature,
+                    params.topP,
+                    params.topK.coerceAtLeast(0),
+                    params.repeatPenalty,
+                    sink,
                 )
             }
         }
@@ -337,20 +350,18 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         )
     }
 
-    private fun parseStats(json: String): GenStats {
-        return try {
-            val o = JSONObject(json)
-            GenStats(
-                promptTokens = o.optInt("promptTokens"),
-                genTokens = o.optInt("genTokens"),
-                promptMs = o.optLong("promptMs"),
-                genMs = o.optLong("genMs"),
-                cancelled = o.optBoolean("cancelled"),
-                truncated = o.optBoolean("truncated"),
-            )
-        } catch (_: Exception) {
-            GenStats(0, 0, 0, 0, false)
-        }
+    private fun parseStats(json: String): GenStats = try {
+        val o = JSONObject(json)
+        GenStats(
+            promptTokens = o.optInt("promptTokens"),
+            genTokens = o.optInt("genTokens"),
+            promptMs = o.optLong("promptMs"),
+            genMs = o.optLong("genMs"),
+            cancelled = o.optBoolean("cancelled"),
+            truncated = o.optBoolean("truncated"),
+        )
+    } catch (_: Exception) {
+        GenStats(0, 0, 0, 0, false)
     }
 
     companion object {

@@ -13,6 +13,7 @@ import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyPostprocess
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
+import com.reserendipity.fern.core.engine.modelLabelSearchDirs
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -448,8 +449,9 @@ class OnnxClassifyEngine(
 
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {
         if (dir == null) return null to emptyList()
-        // 与 ExecuTorch 一致：依次查模型文件目录与上一级模型目录，兼容放在子目录的模型文件
-        val dirs = listOfNotNull(dir, dir.parentFile).distinct()
+        // 与 ExecuTorch 一致：依次查模型文件目录与上一级模型目录，兼容放在子目录的模型文件；
+        // 本地导入模型不查共享 imports/（见 [modelLabelSearchDirs]）
+        val dirs = modelLabelSearchDirs(dir)
         for (d in dirs) {
             for (name in LABEL_CANDIDATES) {
                 val f = File(d, name)
@@ -466,6 +468,7 @@ class OnnxClassifyEngine(
     companion object {
         const val TOP_K = 5
         const val RUNTIME_VERSION = "1.29.0"
+
         // QNN EP 默认走 HTP（Hexagon NPU）；未显式设置 backend_path 时由 qnn-runtime AAR 自带 libQnnHtp.so 搜索加载
         private val QNN_OPTIONS = mapOf("backend_type" to "htp")
         private val LABEL_CANDIDATES = listOf("imagenet_classes.txt", "labels.txt", "classes.txt")

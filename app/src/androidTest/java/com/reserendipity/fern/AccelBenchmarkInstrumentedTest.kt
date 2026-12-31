@@ -2,7 +2,6 @@ package com.reserendipity.fern
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Intent
@@ -186,8 +185,7 @@ class AccelBenchmarkInstrumentedTest {
                 e.unload()
             }
         }
-
-        }
+    }
 
     @Test
     fun benchmarkExecuTorchQnn() {
@@ -244,7 +242,7 @@ class AccelBenchmarkInstrumentedTest {
             }
             for (gpu in listOf(false, true)) {
                 val name = if (gpu) "VULKAN" else "CPU"
-                safe("NCNN[$name][${size}x${size}]") {
+                safe("NCNN[$name][${size}x$size]") {
                     val e = NcnnEngine()
                     val info = e.load(param.absolutePath, bin.absolutePath, 4, gpu).getOrThrow()
                     val times = ArrayList<Long>()
@@ -253,7 +251,7 @@ class AccelBenchmarkInstrumentedTest {
                         times.add(out.stats?.inferenceMs ?: -1L)
                     }
                     times.sort()
-                    log("NCNN[$name][${size}x${size}] OK backend=${info.backendLabel} gpuErr=${info.gpuError} load=${info.loadMs}ms inferMedian=${times[times.size / 2]}ms runs=$times")
+                    log("NCNN[$name][${size}x$size] OK backend=${info.backendLabel} gpuErr=${info.gpuError} load=${info.loadMs}ms inferMedian=${times[times.size / 2]}ms runs=$times")
                     e.unload()
                 }
             }
@@ -326,7 +324,7 @@ class AccelBenchmarkInstrumentedTest {
             val outName = sess.outputNames.first()
             val info = sess.inputInfo[inName]!!.info as TensorInfo
             val shape = info.shape.map { if (it <= 0) 1L else it }.toLongArray()
-                val count = shape.fold(1L) { a, b -> a * b }.toInt()
+            val count = shape.fold(1L) { a, b -> a * b }.toInt()
             val arr = FloatArray(count) { 1f }
             val t = OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(arr), shape)
             repeat(3) {

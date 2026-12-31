@@ -1,0 +1,39 @@
+build:
+  maxIssues: 0
+
+complexity:
+  LongMethod:
+    threshold: 120
+  LongParameterList:
+    functionThreshold: 8
+    constructorThreshold: 8
+  TooManyFunctions:
+    thresholdInFiles: 20
+    thresholdInClasses: 20
+  CyclomaticComplexMethod:
+    threshold: 20
+  NestedBlockDepth:
+    threshold: 5
+
+style:
+  # 端侧模型/UI 代码含大量尺寸与索引常量，MagicNumber 噪音高且无实际收益
+  MagicNumber:
+    active: false
+  # 行宽由仓库 .editorconfig 统一（max_line_length = off）
+  MaxLineLength:
+    active: false
+  # 流式/分块解析中多条件 return/continue 更清晰
+  ReturnCount:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+
+naming:
+  # Compose @Composable 函数按惯例使用 PascalCase
+  FunctionNaming:
+    active: false
+
+exceptions:
+  # 边界层（JNI/Kotlin 桥接、JVM 运行时）统一 catch Exception 转错误，属于既定策略
+  TooGenericExceptionCaught:
+    active: false

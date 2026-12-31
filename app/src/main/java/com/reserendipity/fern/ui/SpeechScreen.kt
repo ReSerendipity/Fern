@@ -54,14 +54,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.reserendipity.fern.R
 import com.reserendipity.fern.core.data.InstalledModel
 import com.reserendipity.fern.core.device.AudioRecorder
 import com.reserendipity.fern.core.model.ModelTask
-import java.util.Locale
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Unit) {
@@ -79,7 +78,7 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
 
     var hasPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         )
     }
     var startAfterGrant by remember { mutableStateOf(false) }
@@ -207,8 +206,11 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                                     res = if (recording) R.drawable.ic_stop else R.drawable.ic_tab_speech,
                                     size = 34.dp,
                                     tint = if (recording || canRecord) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    contentDescription = if (recording) stringResource(R.string.speech_stop_recording)
-                                    else stringResource(R.string.speech_start_recording),
+                                    contentDescription = if (recording) {
+                                        stringResource(R.string.speech_stop_recording)
+                                    } else {
+                                        stringResource(R.string.speech_start_recording)
+                                    },
                                 )
                             }
                         }
@@ -438,7 +440,9 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                         Spacer(Modifier.height(8.dp))
                         val frac = if (state.playbackDurMs > 0) {
                             (state.playbackPosMs.toFloat() / state.playbackDurMs).coerceIn(0f, 1f)
-                        } else 0f
+                        } else {
+                            0f
+                        }
                         LinearProgressIndicator(
                             progress = { frac },
                             modifier = Modifier.fillMaxWidth().height(5.dp),
@@ -448,9 +452,12 @@ fun SpeechScreen(vm: SpeechViewModel, onBack: () -> Unit, onGoLibrary: () -> Uni
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = String.format(
-                                Locale.US, "%d:%02d / %d:%02d",
-                                state.playbackPosMs / 60000, (state.playbackPosMs / 1000) % 60,
-                                state.playbackDurMs / 60000, (state.playbackDurMs / 1000) % 60,
+                                Locale.US,
+                                "%d:%02d / %d:%02d",
+                                state.playbackPosMs / 60000,
+                                (state.playbackPosMs / 1000) % 60,
+                                state.playbackDurMs / 60000,
+                                (state.playbackDurMs / 1000) % 60,
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

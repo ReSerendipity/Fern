@@ -24,11 +24,12 @@ import java.io.File
 
 /** 纯 JVM 测试：用重写 filesDir 的 ContextWrapper + 临时目录验证 ModelStore 的导入、配对、隐藏、删除与索引健壮性。 */
 class ModelStoreTest {
-
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private class FakeContext(private val dir: File) : ContextWrapper(null) {
+    private class FakeContext(
+        private val dir: File,
+    ) : ContextWrapper(null) {
         override fun getFilesDir(): File = dir
     }
 
@@ -36,7 +37,10 @@ class ModelStoreTest {
 
     // ---------------------------------------------------------------- 合成 ONNX
 
-    private fun varint(out: ByteArrayOutputStream, value: Int) {
+    private fun varint(
+        out: ByteArrayOutputStream,
+        value: Int,
+    ) {
         var v = value
         while (true) {
             if (v and 0x7F.inv() == 0) {
@@ -48,12 +52,20 @@ class ModelStoreTest {
         }
     }
 
-    private fun fieldVarint(out: ByteArrayOutputStream, field: Int, value: Int) {
+    private fun fieldVarint(
+        out: ByteArrayOutputStream,
+        field: Int,
+        value: Int,
+    ) {
         varint(out, (field shl 3) or 0)
         varint(out, value)
     }
 
-    private fun fieldBytes(out: ByteArrayOutputStream, field: Int, payload: ByteArray) {
+    private fun fieldBytes(
+        out: ByteArrayOutputStream,
+        field: Int,
+        payload: ByteArray,
+    ) {
         varint(out, (field shl 3) or 2)
         varint(out, payload.size)
         out.write(payload)
@@ -75,7 +87,10 @@ class ModelStoreTest {
         return model.toByteArray()
     }
 
-    private fun writeInstalledJson(store: ModelStore, records: List<InstalledModel>) {
+    private fun writeInstalledJson(
+        store: ModelStore,
+        records: List<InstalledModel>,
+    ) {
         val arr = JSONArray()
         records.forEach { m ->
             val o = JSONObject()
@@ -106,8 +121,10 @@ class ModelStoreTest {
         assertEquals(ModelTask.CLASSIFY, rec!!.task)
         assertEquals(ModelFormat.ONNX.id, rec.formatId)
         val importsDir = File(store.rootDir, "imports")
-        val importedOnnx = File(importsDir, "mobilenet.onnx")
+        val importGroup = File(importsDir, "import-mobilenet.onnx")
+        val importedOnnx = File(importGroup, "mobilenet.onnx")
         assertTrue(importedOnnx.exists())
+        assertEquals(importGroup.absolutePath, rec.dir)
         assertFalse(File(store.rootDir, "installed.json.tmp").exists())
 
         val dataTempDir = tmp.newFolder("temp-onnx-data")
@@ -118,7 +135,7 @@ class ModelStoreTest {
         assertEquals(rec.id, paired!!.id)
         assertEquals(onnxBytes().size + dataBytes.size.toLong(), paired.sizeBytes)
         assertTrue(paired.summary.contains("含外置权重 mobilenet.onnx.data"))
-        val installedData = File(importsDir, "mobilenet.onnx.data")
+        val installedData = File(importGroup, "mobilenet.onnx.data")
         assertTrue(installedData.exists())
         assertEquals(1, store.installed.value.size)
 
@@ -127,9 +144,10 @@ class ModelStoreTest {
         store.refresh()
         assertTrue(store.installed.value.isEmpty())
 
-        // delete 仍会清理入口文件与索引
+        // delete 仍会清理入口文件与索引（新版独立子目录整目录删除）
         store.delete(paired)
         assertFalse(importedOnnx.exists())
+        assertFalse(importGroup.exists())
         assertTrue(store.installed.value.isEmpty())
     }
 
@@ -157,11 +175,19 @@ class ModelStoreTest {
         assertTrue(paired.entryFile.endsWith("tiny.param"))
         assertEquals(paramText.toByteArray().size + binBytes.size.toLong(), paired.sizeBytes)
         assertEquals(1, store.installed.value.size)
-        assertEquals(paired.id, store.installed.value.single().id)
+        assertEquals(
+            paired.id,
+            store.installed.value
+                .single()
+                .id,
+        )
 
         val importsDir = File(store.rootDir, "imports")
-        assertTrue(File(importsDir, "tiny.param").exists())
-        val importedBin = File(importsDir, "tiny.bin")
+        val importGroup = File(importsDir, "import-ncnn-tiny")
+        assertTrue(File(importGroup, "tiny.param").exists())
+        assertTrue(File(importGroup, "tiny.bin").exists())
+        assertEquals(importGroup.absolutePath, paired.dir)
+        val importedBin = File(importGroup, "tiny.bin")
         assertTrue(importedBin.delete())
         store.refresh()
         assertTrue(store.installed.value.isEmpty())
@@ -178,10 +204,18 @@ class ModelStoreTest {
             store,
             listOf(
                 InstalledModel(
-                    id = spec.id, name = spec.name, task = spec.task, formatId = spec.format.id,
-                    dir = dir.absolutePath, entryFile = entry.absolutePath, sizeBytes = spec.totalBytes,
-                    addedAt = 1L, sourceLabel = DownloadSource.HF_MIRROR.label, summary = "", fromCatalog = true,
-                )
+                    id = spec.id,
+                    name = spec.name,
+                    task = spec.task,
+                    formatId = spec.format.id,
+                    dir = dir.absolutePath,
+                    entryFile = entry.absolutePath,
+                    sizeBytes = spec.totalBytes,
+                    addedAt = 1L,
+                    sourceLabel = DownloadSource.HF_MIRROR.label,
+                    summary = "",
+                    fromCatalog = true,
+                ),
             ),
         )
         store.refresh()
@@ -210,32 +244,43 @@ class ModelStoreTest {
         val outsideFile = File(outsideDir, "keep.bin").apply { writeBytes(ByteArray(8) { 9 }) }
         val importsDir = File(store.rootDir, "imports").apply { mkdirs() }
 
-        val outsideRecord = InstalledModel(
-            id = "evil-outside", name = "evil", task = ModelTask.GENERIC, formatId = ModelFormat.TFLITE.id,
-            dir = outsideDir.absolutePath, entryFile = outsideFile.absolutePath, sizeBytes = 8,
-            addedAt = 1L, sourceLabel = "本地导入", summary = "", fromCatalog = false,
-        )
+        val outsideRecord =
+            InstalledModel(
+                id = "evil-outside",
+                name = "evil",
+                task = ModelTask.GENERIC,
+                formatId = ModelFormat.TFLITE.id,
+                dir = outsideDir.absolutePath,
+                entryFile = outsideFile.absolutePath,
+                sizeBytes = 8,
+                addedAt = 1L,
+                sourceLabel = "本地导入",
+                summary = "",
+                fromCatalog = false,
+            )
         writeInstalledJson(store, listOf(outsideRecord))
         store.delete(outsideRecord)
         assertTrue(outsideFile.exists())
         assertTrue(outsideDir.exists())
 
         // imports 目录记录若指向目录外的入口文件，也不能被删除
-        val escapingImports = outsideRecord.copy(
-            id = "evil-imports",
-            dir = importsDir.absolutePath,
-            entryFile = outsideFile.absolutePath,
-        )
+        val escapingImports =
+            outsideRecord.copy(
+                id = "evil-imports",
+                dir = importsDir.absolutePath,
+                entryFile = outsideFile.absolutePath,
+            )
         writeInstalledJson(store, listOf(escapingImports))
         store.delete(escapingImports)
         assertTrue(outsideFile.exists())
 
         // 目录指向 models 根时不得递归删除整个模型仓库
-        val rootRecord = outsideRecord.copy(
-            id = "evil-root",
-            dir = store.rootDir.absolutePath,
-            entryFile = outsideFile.absolutePath,
-        )
+        val rootRecord =
+            outsideRecord.copy(
+                id = "evil-root",
+                dir = store.rootDir.absolutePath,
+                entryFile = outsideFile.absolutePath,
+            )
         writeInstalledJson(store, listOf(rootRecord))
         store.delete(rootRecord)
         assertTrue(store.rootDir.exists())
@@ -248,17 +293,27 @@ class ModelStoreTest {
         val store = newStore(filesDir)
         val outsideDir = tmp.newFolder("outside-index-dir")
         val outsideFile = File(outsideDir, "model.onnx").apply { writeBytes(onnxBytes()) }
-        val outsideRecord = InstalledModel(
-            id = "outside-record", name = "outside", task = ModelTask.CLASSIFY, formatId = ModelFormat.ONNX.id,
-            dir = outsideDir.absolutePath, entryFile = outsideFile.absolutePath, sizeBytes = outsideFile.length(),
-            addedAt = 1L, sourceLabel = "本地导入", summary = "", fromCatalog = false,
-        )
+        val outsideRecord =
+            InstalledModel(
+                id = "outside-record",
+                name = "outside",
+                task = ModelTask.CLASSIFY,
+                formatId = ModelFormat.ONNX.id,
+                dir = outsideDir.absolutePath,
+                entryFile = outsideFile.absolutePath,
+                sizeBytes = outsideFile.length(),
+                addedAt = 1L,
+                sourceLabel = "本地导入",
+                summary = "",
+                fromCatalog = false,
+            )
         // 入口文件指向仓库外、或 dir 用 .. 跳出仓库，都应在读取索引时被丢弃（F-10）
-        val dotDotRecord = outsideRecord.copy(
-            id = "dotdot-record",
-            dir = File(store.rootDir, "../outside-index-dir").path,
-            entryFile = File(store.rootDir, "imports/../../outside-index-dir/model.onnx").path,
-        )
+        val dotDotRecord =
+            outsideRecord.copy(
+                id = "dotdot-record",
+                dir = File(store.rootDir, "../outside-index-dir").path,
+                entryFile = File(store.rootDir, "imports/../../outside-index-dir/model.onnx").path,
+            )
         writeInstalledJson(store, listOf(outsideRecord, dotDotRecord))
         store.refresh()
         assertTrue(store.installed.value.isEmpty())
@@ -306,18 +361,20 @@ class ModelStoreTest {
         val staged = File(store.importStagingDir, "mobilenet.onnx.part").apply { writeBytes(onnxBytes()) }
         val rec = store.registerImport(staged, ModelProbe.probe(staged), finalName = "mobilenet.onnx")
         assertNotNull(rec)
-        assertTrue(File(store.importsDir, "mobilenet.onnx").exists())
+        assertTrue(File(store.importsDir, "import-mobilenet.onnx/mobilenet.onnx").exists())
         assertFalse(staged.exists())
         assertEquals(1, store.installed.value.size)
 
-        // finalName 里的路径穿越也会被净化：只落在 imports/ 下
+        // finalName 里的路径穿越也会被净化：只落在 imports/<importGroup>/ 下
         val staged2 = File(store.importStagingDir, "evil.onnx").apply { writeBytes(onnxBytes()) }
         val rec2 = store.registerImport(staged2, ModelProbe.probe(staged2), finalName = "../../escape.onnx")
         assertNotNull(rec2)
         val expected = sanitizeImportName("../../escape.onnx")
-        assertTrue(File(store.importsDir, expected).exists())
+        val expectedTarget = store.importTargetFile(expected)
+        assertTrue(expectedTarget.exists())
+        assertEquals(File(store.importsDir, "import-$expected"), expectedTarget.parentFile)
         assertFalse(File(filesDir, "escape.onnx").exists())
-        assertEquals(store.importsDir.canonicalPath, File(rec2!!.entryFile).parentFile!!.canonicalPath)
+        assertEquals(expectedTarget.parentFile!!.canonicalPath, File(rec2!!.entryFile).parentFile!!.canonicalPath)
     }
 
     @Test
@@ -333,7 +390,10 @@ class ModelStoreTest {
 
         store.refresh()
 
-        val ids = store.installed.value.map { it.id }.sorted()
+        val ids =
+            store.installed.value
+                .map { it.id }
+                .sorted()
         assertEquals(listOf("import-mobilenet.onnx", "import-ncnn-tiny"), ids)
         val onnx = store.installed.value.first { it.id == "import-mobilenet.onnx" }
         assertEquals(ModelTask.CLASSIFY, onnx.task)
@@ -343,9 +403,33 @@ class ModelStoreTest {
         assertEquals(ModelTask.UPSCALE, ncnn.task)
         assertTrue(ncnn.entryFile.endsWith("tiny.param"))
 
+        // 旧版平铺磁盘文件在恢复后迁移到各自独立子目录，标签复制到各模型目录且不再共享
+        val onnxGroup = File(store.importsDir, "import-mobilenet.onnx")
+        val ncnnGroup = File(store.importsDir, "import-ncnn-tiny")
+        assertEquals(onnxGroup.absolutePath, onnx.dir)
+        assertEquals(ncnnGroup.absolutePath, ncnn.dir)
+        assertTrue(File(onnxGroup, "mobilenet.onnx").exists())
+        assertTrue(File(onnxGroup, "mobilenet.onnx.data").exists())
+        assertTrue(File(ncnnGroup, "tiny.param").exists())
+        assertTrue(File(ncnnGroup, "tiny.bin").exists())
+        assertTrue(File(onnxGroup, "labels.txt").exists())
+        assertTrue(File(ncnnGroup, "labels.txt").exists())
+        assertFalse(File(store.importsDir, "labels.txt").exists())
+
         // 恢复结果已写回索引：重开仓库直接读索引，不再走扫描
         val reopened = newStore(filesDir)
-        assertEquals(ids, reopened.installed.value.map { it.id }.sorted())
+        assertEquals(
+            ids,
+            reopened.installed.value
+                .map { it.id }
+                .sorted(),
+        )
+        assertEquals(
+            onnxGroup.absolutePath,
+            reopened.installed.value
+                .first { it.id == "import-mobilenet.onnx" }
+                .dir,
+        )
     }
 
     @Test
@@ -357,9 +441,84 @@ class ModelStoreTest {
 
         val reopened = newStore(filesDir)
         assertEquals(1, reopened.installed.value.size)
-        assertEquals("import-mobilenet.onnx", reopened.installed.value.single().id)
+        assertEquals(
+            "import-mobilenet.onnx",
+            reopened.installed.value
+                .single()
+                .id,
+        )
+        assertTrue(File(store.importsDir, "import-mobilenet.onnx/mobilenet.onnx").exists())
         assertTrue(File(store.rootDir, "installed.json.corrupt").exists())
         assertTrue(File(store.rootDir, "installed.json").readText().contains("import-mobilenet.onnx"))
+    }
+
+    @Test
+    fun legacy_flat_import_index_is_migrated_to_isolated_directories() {
+        val filesDir = tmp.newFolder("files-migrate-legacy")
+        val store = newStore(filesDir)
+        val importsDir = store.importsDir
+        val flatOnnx = File(importsDir, "old.onnx").apply { writeBytes(onnxBytes()) }
+        val flatData = File(importsDir, "old.onnx.data").apply { writeBytes(ByteArray(64) { 5 }) }
+        val flatParam =
+            File(importsDir, "oldnet.param").apply {
+                writeText("7767517\n2 2\nInput data 0 1 data\nOutput out 1 1 data\n")
+            }
+        val flatBin = File(importsDir, "oldnet.bin").apply { writeBytes(ByteArray(256) { 2 }) }
+        File(importsDir, "labels.txt").writeText("cat\ndog\n")
+        val legacyOnnx =
+            InstalledModel(
+                id = "import-old.onnx",
+                name = "old.onnx",
+                task = ModelTask.CLASSIFY,
+                formatId = ModelFormat.ONNX.id,
+                dir = importsDir.absolutePath,
+                entryFile = flatOnnx.absolutePath,
+                sizeBytes = flatOnnx.length() + flatData.length(),
+                addedAt = 11L,
+                sourceLabel = "本地导入",
+                summary = "ONNX 模型 · 含外置权重 old.onnx.data",
+                fromCatalog = false,
+            )
+        val legacyNcnn =
+            InstalledModel(
+                id = "import-ncnn-oldnet",
+                name = "oldnet（ncnn 超分）",
+                task = ModelTask.UPSCALE,
+                formatId = ModelFormat.NCNN.id,
+                dir = importsDir.absolutePath,
+                entryFile = flatParam.absolutePath,
+                sizeBytes = flatParam.length() + flatBin.length(),
+                addedAt = 12L,
+                sourceLabel = "本地导入",
+                summary = "ncnn 图像超分模型（.param + .bin 配对）",
+                fromCatalog = false,
+            )
+        writeInstalledJson(store, listOf(legacyOnnx, legacyNcnn))
+
+        val reopened = newStore(filesDir)
+        val byId = reopened.installed.value.associateBy { it.id }
+        assertEquals(setOf("import-old.onnx", "import-ncnn-oldnet"), byId.keys)
+        val onnxGroup = File(importsDir, "import-old.onnx")
+        val ncnnGroup = File(importsDir, "import-ncnn-oldnet")
+        assertEquals(onnxGroup.absolutePath, byId.getValue("import-old.onnx").dir)
+        assertEquals(File(onnxGroup, "old.onnx").absolutePath, byId.getValue("import-old.onnx").entryFile)
+        assertTrue(File(onnxGroup, "old.onnx.data").exists())
+        assertEquals(ncnnGroup.absolutePath, byId.getValue("import-ncnn-oldnet").dir)
+        assertEquals(File(ncnnGroup, "oldnet.param").absolutePath, byId.getValue("import-ncnn-oldnet").entryFile)
+        assertTrue(File(ncnnGroup, "oldnet.bin").exists())
+        assertTrue(File(onnxGroup, "labels.txt").exists())
+        assertTrue(File(ncnnGroup, "labels.txt").exists())
+        assertFalse(flatOnnx.exists())
+        assertFalse(flatParam.exists())
+        assertFalse(File(importsDir, "labels.txt").exists())
+        // 再次刷新保持稳定，不会重复迁移或丢记录
+        reopened.refresh()
+        assertEquals(
+            setOf("import-old.onnx", "import-ncnn-oldnet"),
+            reopened.installed.value
+                .map { it.id }
+                .toSet(),
+        )
     }
 
     @Test
@@ -367,12 +526,20 @@ class ModelStoreTest {
         val filesDir = tmp.newFolder("files-corrupt-delisted")
         val dir = File(filesDir, "models/legacy-model").apply { mkdirs() }
         val entry = File(dir, "model.bin").apply { writeBytes(ByteArray(16) { 7 }) }
-        val record = InstalledModel(
-            id = "legacy-model", name = "Legacy Model", task = ModelTask.CLASSIFY,
-            formatId = ModelFormat.TFLITE.id, dir = dir.absolutePath, entryFile = entry.absolutePath,
-            sizeBytes = 16, addedAt = 123L, sourceLabel = "内置下载", summary = "旧版模型",
-            fromCatalog = true,
-        )
+        val record =
+            InstalledModel(
+                id = "legacy-model",
+                name = "Legacy Model",
+                task = ModelTask.CLASSIFY,
+                formatId = ModelFormat.TFLITE.id,
+                dir = dir.absolutePath,
+                entryFile = entry.absolutePath,
+                sizeBytes = 16,
+                addedAt = 123L,
+                sourceLabel = "内置下载",
+                summary = "旧版模型",
+                fromCatalog = true,
+            )
         val store = newStore(filesDir)
         writeInstalledJson(store, listOf(record))
         File(store.rootDir, "installed.json").copyTo(File(store.rootDir, "installed.json.bak"), overwrite = true)
@@ -393,9 +560,10 @@ class ModelStoreTest {
         // 让临时文件路径变成目录，saveIndex 写 tmp 必然失败（F-15）
         File(store.rootDir, "installed.json.tmp").mkdirs()
         val events = mutableListOf<String>()
-        val job = CoroutineScope(Dispatchers.Unconfined).launch {
-            store.events.collect { events += it }
-        }
+        val job =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                store.events.collect { events += it }
+            }
         try {
             val tempDir = tmp.newFolder("temp-index-fail")
             val onnxFile = File(tempDir, "mobilenet.onnx").apply { writeBytes(onnxBytes()) }

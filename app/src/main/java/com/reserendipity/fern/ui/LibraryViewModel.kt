@@ -57,8 +57,11 @@ data class ImportOutcome(
         get() = installed?.task == ModelTask.UPSCALE && probe?.format == ModelFormat.NCNN
     val canOpenClassify: Boolean
         get() = installed?.task == ModelTask.CLASSIFY &&
-            (probe?.format == ModelFormat.TFLITE || probe?.format == ModelFormat.EXECUTORCH ||
-                probe?.format == ModelFormat.ONNX)
+            (
+                probe?.format == ModelFormat.TFLITE ||
+                    probe?.format == ModelFormat.EXECUTORCH ||
+                    probe?.format == ModelFormat.ONNX
+                )
     val canOpenDetect: Boolean
         get() = installed?.task == ModelTask.DETECT && probe?.format == ModelFormat.TFLITE
     val canOpenSegment: Boolean
@@ -255,7 +258,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             } else {
                 null
             }
-            val willOverwrite = File(container.modelStore.importsDir, safeName).exists()
+            val willOverwrite = container.modelStore.importTargetFile(safeName).exists()
             val installed = container.modelStore.registerImport(
                 tempFile = tmpFile,
                 probe = probe,
@@ -274,7 +277,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                 continue
             }
             val probe = ModelProbe.probe(tmpFile)
-            val willOverwrite = File(container.modelStore.importsDir, safeName).exists()
+            val willOverwrite = container.modelStore.importTargetFile(safeName).exists()
             val installed = container.modelStore.registerImport(
                 tempFile = tmpFile,
                 probe = probe,

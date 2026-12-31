@@ -4,6 +4,41 @@ project(fern_llama CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# AddressSanitizer 调试开关（Gradle 传 -DFERN_ASAN=ON，见 README「ASan 调试构建」）：
+# 只给 Fern 自己的 JNI 目标加检测，第三方 prebuilt 库不需要重编。
+option(FERN_ASAN "Enable AddressSanitizer instrumentation for Fern JNI targets" OFF)
+if(FERN_ASAN)
+    # 打包 ASan 运行时：JNI 库以 DT_NEEDED 依赖 libclang_rt.asan-<abi>-android.so，需随 APK 一起分发
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
+        OUTPUT_VARIABLE FERN_CLANG_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(FERN_ASAN_ARCH "aarch64")
+    else()
+        set(FERN_ASAN_ARCH "${ANDROID_ABI}")
+    endif()
+    set(FERN_ASAN_RUNTIME
+        "${FERN_CLANG_RESOURCE_DIR}/lib/linux/libclang_rt.asan-${FERN_ASAN_ARCH}-android.so")
+    if(EXISTS "${FERN_ASAN_RUNTIME}")
+        if(NOT TARGET fern_asan_runtime)
+            add_custom_target(fern_asan_runtime ALL
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FERN_ASAN_RUNTIME}"
+                    "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libclang_rt.asan-${FERN_ASAN_ARCH}-android.so"
+                COMMENT "Copying ASan runtime for ${ANDROID_ABI}")
+        endif()
+    else()
+        message(WARNING "FERN_ASAN: ASan runtime not found: ${FERN_ASAN_RUNTIME}")
+    endif()
+endif()
+function(fern_enable_asan target_name)
+    if(FERN_ASAN)
+        target_compile_options(${target_name} PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+        target_link_options(${target_name} PRIVATE -fsanitize=address)
+        if(TARGET fern_asan_runtime)
+            add_dependencies(${target_name} fern_asan_runtime)
+        endif()
+    endif()
+endfunction()
+
 # AGP 给 debug 变体传 CMAKE_BUILD_TYPE=Debug，llama.cpp 会被 -O0 编译（真机实测只有 ~1.4 tok/s）。
 # 这里强制打开优化（-g 仍保留；APK 打包阶段会 strip，不影响体积）。
 add_compile_options($<$<CONFIG:Debug>:-O3> $<$<CONFIG:Debug>:-DNDEBUG>)
@@ -40,6 +75,7 @@ add_subdirectory(
 add_library(fern_llama_cpu SHARED llama_jni.cpp)
 target_link_libraries(fern_llama_cpu PRIVATE llama ggml android log)
 target_compile_options(fern_llama_cpu PRIVATE -O2 -fexceptions -frtti)
+fern_enable_asan(fern_llama_cpu)
 
 # Snapdragon 版 JNI：链接 Snapdragon 官方工具链构建的 libllama.so / libggml*.so
 # 运行时可选择 CPU、OpenCL GPU（GPUOpenCL）或 Hexagon NPU（HTP0）
@@ -60,6 +96,7 @@ target_link_libraries(fern_llama_sd PRIVATE
     log
 )
 target_link_options(fern_llama_sd PRIVATE "-Wl,-rpath-link,${FERN_JNI_LIBS_DIR}")
+fern_enable_asan(fern_llama_sd)
 
 # ---------------------------------------------------------------------------
 # Fern 的 MNN JNI 桥接层（链接 MNN 3.6.2 官方 Android prebuilt libllm.so）
@@ -78,6 +115,7 @@ target_link_libraries(fern_mnn_jni PRIVATE
     log
 )
 target_link_options(fern_mnn_jni PRIVATE "-Wl,-rpath-link,${FERN_JNI_LIBS_DIR}")
+fern_enable_asan(fern_mnn_jni)
 
 # ---------------------------------------------------------------------------
 # Fern 的 ncnn 图像超分 JNI 桥接层（静态链接 ncnn 20261020 官方 Android Vulkan prebuilt）
@@ -106,6 +144,7 @@ target_link_libraries(fern_ncnn_jni PRIVATE
     jnigraphics
     dl
 )
+fern_enable_asan(fern_ncnn_jni)
 
 # ---------------------------------------------------------------------------
 # Fern 的内置文生图 JNI 桥接层（静态链接 stable-diffusion.cpp 0.4.7 源码快照 + 其 ggml）
@@ -135,3 +174,4 @@ target_link_libraries(fern_sd_jni PRIVATE
     android
     log
 )
+fern_enable_asan(fern_sd_jni)

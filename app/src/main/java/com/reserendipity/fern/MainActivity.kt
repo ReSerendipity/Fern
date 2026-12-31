@@ -233,11 +233,13 @@ fun FernNavHost(
             }
             composable(
                 route = FernRoutes.CLASSIFY_ROUTE,
-                arguments = listOf(navArgument(FernRoutes.CLASSIFY_ARG) {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }),
+                arguments = listOf(
+                    navArgument(FernRoutes.CLASSIFY_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
             ) { entry ->
                 val initialModelId = entry.arguments?.getString(FernRoutes.CLASSIFY_ARG)
                 ImageClassifyScreen(
@@ -249,11 +251,13 @@ fun FernNavHost(
             }
             composable(
                 route = FernRoutes.DETECT_ROUTE,
-                arguments = listOf(navArgument(FernRoutes.DETECT_ARG) {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }),
+                arguments = listOf(
+                    navArgument(FernRoutes.DETECT_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
             ) { entry ->
                 val initialModelId = entry.arguments?.getString(FernRoutes.DETECT_ARG)
                 DetectionScreen(
@@ -265,11 +269,13 @@ fun FernNavHost(
             }
             composable(
                 route = FernRoutes.SEGMENT_ROUTE,
-                arguments = listOf(navArgument(FernRoutes.SEGMENT_ARG) {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }),
+                arguments = listOf(
+                    navArgument(FernRoutes.SEGMENT_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
             ) { entry ->
                 val initialModelId = entry.arguments?.getString(FernRoutes.SEGMENT_ARG)
                 SegmentationScreen(

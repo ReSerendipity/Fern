@@ -11,6 +11,7 @@ import com.reserendipity.fern.core.engine.detect.DetectionPostprocess
 import com.reserendipity.fern.core.engine.detect.DetectionResult
 import com.reserendipity.fern.core.engine.detect.ImageDetectionEngine
 import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
+import com.reserendipity.fern.core.engine.modelLabelSearchDirs
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -397,7 +398,7 @@ class TfliteDetectionEngine(private val context: Context? = null) : ImageDetecti
 
     private fun loadLabels(dir: File?): Pair<String?, List<String>> {
         if (dir == null) return null to DetectionPostprocess.COCO_LABELS
-        for (base in listOfNotNull(dir, dir.parentFile)) {
+        for (base in modelLabelSearchDirs(dir)) {
             for (name in LABEL_CANDIDATES) {
                 val f = File(base, name)
                 if (!f.exists() || f.length() == 0L || f.length() > 4 * 1024 * 1024) continue

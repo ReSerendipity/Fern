@@ -1,6 +1,5 @@
 package com.reserendipity.fern
 
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,8 +59,11 @@ class TfliteNchwInstrumentedTest {
 
             val dogRes = cpu.classify(dogBmp)
             val dogTop = dogRes.predictions.first()
-            Log.i(TAG, "NCHW-V3 CPU dog load=${info.loadMs}ms pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms " +
-                "dtype=${dogRes.inputDtype} layout=${dogRes.inputLayout} runtime=${dogRes.runtime} top=${topString(dogRes)}")
+            Log.i(
+                TAG,
+                "NCHW-V3 CPU dog load=${info.loadMs}ms pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms " +
+                    "dtype=${dogRes.inputDtype} layout=${dogRes.inputLayout} runtime=${dogRes.runtime} top=${topString(dogRes)}",
+            )
             assertEquals("NCHW", dogRes.inputLayout)
             assertEquals("float32", dogRes.inputDtype)
             assertEquals("golden retriever", dogTop.label)
@@ -69,8 +71,11 @@ class TfliteNchwInstrumentedTest {
 
             val portraitRes = cpu.classify(portraitBmp)
             val portraitTop = portraitRes.predictions.first()
-            Log.i(TAG, "NCHW-V3 CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
-                "top=${topString(portraitRes)}")
+            Log.i(
+                TAG,
+                "NCHW-V3 CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
+                    "top=${topString(portraitRes)}",
+            )
             assertEquals("lab coat", portraitTop.label)
             assertTrue("人像 Top-1 概率应 > 0.2，实际 ${portraitTop.probability}", portraitTop.probability > 0.2f)
         } finally {
@@ -86,8 +91,11 @@ class TfliteNchwInstrumentedTest {
                 Log.i(TAG, "NCHW-V3 GPU load=${gpuInfo.loadMs}ms runtime=${gpuInfo.runtime}")
                 val attempt = runCatching { gpu.classify(dogBmp) }
                 attempt.onSuccess { res ->
-                    Log.i(TAG, "NCHW-V3 GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
-                        "top=${topString(res)}")
+                    Log.i(
+                        TAG,
+                        "NCHW-V3 GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
+                            "top=${topString(res)}",
+                    )
                     assertEquals("golden retriever", res.predictions.first().label)
                     assertTrue(
                         "GPU/回退路径狗图 Top-1 概率应 > 0.9，实际 ${res.predictions.first().probability}",

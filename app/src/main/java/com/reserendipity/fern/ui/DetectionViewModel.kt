@@ -3,7 +3,6 @@ package com.reserendipity.fern.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
-
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -74,8 +73,10 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(DetectionUiState())
     val state: StateFlow<DetectionUiState> = _state.asStateFlow()
+
     // SharedPreferences 首次读写在 IO 线程完成，避免主线程磁盘访问（F-22）
     private val prefsReady = CompletableDeferred<Unit>()
+
     @Volatile
     private var prefs: SharedPreferences? = null
 
@@ -121,8 +122,10 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
 
     @Volatile
     private var visible = false
+
     @Volatile
     private var loadSeq = 0
+
     @Volatile
     private var unloadAfterRun = false
     private var pendingPreferredId: String? = null

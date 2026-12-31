@@ -71,7 +71,13 @@ object EngineRegistry {
     }
 
     val all: List<EngineAdapter> = listOf(
-        llamaCpp, sherpaOnnx, litertLm, litert, mnn, ncnn, executorch,
+        llamaCpp,
+        sherpaOnnx,
+        litertLm,
+        litert,
+        mnn,
+        ncnn,
+        executorch,
     )
 
     fun forFormat(format: ModelFormat): EngineAdapter? = all.firstOrNull { format in it.supportedFormats }

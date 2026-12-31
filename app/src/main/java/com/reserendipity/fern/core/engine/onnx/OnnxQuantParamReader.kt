@@ -383,7 +383,8 @@ object OnnxQuantParamReader {
             for (node in consumers) {
                 val pair = when (node.opType) {
                     "DequantizeLinear", "QuantizeLinear", "QLinearConv", "QLinearMatMul",
-                    "QLinearAveragePool", "QLinearGlobalAveragePool", "QGemm" -> 1 to 2
+                    "QLinearAveragePool", "QLinearGlobalAveragePool", "QGemm",
+                    -> 1 to 2
                     else -> null
                 } ?: continue
                 val params = quantFromNames(
@@ -457,7 +458,9 @@ object OnnxQuantParamReader {
             4 -> if (raw.size >= 2) ((raw[0].toInt() and 0xFF) or ((raw[1].toInt() and 0xFF) shl 8)).toLong() else null
             5 -> if (raw.size >= 2) {
                 ((raw[0].toInt() and 0xFF) or ((raw[1].toInt() and 0xFF) shl 8)).toShort().toLong()
-            } else null
+            } else {
+                null
+            }
             6 -> if (raw.size >= 4) ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).int.toLong() else null
             7 -> if (raw.size >= 8) ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).long else null
             else -> null

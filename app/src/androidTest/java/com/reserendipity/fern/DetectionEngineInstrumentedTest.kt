@@ -48,15 +48,17 @@ class DetectionEngineInstrumentedTest {
         val top = result.objects.take(5).joinToString("; ") {
             "${it.label}=${"%.3f".format(it.score)}@[${"%.2f".format(it.left)},${"%.2f".format(it.top)}]"
         }
-        println("DETECT_RUN pre=${result.preprocessMs}ms infer=${result.inferenceMs}ms " +
-            "in=${result.inputWidth}x${result.inputHeight} ${result.inputDtype} " +
-            "cand=${result.candidateCount} labels=${result.labelsSource} top=$top")
+        println(
+            "DETECT_RUN pre=${result.preprocessMs}ms infer=${result.inferenceMs}ms " +
+                "in=${result.inputWidth}x${result.inputHeight} ${result.inputDtype} " +
+                "cand=${result.candidateCount} labels=${result.labelsSource} top=$top",
+        )
 
         assertTrue("检测结果为空", result.objects.isNotEmpty())
         assertTrue("最高分应 > 0.3，实际 ${result.objects.firstOrNull()?.score}", (result.objects.first().score) > 0.3f)
         assertTrue(
             "狗图应命中 dog / 动物类，实际 ${result.objects.first().label}",
-            result.objects.take(3).any { it.label == "dog" || it.label == "cat" || it.label == "teddy bear" }
+            result.objects.take(3).any { it.label == "dog" || it.label == "cat" || it.label == "teddy bear" },
         )
         engine.unload()
     }

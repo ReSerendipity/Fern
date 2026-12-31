@@ -131,8 +131,10 @@ class SegmentationPostprocessTest {
     fun resize_nearest_keeps_discrete_classes_and_handles_bad_dims() {
         // 2×2 → 4×4：每个源像素放大成 2×2 方块
         val mask = intArrayOf(
-            0, 1,
-            2, 3,
+            0,
+            1,
+            2,
+            3,
         )
         val resized = SegmentationPostprocess.resizeMask(mask, 2, 2, outWidth = 4, outHeight = 4)
         assertEquals(16, resized.size)
@@ -183,10 +185,10 @@ class SegmentationPostprocessTest {
         assertEquals(24, up.size)
         val half = (0.5f * 255f).roundToInt() and 0xFF
         val red = (half shl 24) or (SegmentationPostprocess.COLORS[1] and 0x00FFFFFF)
-        assertEquals(0, up[0])           // (0,0) 背景
-        assertEquals(0, up[1])           // (1,0) 背景
-        assertEquals(red, up[2])         // (2,0) → 源 (1,0) = 头发
-        assertEquals(red, up[2 + 6])     // (2,1) → 源 (1,0) = 头发
+        assertEquals(0, up[0]) // (0,0) 背景
+        assertEquals(0, up[1]) // (1,0) 背景
+        assertEquals(red, up[2]) // (2,0) → 源 (1,0) = 头发
+        assertEquals(red, up[2 + 6]) // (2,1) → 源 (1,0) = 头发
         // (0,2) → 源 (0,1) = 面部皮肤；源掩码 3×2 中下标 3 位于第 2 行第 1 列
         assertEquals(
             (half shl 24) or (SegmentationPostprocess.COLORS[3] and 0x00FFFFFF),
@@ -235,8 +237,10 @@ class SegmentationPostprocessTest {
         )
         // 放大到 2×2：掩码最近邻放大，背景透明区域不变，前景按输出位置对应
         val src4 = intArrayOf(
-            0xFF000000.toInt(), 0xFF000000.toInt(),
-            0xFF102030.toInt(), 0xFF102030.toInt(),
+            0xFF000000.toInt(),
+            0xFF000000.toInt(),
+            0xFF102030.toInt(),
+            0xFF102030.toInt(),
         )
         val up = SegmentationPostprocess.compositePixels(src4, mask, 2, 1, outWidth = 2, outHeight = 2, alpha = 1f)
         assertEquals(4, up.size)
@@ -254,7 +258,7 @@ class SegmentationPostprocessTest {
         val mask = intArrayOf(0, 4, 0) // 背景、衣服、背景
         val out = SegmentationPostprocess.cutoutPixels(src, mask, 3, 1, outWidth = 3, outHeight = 1)
         assertEquals(3, out.size)
-        assertEquals(0, out[0])                 // 背景类全透明
+        assertEquals(0, out[0]) // 背景类全透明
         assertEquals(0xFF445566.toInt(), out[1]) // 前景类保留源图像素 RGB 且不透明
         assertEquals(0, out[2])
 
@@ -266,14 +270,21 @@ class SegmentationPostprocessTest {
 
         // 放大到 3×2：掩码最近邻放大，每列上下两格与同尺寸源图像素一一对应
         val src6 = intArrayOf(
-            0xFF112233.toInt(), 0xFF445566.toInt(), 0xFF778899.toInt(),
-            0xFF112233.toInt(), 0xFF445566.toInt(), 0xFF778899.toInt(),
+            0xFF112233.toInt(),
+            0xFF445566.toInt(),
+            0xFF778899.toInt(),
+            0xFF112233.toInt(),
+            0xFF445566.toInt(),
+            0xFF778899.toInt(),
         )
         val up = SegmentationPostprocess.cutoutPixels(src6, mask, 3, 1, outWidth = 3, outHeight = 2)
         assertEquals(6, up.size)
-        assertEquals(0, up[0]); assertEquals(0, up[3])
-        assertEquals(0xFF445566.toInt(), up[1]); assertEquals(0xFF445566.toInt(), up[4])
-        assertEquals(0, up[2]); assertEquals(0, up[5])
+        assertEquals(0, up[0])
+        assertEquals(0, up[3])
+        assertEquals(0xFF445566.toInt(), up[1])
+        assertEquals(0xFF445566.toInt(), up[4])
+        assertEquals(0, up[2])
+        assertEquals(0, up[5])
 
         // 非法输出尺寸返回空
         assertEquals(0, SegmentationPostprocess.cutoutPixels(src, mask, 3, 1, 3, 0).size)

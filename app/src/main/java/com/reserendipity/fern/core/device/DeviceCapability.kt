@@ -18,7 +18,8 @@ enum class SocVendor(val label: String) {
     GOOGLE("Google"),
     HUAWEI("Huawei"),
     UNISOC("UNISOC"),
-    OTHER("其他 / 未知");
+    OTHER("其他 / 未知"),
+    ;
 
     companion object {
         /**
@@ -127,7 +128,7 @@ object DeviceCapabilityDetector {
                 totalGb >= 7.5 -> add("8GB 级内存：推荐 Qwen3-1.7B / Qwen2.5-1.5B 的 Q4_K_M，0.6B 会更流畅")
                 else -> add("内存偏紧：推荐 Qwen3-0.6B Q4_K_M（约 378 MB），把可用内存留给模型")
             }
-            add("对话线程数建议 $threads（当前设备 ${cores} 核）")
+            add("对话线程数建议 $threads（当前设备 $cores 核）")
             if (hasI8mm || hasDotprod) {
                 add("CPU 支持 ${listOfNotNull("dotprod".takeIf { hasDotprod }, "i8mm".takeIf { hasI8mm }).joinToString(" / ")}，量化矩阵乘有硬件加速基础")
             }
@@ -235,19 +236,17 @@ object DeviceCapabilityDetector {
         }
     }
 
-    private fun readCpuMaxFreqGhz(): Double? {
-        return try {
-            var maxKhz = 0L
-            for (i in 0 until 32) {
-                val f = File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq")
-                if (!f.exists() || !f.canRead()) continue
-                val v = f.readText().trim().toLongOrNull() ?: continue
-                if (v > maxKhz) maxKhz = v
-            }
-            if (maxKhz > 0) maxKhz / 1_000_000.0 else null
-        } catch (_: Exception) {
-            null
+    private fun readCpuMaxFreqGhz(): Double? = try {
+        var maxKhz = 0L
+        for (i in 0 until 32) {
+            val f = File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq")
+            if (!f.exists() || !f.canRead()) continue
+            val v = f.readText().trim().toLongOrNull() ?: continue
+            if (v > maxKhz) maxKhz = v
         }
+        if (maxKhz > 0) maxKhz / 1_000_000.0 else null
+    } catch (_: Exception) {
+        null
     }
 
     fun formatGb(bytes: Long): String = String.format(Locale.US, "%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)

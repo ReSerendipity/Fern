@@ -49,6 +49,7 @@ class DownloadManagerTest {
         private val executor = Executors.newCachedThreadPool { r ->
             Thread(r, "stub-http-worker").apply { isDaemon = true }
         }
+
         @Volatile
         private var closed = false
         val requests = CopyOnWriteArrayList<StubRequest>()

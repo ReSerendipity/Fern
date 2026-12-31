@@ -20,8 +20,10 @@ object LiteRtQuantContract {
     enum class PixelPreprocess(val label: String) {
         /** 像素 / 255，范围 [0, 1]。 */
         PIXEL_0_1("pixel/255"),
+
         /** 像素 / 127.5 - 1，范围 [-1, 1]。 */
         PIXEL_NEG1_1("pixel/127.5-1"),
+
         /** (像素 / 255 - mean) / std（ImageNet）。 */
         IMAGENET_MEAN_STD("ImageNet mean/std"),
     }

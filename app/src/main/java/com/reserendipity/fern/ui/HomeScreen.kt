@@ -117,8 +117,11 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_chat,
                 title = stringResource(R.string.home_quick_chat),
-                subtitle = if (chatModels.isEmpty()) stringResource(R.string.home_quick_chat_empty)
-                else stringResource(R.string.home_quick_ready, chatModels.first().name),
+                subtitle = if (chatModels.isEmpty()) {
+                    stringResource(R.string.home_quick_chat_empty)
+                } else {
+                    stringResource(R.string.home_quick_ready, chatModels.first().name)
+                },
                 modifier = Modifier.weight(1f),
             ) {
                 onStartChat(chatModels.firstOrNull()?.id)
@@ -126,8 +129,11 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_speech,
                 title = stringResource(R.string.home_quick_speech),
-                subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) stringResource(R.string.home_quick_speech_empty)
-                else stringResource(R.string.home_quick_speech_counts, asrModels.size, ttsModels.size),
+                subtitle = if (asrModels.isEmpty() && ttsModels.isEmpty()) {
+                    stringResource(R.string.home_quick_speech_empty)
+                } else {
+                    stringResource(R.string.home_quick_speech_counts, asrModels.size, ttsModels.size)
+                },
                 modifier = Modifier.weight(1f),
             ) { onGoSpeech() }
         }
@@ -139,15 +145,21 @@ fun HomeScreen(
             QuickActionCard(
                 icon = R.drawable.ic_tab_upscale,
                 title = stringResource(R.string.home_quick_upscale),
-                subtitle = if (upscaleModels.isEmpty()) stringResource(R.string.home_quick_upscale_empty)
-                else stringResource(R.string.home_quick_ready, upscaleModels.first().name),
+                subtitle = if (upscaleModels.isEmpty()) {
+                    stringResource(R.string.home_quick_upscale_empty)
+                } else {
+                    stringResource(R.string.home_quick_ready, upscaleModels.first().name)
+                },
                 modifier = Modifier.weight(1f),
             ) { onGoUpscale() }
             QuickActionCard(
                 icon = R.drawable.ic_tab_classify,
                 title = stringResource(R.string.home_quick_classify),
-                subtitle = if (classifyModels.isEmpty()) stringResource(R.string.home_quick_classify_empty)
-                else stringResource(R.string.home_quick_ready, classifyModels.first().name),
+                subtitle = if (classifyModels.isEmpty()) {
+                    stringResource(R.string.home_quick_classify_empty)
+                } else {
+                    stringResource(R.string.home_quick_ready, classifyModels.first().name)
+                },
                 modifier = Modifier.weight(1f),
             ) { onGoClassify(null) }
         }
@@ -155,24 +167,33 @@ fun HomeScreen(
         QuickActionRow(
             icon = R.drawable.ic_tab_detect,
             title = stringResource(R.string.home_quick_detect),
-            subtitle = if (detectModels.isEmpty()) stringResource(R.string.home_quick_detect_empty)
-            else stringResource(R.string.home_quick_ready, detectModels.first().name),
+            subtitle = if (detectModels.isEmpty()) {
+                stringResource(R.string.home_quick_detect_empty)
+            } else {
+                stringResource(R.string.home_quick_ready, detectModels.first().name)
+            },
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoDetect(null) }
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_segment,
             title = stringResource(R.string.home_quick_segment),
-            subtitle = if (segmentModels.isEmpty()) stringResource(R.string.home_quick_segment_empty)
-            else stringResource(R.string.home_quick_ready, segmentModels.first().name),
+            subtitle = if (segmentModels.isEmpty()) {
+                stringResource(R.string.home_quick_segment_empty)
+            } else {
+                stringResource(R.string.home_quick_ready, segmentModels.first().name)
+            },
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoSegment(null) }
         Spacer(Modifier.height(12.dp))
         QuickActionRow(
             icon = R.drawable.ic_tab_t2i,
             title = stringResource(R.string.home_quick_t2i),
-            subtitle = if (t2iModels.isEmpty()) stringResource(R.string.home_quick_t2i_empty)
-            else stringResource(R.string.home_quick_t2i_ready, t2iModels.first().name),
+            subtitle = if (t2iModels.isEmpty()) {
+                stringResource(R.string.home_quick_t2i_empty)
+            } else {
+                stringResource(R.string.home_quick_t2i_ready, t2iModels.first().name)
+            },
             modifier = Modifier.padding(horizontal = 20.dp),
         ) { onGoT2i() }
 

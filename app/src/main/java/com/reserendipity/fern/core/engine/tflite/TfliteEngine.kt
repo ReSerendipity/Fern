@@ -11,6 +11,7 @@ import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
 import com.reserendipity.fern.core.engine.litert.LiteRtGpuSession
 import com.reserendipity.fern.core.engine.litert.LiteRtQuantContract
 import com.reserendipity.fern.core.engine.litert.TfliteInputContract
+import com.reserendipity.fern.core.engine.modelLabelSearchDirs
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
@@ -418,10 +419,10 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
         }
     }
 
-    /** 标签查找顺序：模型同目录 → 上一级模型目录（内置嵌套目录模型如 `tflite/model.tflite` 的标签在模型根目录） */
+    /** 标签查找顺序：模型同目录 → 上一级模型目录（本地导入不查共享 imports/，见 [modelLabelSearchDirs]） */
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {
         if (dir == null) return null to emptyList()
-        val dirs = listOfNotNull(dir, dir.parentFile)
+        val dirs = modelLabelSearchDirs(dir)
         for (d in dirs) {
             for (name in LABEL_CANDIDATES) {
                 val f = File(d, name)

@@ -55,7 +55,6 @@ import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
-import com.reserendipity.fern.core.model.ProbeResult
 import java.util.Locale
 
 @Composable
@@ -310,7 +309,10 @@ private fun ImportResultCard(
                     "已导入并保存为通用模型，当前没有可直接运行的页面（仅保留文件与记录）。"
             }
             if (statusText != null) {
-                val positive = installed != null && probe.format.runnableInApp && !ncnnSingle && !mnnSingle &&
+                val positive = installed != null &&
+                    probe.format.runnableInApp &&
+                    !ncnnSingle &&
+                    !mnnSingle &&
                     installed.task != ModelTask.GENERIC
                 if (positive) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -489,7 +491,7 @@ private fun InstalledCard(
                         R.string.library_delete_message,
                         model.name,
                         model.sizeBytes.readableSize(),
-                    )
+                    ),
                 )
             },
             confirmButton = {

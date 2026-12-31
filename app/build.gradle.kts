@@ -4,6 +4,36 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.diffplug.spotless")
+    id("io.gitlab.arturbosch.detekt")
+}
+
+spotless {
+    kotlin {
+        target("src/**/*.kt")
+        // 第三方 sherpa-onnx Kotlin 桥接为上游拷贝，不参与本项目格式化
+        targetExclude("src/main/java/com/k2fsa/**")
+        ktlint("1.3.1")
+    }
+    kotlinGradle {
+        target("*.gradle.kts")
+        ktlint("1.3.1")
+    }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    // 只检查本项目源码；src/main/java/com/k2fsa 是上游 sherpa-onnx Kotlin 桥接拷贝，不纳入
+    source.setFrom(
+        files(
+            "src/main/java/com/reserendipity",
+            "src/test/java",
+            "src/androidTest/java",
+        ),
+    )
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
+    parallel = true
 }
 
 // 发布签名来自仓库根目录的 keystore.properties（不入库，见 .gitignore）：
@@ -15,6 +45,9 @@ val keystoreProperties = Properties().apply {
 // 真机回归专用：-PfernUseDebugSigning=true 时 release 包改用 debug 签名，便于在已装 debug 版
 // 的设备上覆盖安装（保留已装模型）验证 R8 压缩产物；正式发版不要带该参数。
 val fernUseDebugSigning = (project.findProperty("fernUseDebugSigning") as String?) == "true"
+// ASan 调试构建：./gradlew :app:assembleDebug -PfernAsan=true
+// 仅给 Fern 自己的 JNI 目标启用 AddressSanitizer（CMake 中 FERN_ASAN），用于定位 JNI 越界/UAF/句柄生命周期问题
+val fernAsan = (project.findProperty("fernAsan") as String?) == "true"
 
 android {
     namespace = "com.reserendipity.fern"
@@ -38,6 +71,9 @@ android {
             cmake {
                 cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
                 arguments += listOf("-DANDROID_STL=c++_shared")
+                if (fernAsan) {
+                    arguments += listOf("-DFERN_ASAN=ON")
+                }
             }
         }
     }
@@ -71,6 +107,15 @@ android {
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            // ASan 调试构建额外打包 lib/arm64-v8a/wrap.sh（LD_PRELOAD 运行时），正常构建不包含
+            if (fernAsan) {
+                resources.srcDir("src/asan/resources")
             }
         }
     }
@@ -110,9 +155,6 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        // litertlm-android 0.19.1 由 Kotlin 2.4 编译（metadata 2.4.0），本项目 Kotlin 2.2.21；
-        // 仅放开元数据版本检查，其余 ABI 由 D8/编译期签名校验兜底
-        freeCompilerArgs.add("-Xskip-metadata-version-check")
     }
 }
 
@@ -132,10 +174,10 @@ dependencies {
     // LiteRT-LM：Google 官方端侧 LLM 运行时（.litertlm 模型）
     // 选 0.19.1 而非 0.21.0：后者 class 文件为 Java 25（major 69），AGP 8.10 的 D8 无法脱糖
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1") {
-        // SDK 声明 kotlin-reflect 2.4.0，本项目 Kotlin 2.2.21，强制对齐避免元数据版本冲突
+        // SDK 声明 kotlin-reflect 2.4.0，与本项目 Kotlin 2.4.21 对齐，避免依赖图中的旧补丁版本
         exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
     }
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.2.21")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 
     // LiteRT（原 TFLite）：Google 官方 .tflite 解释器（2.5.0：libLiteRt.so + litert-api；legacy Interpreter 兼容保留）
     implementation("com.google.ai.edge.litert:litert:2.5.0")

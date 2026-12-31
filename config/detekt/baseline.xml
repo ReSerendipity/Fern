@@ -1,0 +1,99 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:DetectionViewModel.kt$DetectionViewModel$uri == null || s.running || s.labelsBusy || s.engineLoading</ID>
+    <ID>ComplexCondition:EngineError.kt$raw.contains("unresolved custom op", ignoreCase = true) || raw.contains("TFLite_Detection_PostProcess", ignoreCase = true) || raw.contains("仅支持", ignoreCase = true) || raw.contains("不支持", ignoreCase = true) || raw.contains("not supported", ignoreCase = true)</ID>
+    <ID>ComplexCondition:ModelProbe.kt$ModelProbe$header.size &gt;= 4 &amp;&amp; header[0] == 'G'.code.toByte() &amp;&amp; header[1] == 'G'.code.toByte() &amp;&amp; header[2] == 'M'.code.toByte() &amp;&amp; header[3] == 'L'.code.toByte()</ID>
+    <ID>ComplexCondition:ModelProbe.kt$ModelProbe$header.size &gt;= 4 &amp;&amp; header[0] == 'G'.code.toByte() &amp;&amp; header[1] == 'G'.code.toByte() &amp;&amp; header[2] == 'U'.code.toByte() &amp;&amp; header[3] == 'F'.code.toByte()</ID>
+    <ID>ComplexCondition:ModelProbe.kt$ModelProbe$header.size &gt;= 8 &amp;&amp; header[4] == 'E'.code.toByte() &amp;&amp; header[5] == 'T'.code.toByte() &amp;&amp; header[6] == '1'.code.toByte() &amp;&amp; header[7] == '2'.code.toByte()</ID>
+    <ID>ComplexCondition:ModelProbe.kt$ModelProbe$header.size &gt;= 8 &amp;&amp; header[4] == 'T'.code.toByte() &amp;&amp; header[5] == 'F'.code.toByte() &amp;&amp; header[6] == 'L'.code.toByte() &amp;&amp; header[7] == '3'.code.toByte()</ID>
+    <ID>ComplexCondition:OnnxQuantParamReader.kt$OnnxQuantParamReader$floats.isEmpty() &amp;&amp; doubles.isEmpty() &amp;&amp; longs.isEmpty() &amp;&amp; raw == null</ID>
+    <ID>ComplexCondition:TfliteTaskProbe.kt$TfliteTaskProbe$out.size == 4 &amp;&amp; out[0] == 1 &amp;&amp; out[1] == h &amp;&amp; out[2] == w &amp;&amp; out[3] in 2..64</ID>
+    <ID>CyclomaticComplexMethod:AudioRecorder.kt$AudioRecorder$@SuppressLint("MissingPermission") fun start()</ID>
+    <ID>CyclomaticComplexMethod:ChatScreen.kt$@Composable fun ChatScreen( vm: ChatViewModel, modelId: String, chatModels: List&lt;InstalledModel&gt;, onBack: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:ChatScreen.kt$@Composable private fun MessageBubble(msg: ChatMessage, streamingContent: String? = null)</ID>
+    <ID>CyclomaticComplexMethod:ChatViewModel.kt$ChatViewModel$fun ensureModel(modelId: String)</ID>
+    <ID>CyclomaticComplexMethod:ChatViewModel.kt$ChatViewModel$fun send(text: String)</ID>
+    <ID>CyclomaticComplexMethod:DetectionScreen.kt$@Composable fun DetectionScreen( vm: DetectionViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>CyclomaticComplexMethod:DownloadManager.kt$DownloadManager$suspend fun download( model: CatalogModel, source: DownloadSource, onProgress: (Progress) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:GgufParser.kt$GgufParser$fun ftypeName(t: Int): String</ID>
+    <ID>CyclomaticComplexMethod:GgufParser.kt$GgufParser$fun parse(file: File): GgufMeta?</ID>
+    <ID>CyclomaticComplexMethod:GgufParser.kt$GgufParser$private fun skipValue(din: DataInputStream, type: Int)</ID>
+    <ID>CyclomaticComplexMethod:ImageClassifyScreen.kt$@Composable fun ImageClassifyScreen( vm: ImageClassifyViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>CyclomaticComplexMethod:ImageClassifyViewModel.kt$ImageClassifyViewModel$private fun loadModel(id: String, force: Boolean)</ID>
+    <ID>CyclomaticComplexMethod:LibraryScreen.kt$@Composable private fun CatalogCard( model: CatalogModel, installedId: String?, dl: DownloadState?, onDownload: (DownloadSource) -&gt; Unit, onPause: () -&gt; Unit, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onOpenT2i: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:LibraryScreen.kt$@Composable private fun ImportResultCard( outcome: ImportOutcome, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:LibraryViewModel.kt$LibraryViewModel$private fun importBlocking(uris: List&lt;Uri&gt;): ImportOutcome</ID>
+    <ID>CyclomaticComplexMethod:LlamaEngine.kt$LlamaEngine$@Synchronized fun load( path: String, nThreads: Int, nCtx: Int = 4096, nBatch: Int = 512, backend: GgufBackend = GgufBackend.AUTO, ): Result&lt;LlamaModelInfo&gt;</ID>
+    <ID>CyclomaticComplexMethod:ModelProbe.kt$ModelProbe$fun probe(file: File): ProbeResult</ID>
+    <ID>CyclomaticComplexMethod:ModelProbe.kt$ModelProbe$private fun parseGraph(raf: RandomAccessFile, start: Long, len: Long): Triple&lt;String?, Int, Int&gt;</ID>
+    <ID>CyclomaticComplexMethod:ModelProbe.kt$ModelProbe$private fun probeOnnx(file: File): OnnxInfo?</ID>
+    <ID>CyclomaticComplexMethod:ModelStore.kt$ModelStore$private fun buildImportRecord( target: File, safeName: String, probe: ProbeResult, tfliteTask: ModelTask?, addedAt: Long = System.currentTimeMillis(), ): InstalledModel</ID>
+    <ID>CyclomaticComplexMethod:ModelStore.kt$ModelStore$private fun migrateLegacyImports(records: List&lt;InstalledModel&gt;): Pair&lt;List&lt;InstalledModel&gt;, Boolean&gt;</ID>
+    <ID>CyclomaticComplexMethod:ModelStore.kt$ModelStore$private fun recoverDelistedFromBackup(alreadyRecovered: Set&lt;String&gt;): List&lt;InstalledModel&gt;</ID>
+    <ID>CyclomaticComplexMethod:OnnxQuantParamReader.kt$OnnxQuantParamReader$private fun parseTensor(raf: RandomAccessFile, start: Long, end: Long): Pair&lt;String, InitLite&gt;?</ID>
+    <ID>CyclomaticComplexMethod:OnnxQuantParamReader.kt$OnnxQuantParamReader$private fun resolveForTensor(info: GraphInfo, tensorName: String, isInput: Boolean): OnnxQuantParams?</ID>
+    <ID>CyclomaticComplexMethod:SegmentationScreen.kt$@Composable fun SegmentationScreen( vm: SegmentationViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>CyclomaticComplexMethod:SpeechScreen.kt$@Composable fun SpeechScreen(vm: SpeechViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:T2iScreen.kt$@Composable fun T2iScreen( vm: T2iViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:T2iViewModel.kt$T2iViewModel$fun startGenerate()</ID>
+    <ID>CyclomaticComplexMethod:TfliteDetectionEngine.kt$TfliteDetectionEngine$override fun detect(bitmap: Bitmap): DetectionResult</ID>
+    <ID>CyclomaticComplexMethod:UpscaleScreen.kt$@Composable fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit)</ID>
+    <ID>LargeClass:ModelStore.kt$ModelStore</ID>
+    <ID>LongMethod:ChatScreen.kt$@Composable fun ChatScreen( vm: ChatViewModel, modelId: String, chatModels: List&lt;InstalledModel&gt;, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ChatViewModel.kt$ChatViewModel$fun ensureModel(modelId: String)</ID>
+    <ID>LongMethod:DetectionScreen.kt$@Composable fun DetectionScreen( vm: DetectionViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>LongMethod:HomeScreen.kt$@Composable fun HomeScreen( libraryVm: LibraryViewModel, onStartChat: (String?) -&gt; Unit, onOpenChat: (String) -&gt; Unit, onGoLibrary: () -&gt; Unit, onGoSpeech: () -&gt; Unit, onGoUpscale: () -&gt; Unit, onGoClassify: (String?) -&gt; Unit, onGoDetect: (String?) -&gt; Unit, onGoSegment: (String?) -&gt; Unit, onGoT2i: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ImageClassifyScreen.kt$@Composable fun ImageClassifyScreen( vm: ImageClassifyViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>LongMethod:LibraryScreen.kt$@Composable private fun CatalogCard( model: CatalogModel, installedId: String?, dl: DownloadState?, onDownload: (DownloadSource) -&gt; Unit, onPause: () -&gt; Unit, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onOpenT2i: () -&gt; Unit, )</ID>
+    <ID>LongMethod:LibraryScreen.kt$@Composable private fun ImportResultCard( outcome: ImportOutcome, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:MainActivity.kt$@Composable fun FernNavHost( libraryVm: LibraryViewModel, chatVm: ChatViewModel, speechVm: SpeechViewModel, upscaleVm: UpscaleViewModel, classifyVm: ImageClassifyViewModel, detectionVm: DetectionViewModel, segmentationVm: SegmentationViewModel, t2iVm: T2iViewModel, settingsVm: SettingsViewModel, )</ID>
+    <ID>LongMethod:ModelProbe.kt$ModelProbe$fun probe(file: File): ProbeResult</ID>
+    <ID>LongMethod:SegmentationScreen.kt$@Composable fun SegmentationScreen( vm: SegmentationViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, initialModelId: String? = null, )</ID>
+    <ID>LongMethod:SettingsScreen.kt$@Composable fun SettingsScreen(vm: SettingsViewModel)</ID>
+    <ID>LongMethod:SpeechScreen.kt$@Composable fun SpeechScreen(vm: SpeechViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit)</ID>
+    <ID>LongMethod:T2iScreen.kt$@Composable fun T2iScreen( vm: T2iViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit, )</ID>
+    <ID>LongMethod:T2iViewModel.kt$T2iViewModel$fun startGenerate()</ID>
+    <ID>LongMethod:TfliteDetectionEngine.kt$TfliteDetectionEngine$override fun detect(bitmap: Bitmap): DetectionResult</ID>
+    <ID>LongMethod:TfliteDetectionEngine.kt$TfliteDetectionEngine$override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result&lt;DetectionLoadInfo&gt;</ID>
+    <ID>LongMethod:TfliteEngine.kt$TfliteEngine$override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result&lt;ClassifyLoadInfo&gt;</ID>
+    <ID>LongMethod:TfliteSegmentationEngine.kt$TfliteSegmentationEngine$override fun load(modelPath: String, threads: Int, preferGpu: Boolean): Result&lt;SegmentationLoadInfo&gt;</ID>
+    <ID>LongMethod:UpscaleScreen.kt$@Composable fun UpscaleScreen(vm: UpscaleViewModel, onBack: () -&gt; Unit, onGoLibrary: () -&gt; Unit)</ID>
+    <ID>LongParameterList:DetectionPostprocess.kt$DetectionPostprocess$( boxes: FloatArray, classes: FloatArray, scores: FloatArray, count: Int, labels: List&lt;String&gt; = COCO_LABELS, threshold: Float = 0f, maxResults: Int = 25, nmsIou: Float = DEFAULT_NMS_IOU, )</ID>
+    <ID>LongParameterList:HomeScreen.kt$( libraryVm: LibraryViewModel, onStartChat: (String?) -&gt; Unit, onOpenChat: (String) -&gt; Unit, onGoLibrary: () -&gt; Unit, onGoSpeech: () -&gt; Unit, onGoUpscale: () -&gt; Unit, onGoClassify: (String?) -&gt; Unit, onGoDetect: (String?) -&gt; Unit, onGoSegment: (String?) -&gt; Unit, onGoT2i: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:ImageTaskUi.kt$( hasInput: Boolean, pickEnabled: Boolean, runEnabled: Boolean, running: Boolean, runningText: String, idleRunText: String, onPick: () -&gt; Unit, onRun: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:LibraryScreen.kt$( model: CatalogModel, installedId: String?, dl: DownloadState?, onDownload: (DownloadSource) -&gt; Unit, onPause: () -&gt; Unit, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onOpenT2i: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:LibraryScreen.kt$( model: InstalledModel, onOpenChat: (String) -&gt; Unit, onOpenUpscale: () -&gt; Unit, onOpenClassify: (String?) -&gt; Unit, onOpenDetect: (String?) -&gt; Unit, onOpenSegment: (String?) -&gt; Unit, onOpenT2i: () -&gt; Unit, onDelete: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:LlamaNative.kt$LlamaNative$( handle: Long, prompt: String, maxTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, sink: TokenSink, )</ID>
+    <ID>LongParameterList:LlamaNativeSd.kt$LlamaNativeSd$( handle: Long, prompt: String, maxTokens: Int, temperature: Float, topP: Float, topK: Int, repeatPenalty: Float, sink: TokenSink, )</ID>
+    <ID>LongParameterList:MainActivity.kt$( libraryVm: LibraryViewModel, chatVm: ChatViewModel, speechVm: SpeechViewModel, upscaleVm: UpscaleViewModel, classifyVm: ImageClassifyViewModel, detectionVm: DetectionViewModel, segmentationVm: SegmentationViewModel, t2iVm: T2iViewModel, settingsVm: SettingsViewModel, )</ID>
+    <ID>LongParameterList:NcnnNative.kt$NcnnNative$( handle: Long, inRgba: ByteBuffer, outRgba: ByteBuffer, width: Int, height: Int, scale: Int, tileSize: Int, sink: ProgressSink?, )</ID>
+    <ID>LongParameterList:SdNative.kt$SdNative$( handle: Long, prompt: String, negativePrompt: String, width: Int, height: Int, steps: Int, cfgScale: Float, seed: Long, sampleMethod: String, scheduler: String, sink: ProgressSink?, )</ID>
+    <ID>LongParameterList:T2iScreen.kt$( label: String, hint: String, valueText: String, enabled: Boolean, canDec: Boolean, canInc: Boolean, onDec: () -&gt; Unit, onInc: () -&gt; Unit, )</ID>
+    <ID>LongParameterList:TfliteInputContract.kt$TfliteInputContract$( pixels: IntArray, spec: Spec, preprocess: LiteRtQuantContract.PixelPreprocess, scale: Float, zeroPoint: Int, qMin: Int, qMax: Int, out: ByteArray, )</ID>
+    <ID>NestedBlockDepth:ModelProbe.kt$ModelProbe$private fun probeOnnx(file: File): OnnxInfo?</ID>
+    <ID>NestedBlockDepth:ModelStore.kt$ModelStore$@Synchronized fun delete(model: InstalledModel)</ID>
+    <ID>NestedBlockDepth:TfliteImagePreprocess.kt$TfliteImagePreprocess$fun centerCropAndResize(bitmap: Bitmap, dstW: Int, dstH: Int): IntArray</ID>
+    <ID>SwallowedException:ChatViewModel.kt$ChatViewModel$e: CancellationException</ID>
+    <ID>SwallowedException:T2iViewModel.kt$T2iViewModel$e: CancellationException</ID>
+    <ID>ThrowsCount:AudioRecorder.kt$AudioRecorder$@SuppressLint("MissingPermission") fun start()</ID>
+    <ID>ThrowsCount:GgufParser.kt$GgufParser$private fun skipValue(din: DataInputStream, type: Int)</ID>
+    <ID>TooManyFunctions:DetectionViewModel.kt$DetectionViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:ModelProbe.kt$ModelProbe</ID>
+    <ID>TooManyFunctions:ModelStore.kt$ModelStore</ID>
+    <ID>TooManyFunctions:OnnxClassifyContract.kt$OnnxClassifyContract</ID>
+    <ID>TooManyFunctions:OnnxQuantParamReader.kt$OnnxQuantParamReader</ID>
+    <ID>TooManyFunctions:SegmentationPostprocess.kt$SegmentationPostprocess</ID>
+    <ID>TooManyFunctions:SpeechViewModel.kt$SpeechViewModel : ViewModel</ID>
+    <ID>UnusedParameter:ModelProbe.kt$ModelProbe$file: File</ID>
+    <ID>UnusedPrivateProperty:AccelBenchmarkInstrumentedTest.kt$AccelBenchmarkInstrumentedTest$val outName = sess.outputNames.first()</ID>
+    <ID>UseCheckOrError:AudioRecorder.kt$AudioRecorder$throw IllegalStateException("设备不支持 16kHz 单声道录音")</ID>
+    <ID>UseCheckOrError:AudioRecorder.kt$AudioRecorder$throw IllegalStateException("麦克风初始化失败")</ID>
+    <ID>UseCheckOrError:LibraryViewModel.kt$LibraryViewModel$throw IllegalStateException("下载完成但文件校验失败（缺失、大小或 SHA-256 不符），请重新下载")</ID>
+    <ID>UseCheckOrError:LitertLmEngine.kt$LitertLmEngine$throw IllegalStateException("LiteRT-LM 生成超时")</ID>
+    <ID>UseCheckOrError:SpeechEngine.kt$SpeechEngine$throw IllegalStateException("ASR 模型未加载")</ID>
+    <ID>UseCheckOrError:SpeechEngine.kt$SpeechEngine$throw IllegalStateException("TTS 模型未加载")</ID>
+    <ID>UseRequire:OnnxClassifyContract.kt$OnnxClassifyContract$throw IllegalArgumentException( "ONNX 模型输出类别数过大（${dims.contentToString()}，上限 $MAX_OUTPUT_CLASSES）", )</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -24,8 +24,8 @@ internal object TfliteImagePreprocess {
     fun centerCropAndResize(bitmap: Bitmap, dstW: Int, dstH: Int): IntArray {
         val srcW = bitmap.width
         val srcH = bitmap.height
-        require(srcW > 0 && srcH > 0) { "输入图片尺寸无效：${srcW}×$srcH" }
-        require(dstW > 0 && dstH > 0) { "目标尺寸无效：${dstW}×$dstH" }
+        require(srcW > 0 && srcH > 0) { "输入图片尺寸无效：$srcW×$srcH" }
+        require(dstW > 0 && dstH > 0) { "目标尺寸无效：$dstW×$dstH" }
 
         val srcAspect = srcW.toDouble() / srcH
         val dstAspect = dstW.toDouble() / dstH

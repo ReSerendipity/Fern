@@ -55,15 +55,21 @@ class TfliteQuantInstrumentedTest {
 
             val dogRes = cpu.classify(dogBmp)
             val dogTop = dogRes.predictions.first()
-            Log.i(TAG, "QCLS CPU dog load=${info.loadMs}ms pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms " +
-                "dtype=${dogRes.inputDtype} top=${dogRes.predictions.joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}")
+            Log.i(
+                TAG,
+                "QCLS CPU dog load=${info.loadMs}ms pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms " +
+                    "dtype=${dogRes.inputDtype} top=${dogRes.predictions.joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}",
+            )
             assertEquals("golden retriever", dogTop.label)
             assertTrue("狗图 Top-1 概率应 > 0.9（按概率归一化后），实际 ${dogTop.probability}", dogTop.probability > 0.9f)
 
             val portraitRes = cpu.classify(portraitBmp)
             val portraitTop = portraitRes.predictions.first()
-            Log.i(TAG, "QCLS CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
-                "top=${portraitRes.predictions.take(3).joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}")
+            Log.i(
+                TAG,
+                "QCLS CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
+                    "top=${portraitRes.predictions.take(3).joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}",
+            )
             assertEquals("pajama", portraitTop.label)
         } finally {
             cpu.unload()
@@ -77,8 +83,11 @@ class TfliteQuantInstrumentedTest {
                 val gpuInfo = loaded.getOrThrow()
                 val attempt = runCatching { gpu.classify(dogBmp) }
                 attempt.onSuccess { res ->
-                    Log.i(TAG, "QCLS GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
-                        "top=${res.predictions.take(3).joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}")
+                    Log.i(
+                        TAG,
+                        "QCLS GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
+                            "top=${res.predictions.take(3).joinToString { "${it.label}:${"%.4f".format(Locale.US, it.probability)}" }}",
+                    )
                     assertEquals("golden retriever", res.predictions.first().label)
                     assertTrue(
                         "GPU 狗图 Top-1 概率应 > 0.9（按概率归一化后），实际 ${res.predictions.first().probability}",
@@ -117,8 +126,11 @@ class TfliteQuantInstrumentedTest {
             val dogRes = cpu.segment(dogBmp)
             val dogShare = dogRes.shares.first { it.classIndex == 12 }
             val dogBg = dogRes.shares.first { it.classIndex == 0 }
-            Log.i(TAG, "QSEG CPU dog pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms dtype=${dogRes.inputDtype} " +
-                "shares=${dogRes.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}")
+            Log.i(
+                TAG,
+                "QSEG CPU dog pre=${dogRes.preprocessMs}ms infer=${dogRes.inferenceMs}ms dtype=${dogRes.inputDtype} " +
+                    "shares=${dogRes.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}",
+            )
             assertEquals("狗", dogShare.label)
             assertTrue("狗图应含狗类，实际 ${dogShare.percentLabel}", dogShare.fraction > 0.25f)
             assertTrue("狗图背景占比应 > 0.5，实际 ${dogBg.percentLabel}", dogBg.fraction > 0.5f)
@@ -127,8 +139,11 @@ class TfliteQuantInstrumentedTest {
 
             val portraitRes = cpu.segment(portraitBmp)
             val personShare = portraitRes.shares.first { it.classIndex == 15 }
-            Log.i(TAG, "QSEG CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
-                "shares=${portraitRes.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}")
+            Log.i(
+                TAG,
+                "QSEG CPU portrait pre=${portraitRes.preprocessMs}ms infer=${portraitRes.inferenceMs}ms " +
+                    "shares=${portraitRes.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}",
+            )
             assertEquals("人", personShare.label)
             assertTrue("人像应含人类，实际 ${personShare.percentLabel}", personShare.fraction > 0.45f)
         } finally {
@@ -143,8 +158,11 @@ class TfliteQuantInstrumentedTest {
                 val gpuInfo = loaded.getOrThrow()
                 val attempt = runCatching { gpu.segment(dogBmp) }
                 attempt.onSuccess { res ->
-                    Log.i(TAG, "QSEG GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
-                        "shares=${res.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}")
+                    Log.i(
+                        TAG,
+                        "QSEG GPU runtime=${res.runtime} pre=${res.preprocessMs}ms infer=${res.inferenceMs}ms " +
+                            "shares=${res.shares.filter { it.fraction > 0f }.joinToString { "${it.label}:${it.percentLabel}" }}",
+                    )
                     val dogShare = res.shares.first { it.classIndex == 12 }
                     assertTrue("GPU 狗类占比应 > 0.25，实际 ${dogShare.percentLabel}", dogShare.fraction > 0.25f)
                 }.onFailure { t ->

@@ -24,26 +24,47 @@ class ModelProbeTest {
 
     private fun buildGgufFile(): File {
         val bos = ByteArrayOutputStream()
-        fun u32(v: Int) { bos.write(byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte(), ((v shr 16) and 0xFF).toByte(), ((v shr 24) and 0xFF).toByte())) }
-        fun u64(v: Long) { u32((v and 0xFFFFFFFFL).toInt()); u32(((v ushr 32) and 0xFFFFFFFFL).toInt()) }
-        fun str(s: String) { val b = s.toByteArray(Charsets.UTF_8); u64(b.size.toLong()); bos.write(b) }
-        fun kvString(k: String, v: String) { str(k); u32(8); str(v) }
-        fun kvU32(k: String, v: Int) { str(k); u32(4); u32(v) }
+        fun u32(v: Int) {
+            bos.write(byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte(), ((v shr 16) and 0xFF).toByte(), ((v shr 24) and 0xFF).toByte()))
+        }
+        fun u64(v: Long) {
+            u32((v and 0xFFFFFFFFL).toInt())
+            u32(((v ushr 32) and 0xFFFFFFFFL).toInt())
+        }
+        fun str(s: String) {
+            val b = s.toByteArray(Charsets.UTF_8)
+            u64(b.size.toLong())
+            bos.write(b)
+        }
+        fun kvString(k: String, v: String) {
+            str(k)
+            u32(8)
+            str(v)
+        }
+        fun kvU32(k: String, v: Int) {
+            str(k)
+            u32(4)
+            u32(v)
+        }
 
         bos.write("GGUF".toByteArray(Charsets.US_ASCII))
-        u32(3)                 // version
-        u64(291)               // tensor_count
-        u64(25)                // kv_count
+        u32(3) // version
+        u64(291) // tensor_count
+        u64(25) // kv_count
 
         kvString("general.architecture", "qwen3")
         kvString("general.name", "Qwen3 0.6B")
-        kvU32("general.file_type", 15)          // Q4_K_M
+        kvU32("general.file_type", 15) // Q4_K_M
         kvU32("qwen3.context_length", 40960)
         kvU32("qwen3.embedding_length", 1024)
         kvU32("qwen3.block_count", 28)
         kvString("tokenizer.ggml.model", "gpt2")
         // tokenizer.ggml.tokens：解析器遇到这个键应停止
-        str("tokenizer.ggml.tokens"); u32(9); u32(8); u64(151936); bos.write("x".toByteArray())
+        str("tokenizer.ggml.tokens")
+        u32(9)
+        u32(8)
+        u64(151936)
+        bos.write("x".toByteArray())
         bos.write(ByteArray(4096))
 
         val f = tmp.newFile("Qwen3-0.6B-Q4_K_M.gguf")
@@ -191,10 +212,10 @@ class ModelProbeTest {
         fieldVarint(opset, 2, 21)
 
         val model = ByteArrayOutputStream()
-        fieldVarint(model, 1, 9)                        // ir_version
-        fieldBytes(model, 2, "pytorch".toByteArray())   // producer_name
-        fieldBytes(model, 7, graph.toByteArray())       // graph
-        fieldBytes(model, 8, opset.toByteArray())       // opset_import
+        fieldVarint(model, 1, 9) // ir_version
+        fieldBytes(model, 2, "pytorch".toByteArray()) // producer_name
+        fieldBytes(model, 7, graph.toByteArray()) // graph
+        fieldBytes(model, 8, opset.toByteArray()) // opset_import
         return model.toByteArray()
     }
 

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "fern_jni_text.h"
+#include "fern_jni_utils.h"
 
 #define TAG "FernNcnn"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -74,31 +75,10 @@ int g_gpu_index = -1;
 std::string g_gpu_name;
 std::string g_gpu_error;
 
-std::mutex g_map_mutex;
-std::unordered_map<long long, std::shared_ptr<NcnnHandle>> g_handles;
-std::atomic<long long> g_next_id{1};
+fern::HandleTable<NcnnHandle> g_handles;
 
 std::string json_escape(const std::string& s) {
-    std::string out;
-    out.reserve(s.size() + 16);
-    for (char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (static_cast<unsigned char>(c) < 0x20) {
-                    char buf[8];
-                    snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
-                    out += buf;
-                } else {
-                    out += c;
-                }
-        }
-    }
-    return out;
+    return fern::json_escape(s);
 }
 
 std::string to_utf8(JNIEnv* env, jstring s) {
@@ -147,9 +127,7 @@ std::string probe_gpu_locked() {
 }
 
 std::shared_ptr<NcnnHandle> find_handle(jlong id) {
-    std::lock_guard<std::mutex> lk(g_map_mutex);
-    auto it = g_handles.find(static_cast<long long>(id));
-    return it == g_handles.end() ? nullptr : it->second;
+    return g_handles.find(static_cast<fern::HandleTable<NcnnHandle>::Handle>(id));
 }
 
 std::string load_impl(const std::string& param_path, const std::string& bin_path, int threads, bool prefer_gpu) {
@@ -217,11 +195,7 @@ std::string load_impl(const std::string& param_path, const std::string& bin_path
 
     handle->gpu = using_gpu;
     handle->gpu_name = using_gpu ? gpu_name : "";
-    long long id = g_next_id.fetch_add(1);
-    {
-        std::lock_guard<std::mutex> lk(g_map_mutex);
-        g_handles[id] = handle;
-    }
+    long long id = static_cast<long long>(g_handles.insert(handle));
     auto load_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     LOGI("loaded id=%lld backend=%s gpu=%s threads=%d in %lld ms", id, using_gpu ? "vulkan" : "cpu",
          handle->gpu_name.c_str(), clamped_threads, static_cast<long long>(load_ms));
@@ -433,15 +407,7 @@ Java_com_reserendipity_fern_engine_ncnn_NcnnNative_nativeLoad(
 
 JNIEXPORT void JNICALL
 Java_com_reserendipity_fern_engine_ncnn_NcnnNative_nativeFree(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
-    std::shared_ptr<NcnnHandle> ptr;
-    {
-        std::lock_guard<std::mutex> lk(g_map_mutex);
-        auto it = g_handles.find(static_cast<long long>(handle));
-        if (it != g_handles.end()) {
-            ptr = it->second;
-            g_handles.erase(it);
-        }
-    }
+    auto ptr = g_handles.erase(static_cast<fern::HandleTable<NcnnHandle>::Handle>(handle));
     if (ptr) {
         std::lock_guard<std::mutex> lk(ptr->mutex);
         ptr->net.clear();

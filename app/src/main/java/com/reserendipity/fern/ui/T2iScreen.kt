@@ -211,10 +211,16 @@ fun T2iScreen(
                         val selected = state.width == size.width && state.height == size.height
                         Pill(
                             text = (if (selected) "● " else "○ ") + size.label,
-                            container = if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            container = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            content = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.clickable(enabled = !state.processing) {
                                 vm.setSize(size.width, size.height)
                             },

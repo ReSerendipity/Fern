@@ -41,7 +41,7 @@ app/src/main/jniLibs/arm64-v8a/（MNN / llama.cpp Snapdragon 预编译 .so、lib
 
 ## 3. 数据流
 
-1. **输入**：`ModelProbe.probe(file)` 识别 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch；内置目录 `ModelCatalog` 走 `DownloadManager`（ModelScope / hf-mirror，SHA-256 校验、断点续传）；导入经系统文件选择器（SAF）复制到 `filesDir/models/imports/`；`ModelStore` 写 `filesDir/models/installed.json`。
+1. **输入**：`ModelProbe.probe(file)` 识别 GGUF / LiteRT-LM / TFLite(LiteRT) / ONNX / MNN / ncnn / ExecuTorch；内置目录 `ModelCatalog` 走 `DownloadManager`（ModelScope / hf-mirror，SHA-256 校验、断点续传）；导入经系统文件选择器（SAF）复制到 `filesDir/models/imports/<import-group>/` 独立子目录；`ModelStore` 写 `filesDir/models/installed.json`。
 2. **处理**：ViewModel 按格式选引擎并 `load(...)` → `ui` 层以 `StateFlow` 收集进度 / 结果；JNI 层在 `Dispatchers.IO` 阻塞执行，回调按完整 UTF-8 字符刷新。
    - 对话：`LlamaEngine`（CPU / Snapdragon OpenCL / Hexagon HTP）、`LitertLmEngine`、`MnnEngine`；
    - 语音：`SpeechEngine`（sherpa-onnx `OfflineRecognizer` / `OfflineTts`）；

@@ -65,7 +65,7 @@ class MnnEngine {
             }
             if (missing.isNotEmpty()) {
                 return Result.failure(
-                    IllegalStateException("MNN 模型目录缺少文件：${missing.joinToString("、")}（请重新下载完整目录）")
+                    IllegalStateException("MNN 模型目录缺少文件：${missing.joinToString("、")}（请重新下载完整目录）"),
                 )
             }
 
@@ -79,9 +79,12 @@ class MnnEngine {
                 put("reuse_kv", false)
                 put("prompt_cache", false)
                 // Qwen3 等混合思考模型：模板上下文里关闭思考段，直接输出正式回答
-                put("jinja", JSONObject().apply {
-                    put("context", JSONObject().apply { put("enable_thinking", false) })
-                })
+                put(
+                    "jinja",
+                    JSONObject().apply {
+                        put("context", JSONObject().apply { put("enable_thinking", false) })
+                    },
+                )
             }.toString()
 
             val t0 = SystemClock.elapsedRealtime()
@@ -146,19 +149,17 @@ class MnnEngine {
         return parseStats(json)
     }
 
-    private fun parseStats(json: String): GenStats {
-        return try {
-            val o = JSONObject(json)
-            GenStats(
-                promptTokens = o.optInt("promptTokens"),
-                genTokens = o.optInt("genTokens"),
-                promptMs = o.optLong("promptMs"),
-                genMs = o.optLong("genMs"),
-                cancelled = o.optBoolean("cancelled"),
-            )
-        } catch (_: Exception) {
-            GenStats(0, 0, 0, 0, false)
-        }
+    private fun parseStats(json: String): GenStats = try {
+        val o = JSONObject(json)
+        GenStats(
+            promptTokens = o.optInt("promptTokens"),
+            genTokens = o.optInt("genTokens"),
+            promptMs = o.optLong("promptMs"),
+            genMs = o.optLong("genMs"),
+            cancelled = o.optBoolean("cancelled"),
+        )
+    } catch (_: Exception) {
+        GenStats(0, 0, 0, 0, false)
     }
 
     private fun fallbackInfo(configFile: File, maxTokens: Int): LlamaModelInfo = LlamaModelInfo(

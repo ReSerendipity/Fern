@@ -3,7 +3,6 @@ package com.reserendipity.fern.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
-
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -61,8 +60,10 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     private val _state = MutableStateFlow(ClassifyUiState())
     val state: StateFlow<ClassifyUiState> = _state.asStateFlow()
+
     // SharedPreferences 首次读写在 IO 线程完成，避免主线程磁盘访问（F-22）
     private val prefsReady = CompletableDeferred<Unit>()
+
     @Volatile
     private var prefs: SharedPreferences? = null
 
@@ -132,10 +133,13 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     @Volatile
     private var visible = false
+
     @Volatile
     private var loadSeq = 0
+
     @Volatile
     private var unloadAfterRun = false
+
     /** 从某个已安装模型的「分类」/「开始分类」按钮进入时，进入页面后优先选中的模型 id（只消费一次） */
     private var pendingPreferredId: String? = null
     private var observeJob: Job? = null
@@ -154,9 +158,11 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
                 if (!visible) return@collect
                 val classifyModels = list.filter {
                     it.task == ModelTask.CLASSIFY &&
-                        (it.formatId == ModelFormat.TFLITE.id ||
-                            it.formatId == ModelFormat.EXECUTORCH.id ||
-                            it.formatId == ModelFormat.ONNX.id)
+                        (
+                            it.formatId == ModelFormat.TFLITE.id ||
+                                it.formatId == ModelFormat.EXECUTORCH.id ||
+                                it.formatId == ModelFormat.ONNX.id
+                            )
                 }
                 _state.update { it.copy(models = classifyModels) }
                 val preferred = pendingPreferredId?.takeIf { id -> classifyModels.any { it.id == id } }

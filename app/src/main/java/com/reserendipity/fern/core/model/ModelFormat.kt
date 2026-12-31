@@ -83,11 +83,18 @@ enum class ModelFormat(
         engineName = "-",
         runnableInApp = false,
         note = "未识别为支持的端侧模型格式之一",
-    );
+    ),
+    ;
 
     companion object {
         val all: List<ModelFormat> = listOf(
-            GGUF, LITERT_LM, TFLITE, ONNX, MNN, NCNN, EXECUTORCH,
+            GGUF,
+            LITERT_LM,
+            TFLITE,
+            ONNX,
+            MNN,
+            NCNN,
+            EXECUTORCH,
         )
     }
 }

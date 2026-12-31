@@ -5,7 +5,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -44,8 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.reserendipity.fern.R
-import com.reserendipity.fern.core.engine.segment.SegmentationPostprocess
 import com.reserendipity.fern.core.engine.segment.SegmentClassShare
+import com.reserendipity.fern.core.engine.segment.SegmentationPostprocess
 import java.util.Locale
 import kotlin.math.min
 
@@ -287,7 +284,7 @@ fun SegmentationScreen(
                     idleRunText = stringResource(R.string.segment_run),
                     onPick = {
                         pickLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     },
                     onRun = vm::segment,
@@ -308,7 +305,7 @@ fun SegmentationScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     val sortedShares = res.shares.sortedWith(
-                        compareByDescending<SegmentClassShare> { it.fraction }.thenBy { it.classIndex }
+                        compareByDescending<SegmentClassShare> { it.fraction }.thenBy { it.classIndex },
                     )
                     val dominant = res.dominant
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -398,8 +395,11 @@ fun SegmentationScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (state.exporting == SegmentationViewModel.EXPORT_OVERLAY) stringResource(R.string.segment_saving_overlay)
-                                else stringResource(R.string.segment_save_overlay)
+                                if (state.exporting == SegmentationViewModel.EXPORT_OVERLAY) {
+                                    stringResource(R.string.segment_saving_overlay)
+                                } else {
+                                    stringResource(R.string.segment_save_overlay)
+                                },
                             )
                         }
                         OutlinedButton(
@@ -408,8 +408,11 @@ fun SegmentationScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                if (state.exporting == SegmentationViewModel.EXPORT_CUTOUT) stringResource(R.string.segment_saving_cutout)
-                                else stringResource(R.string.segment_save_cutout)
+                                if (state.exporting == SegmentationViewModel.EXPORT_CUTOUT) {
+                                    stringResource(R.string.segment_saving_cutout)
+                                } else {
+                                    stringResource(R.string.segment_save_cutout)
+                                },
                             )
                         }
                     }

@@ -89,18 +89,27 @@ fun SettingsScreen(vm: SettingsViewModel) {
             )
             InfoRow(
                 stringResource(R.string.settings_label_gguf_accel),
-                if (cap.supportsSnapdragonLlamaRuntime) "Snapdragon 运行时：自动 / OpenCL GPU / Hexagon NPU，失败逐级回退 CPU"
-                else "非 Qualcomm 平台：跳过 Snapdragon 运行时，仅 CPU 静态库",
+                if (cap.supportsSnapdragonLlamaRuntime) {
+                    "Snapdragon 运行时：自动 / OpenCL GPU / Hexagon NPU，失败逐级回退 CPU"
+                } else {
+                    "非 Qualcomm 平台：跳过 Snapdragon 运行时，仅 CPU 静态库"
+                },
             )
             InfoRow(
                 stringResource(R.string.settings_label_litert),
-                if (cap.supportsOpenCl) "OpenCL GPU 可选（页面开关，失败回退 CPU/XNNPACK）"
-                else "OpenCL 未探测到：GPU 开关会尝试加载并在失败时回退 CPU/XNNPACK",
+                if (cap.supportsOpenCl) {
+                    "OpenCL GPU 可选（页面开关，失败回退 CPU/XNNPACK）"
+                } else {
+                    "OpenCL 未探测到：GPU 开关会尝试加载并在失败时回退 CPU/XNNPACK"
+                },
             )
             InfoRow(
                 stringResource(R.string.settings_label_qnn),
-                if (cap.supportsQnnNpu) "Qualcomm 平台：QNN NPU 可选（模型 / context binary 需与设备 HTP 档位匹配）"
-                else "非 Qualcomm 平台：ONNX QNN 选择后回退 CPU；ExecuTorch QNN .pte 会明确拒绝并提示改用 XNNPACK 版",
+                if (cap.supportsQnnNpu) {
+                    "Qualcomm 平台：QNN NPU 可选（模型 / context binary 需与设备 HTP 档位匹配）"
+                } else {
+                    "非 Qualcomm 平台：ONNX QNN 选择后回退 CPU；ExecuTorch QNN .pte 会明确拒绝并提示改用 XNNPACK 版"
+                },
             )
         }
 
@@ -192,8 +201,11 @@ fun SettingsScreen(vm: SettingsViewModel) {
             InfoRow(stringResource(R.string.settings_label_sampling), "euler_a / discrete · 默认 ${T2iConfig.STEPS_DEFAULT} 步（${T2iConfig.STEPS_MIN}–${T2iConfig.STEPS_MAX}）· CFG ${T2iConfig.CFG_DEFAULT}（${T2iConfig.CFG_MIN}–${T2iConfig.CFG_MAX}）")
             InfoRow(
                 stringResource(R.string.settings_label_model),
-                if (t2iModels.isEmpty()) "未安装：请在「模型库」下载 DreamShaper 8 LCM（SD1.5 · Q4_0 · 约 1.55 GB）"
-                else "已安装 ${t2iModels.size} 个：${t2iModels.joinToString("、") { it.name }}",
+                if (t2iModels.isEmpty()) {
+                    "未安装：请在「模型库」下载 DreamShaper 8 LCM（SD1.5 · Q4_0 · 约 1.55 GB）"
+                } else {
+                    "已安装 ${t2iModels.size} 个：${t2iModels.joinToString("、") { it.name }}"
+                },
             )
             Spacer(Modifier.height(6.dp))
             Text(

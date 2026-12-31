@@ -8,6 +8,7 @@ import com.reserendipity.fern.core.engine.classify.ClassifyLoadInfo
 import com.reserendipity.fern.core.engine.classify.ClassifyPostprocess
 import com.reserendipity.fern.core.engine.classify.ClassifyResult
 import com.reserendipity.fern.core.engine.classify.ImageClassifyEngine
+import com.reserendipity.fern.core.engine.modelLabelSearchDirs
 import org.pytorch.executorch.EValue
 import org.pytorch.executorch.Module
 import org.pytorch.executorch.Tensor
@@ -200,7 +201,7 @@ class ExecuTorchEngine(
     private fun fillNchwImageNet(bitmap: Bitmap, out: FloatArray) {
         val srcW = bitmap.width
         val srcH = bitmap.height
-        require(srcW > 0 && srcH > 0) { "输入图片尺寸无效：${srcW}×${srcH}" }
+        require(srcW > 0 && srcH > 0) { "输入图片尺寸无效：$srcW×$srcH" }
         val shorter = min(srcW, srcH)
         val scaledW = max(INPUT_SIZE, (srcW * INPUT_SIZE.toFloat() / shorter).roundToInt())
         val scaledH = max(INPUT_SIZE, (srcH * INPUT_SIZE.toFloat() / shorter).roundToInt())
@@ -238,8 +239,9 @@ class ExecuTorchEngine(
 
     private fun loadLabels(dir: File?, expected: Int): Pair<String?, List<String>> {
         if (dir == null) return null to emptyList()
-        // 内置模型的 .pte 位于子目录（如 xnnpack/），标签文件放在模型根目录，因此依次查找模型文件目录与上一级模型目录
-        val dirs = listOfNotNull(dir, dir.parentFile).distinct()
+        // 内置模型的 .pte 位于子目录（如 xnnpack/），标签文件放在模型根目录；
+        // 本地导入模型不查共享 imports/（见 [modelLabelSearchDirs]）
+        val dirs = modelLabelSearchDirs(dir)
         for (d in dirs) {
             for (name in LABEL_CANDIDATES) {
                 val f = File(d, name)

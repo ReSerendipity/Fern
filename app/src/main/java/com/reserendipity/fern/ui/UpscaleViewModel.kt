@@ -63,9 +63,11 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
     private var visible = false
     private var observeJob: Job? = null
     private var loadJob: Job? = null
+
     @Volatile
     private var loadSeq = 0
     private var upscaleJob: Job? = null
+
     @Volatile
     private var unloadAfterRun = false
 
@@ -83,8 +85,15 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
                 val next = upscaleModels.firstOrNull { it.id == current }?.id
                     ?: upscaleModels.firstOrNull()?.id
                 if (next != current) {
-                    _state.update { it.copy(selectedModelId = next,
-                        outputBitmap = null, outputStats = null, outputNote = null, savedMessage = null) }
+                    _state.update {
+                        it.copy(
+                            selectedModelId = next,
+                            outputBitmap = null,
+                            outputStats = null,
+                            outputNote = null,
+                            savedMessage = null,
+                        )
+                    }
                     if (next != null) loadModel(next, force = true)
                 } else if (next != null && !engine.isLoaded && !_state.value.engineLoading) {
                     loadModel(next, force = false)

@@ -28,7 +28,9 @@ class AudioRecorder(private val context: Context) {
     private var thread: Thread? = null
 
     private val pcm = ShortArray(MAX_SAMPLES)
+
     @Volatile private var count = 0
+
     @Volatile private var active = false
 
     /**
