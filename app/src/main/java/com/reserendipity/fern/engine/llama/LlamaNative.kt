@@ -39,6 +39,10 @@ object LlamaNative {
     @JvmStatic
     external fun cancel(handle: Long)
 
+    /** 新一次 generate 开始前复位取消标记（由 LlamaEngine 在锁内调用） */
+    @JvmStatic
+    external fun resetCancel(handle: Long)
+
     /** 返回 JSON：{"desc","nCtx","nCtxTrain","nVocab","hasTemplate"} */
     @JvmStatic
     external fun modelInfo(handle: Long): String

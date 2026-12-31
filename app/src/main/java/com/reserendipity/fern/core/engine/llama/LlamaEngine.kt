@@ -223,6 +223,14 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         loadedPath = null
         modelInfo = null
         if (h != 0L) {
+            // 先通知进行中的生成取消，再摘除句柄：unload 与 cancel 并发时不会漏掉取消，
+            // 已在 native 里的 generate 持有 shared_ptr 会安全读到 cancel 并向 finally 收敛。
+            runCatching {
+                when (kind) {
+                    NativeKind.CPU -> LlamaNative.cancel(h)
+                    NativeKind.SD -> LlamaNativeSd.cancel(h)
+                }
+            }
             runCatching {
                 when (kind) {
                     NativeKind.CPU -> LlamaNative.freeModel(h)
@@ -266,6 +274,7 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
     }
 
     /** 请求中止当前生成（可从其他线程调用）。 */
+    @Synchronized
     fun cancel() {
         val h = handle
         if (h != 0L) {
@@ -282,9 +291,19 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
      * 阻塞式生成。调用前请确保没有并发 generate（UI 层已用单任务保证）。
      */
     fun generate(prompt: String, params: GenParams, onToken: (String) -> Unit): GenStats {
-        val h = handle
-        check(h != 0L) { "模型未加载" }
-        val json = when (nativeKind) {
+        // 在锁内原子读取句柄/原生类型并复位取消标记：与 cancel()/unload() 串行，
+        // 避免「先 cancel/unload 后 generate 清零 cancel」造成的取消丢失或跨原生库调用。
+        val (h, kind) = synchronized(this) {
+            val active = handle
+            check(active != 0L) { "模型未加载" }
+            val activeKind = nativeKind
+            when (activeKind) {
+                NativeKind.CPU -> LlamaNative.resetCancel(active)
+                NativeKind.SD -> LlamaNativeSd.resetCancel(active)
+            }
+            active to activeKind
+        }
+        val json = when (kind) {
             NativeKind.CPU -> {
                 val sink = LlamaNative.TokenSink { bytes -> onToken(String(bytes, Charsets.UTF_8)) }
                 LlamaNative.generate(

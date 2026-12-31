@@ -36,6 +36,9 @@ object LlamaNativeSd {
     @JvmStatic
     external fun cancel(handle: Long)
 
+    @JvmStatic
+    external fun resetCancel(handle: Long)
+
     /** 返回 JSON：{"desc","nCtx","nCtxTrain","nVocab","hasTemplate","backend"} */
     @JvmStatic
     external fun modelInfo(handle: Long): String

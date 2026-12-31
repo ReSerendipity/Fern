@@ -286,6 +286,18 @@ FERN_JNI_FN(cancel)(
     (void) env;
 }
 
+JNIEXPORT void JNICALL
+FERN_JNI_FN(resetCancel)(
+        JNIEnv * env, jobject /*thiz*/, jlong handle) {
+    // 新一次 generate 开始前由 Kotlin 在锁内复位取消标记；
+    // generate 内部不再清零，避免 cancel 先到被 generate 覆盖而丢取消。
+    FERN_JNI_TRY
+    auto session = find_session(handle);
+    if (session != nullptr) session->cancel.store(false);
+    (void) env;
+    FERN_JNI_CATCH_VOID(env)
+}
+
 JNIEXPORT jstring JNICALL
 FERN_JNI_FN(modelInfo)(
         JNIEnv * env, jobject /*thiz*/, jlong handle) {
@@ -405,7 +417,7 @@ FERN_JNI_FN(generate)(
     }
 
     std::lock_guard<std::mutex> lock(session->gen_mutex);
-    session->cancel.store(false);
+    // 取消标记由 Kotlin 在开始新一次生成前串行调用 resetCancel 复位，这里不再清零
 
     const llama_vocab * vocab = session->vocab;
     std::string prompt = jstring_to_std(env, j_prompt);

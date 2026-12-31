@@ -49,35 +49,36 @@ class LlamaConcurrentStressInstrumentedTest {
 
                 val genError = AtomicReference<Throwable?>(null)
                 val genDone = CountDownLatch(1)
+                val genStarted = CountDownLatch(1)
                 val generator = Thread({
                     try {
                         engine.generate(
                             prompt = "Count from one to twenty slowly.",
                             params = GenParams(maxTokens = 96, temperature = 0.7f, topP = 0.9f, topK = 40, repeatPenalty = 1.1f),
-                            onToken = {},
+                            onToken = { genStarted.countDown() },
                         )
                     } catch (t: Throwable) {
                         genError.set(t)
                     } finally {
                         genDone.countDown()
                     }
-                }, "fern-gen-$round")
+                }, "fern-gen-$round").apply { isDaemon = true }
 
                 val canceller = Thread({
                     repeat(20) {
                         engine.cancel()
                         Thread.sleep(3)
                     }
-                }, "fern-cancel-$round")
+                }, "fern-cancel-$round").apply { isDaemon = true }
                 val unloader = Thread({
                     repeat(3) {
                         engine.unload()
                         Thread.sleep(8)
                     }
-                }, "fern-unload-$round")
+                }, "fern-unload-$round").apply { isDaemon = true }
 
                 generator.start()
-                Thread.sleep(120)
+                assertTrue("第 $round 轮生成未在 20 秒内开始", genStarted.await(20, TimeUnit.SECONDS))
                 canceller.start()
                 unloader.start()
 
