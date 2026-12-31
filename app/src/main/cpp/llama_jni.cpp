@@ -533,35 +533,59 @@ FERN_JNI_FN(generate)(
         return nullptr;
     }
 
-    int32_t pos = 0;
-    for (int32_t i = 0; i < n_keep; ++i) {
-        int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[static_cast<size_t>(i)]);
-        llama_pos p = pos++;
-        llama_batch_ext_set_pos(batch, idx, &p);
-    }
-    llama_batch_ext_set_output_logits(batch, n_keep - 1, true);
-
     if (llama_model_has_encoder(session->model)) {
         throw_illegal_state(env, "暂不支持 encoder-decoder 架构模型");
         return nullptr;
     }
 
-    int32_t rc = llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
-    if (rc != 0) {
-        // 用户取消触发 abort_callback 时 llama_process 返回非 0：这是正常中止，不按错误处理
+    // 预填充必须按 llama_n_batch(ctx) 分块：llama_batch_ext 的容量上限就是 n_batch（当前 512），
+    // 一次性塞入超长 prompt 会让 add_token 返回负值并被静默忽略，最终没有任何 token 标记输出 logits，
+    // 采样阶段 llama_sampler_sample 触发 ggml_abort 直接 SIGABRT（真机长 prompt 复现）。
+    const int32_t n_batch = std::max(1, static_cast<int32_t>(llama_n_batch(session->ctx)));
+    auto prefillCancelledStats = [&]() -> jstring {
+        const auto t_cancel = std::chrono::steady_clock::now();
+        const double prompt_ms_c =
+                std::chrono::duration<double, std::milli>(t_cancel - t_start).count();
+        char stats_c[320];
+        snprintf(stats_c, sizeof(stats_c),
+                 "{\"promptTokens\":%d,\"promptTokensRaw\":%d,\"genTokens\":0,"
+                 "\"promptMs\":%.0f,\"genMs\":0,\"cancelled\":true,\"truncated\":%s}",
+                 n_keep, n_prompt_raw, prompt_ms_c, truncated ? "true" : "false");
+        return env->NewStringUTF(stats_c);
+    };
+
+    int32_t pos = 0;
+    int32_t rc = 0;
+    for (int32_t start = 0; start < n_keep; start += n_batch) {
         if (session->cancel.load()) {
-            const auto t_cancel = std::chrono::steady_clock::now();
-            const double prompt_ms_c =
-                    std::chrono::duration<double, std::milli>(t_cancel - t_start).count();
-            char stats_c[320];
-            snprintf(stats_c, sizeof(stats_c),
-                     "{\"promptTokens\":%d,\"promptTokensRaw\":%d,\"genTokens\":0,"
-                     "\"promptMs\":%.0f,\"genMs\":0,\"cancelled\":true,\"truncated\":%s}",
-                     n_keep, n_prompt_raw, prompt_ms_c, truncated ? "true" : "false");
-            return env->NewStringUTF(stats_c);
+            return prefillCancelledStats();
         }
-        throw_illegal_state(env, "Prefill 失败（错误码 " + std::to_string(rc) + "）");
-        return nullptr;
+        const int32_t end = std::min(n_keep, start + n_batch);
+        llama_batch_ext_clear(batch);
+        for (int32_t i = start; i < end; ++i) {
+            const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[static_cast<size_t>(i)]);
+            if (idx < 0) {
+                throw_illegal_state(env, "构建 prompt batch 失败（错误码 " + std::to_string(idx) + "）");
+                return nullptr;
+            }
+            llama_pos p = pos++;
+            if (!llama_batch_ext_set_pos(batch, idx, &p)) {
+                throw_illegal_state(env, "设置 prompt 位置失败");
+                return nullptr;
+            }
+            if (i == n_keep - 1) {
+                llama_batch_ext_set_output_logits(batch, idx, true);
+            }
+        }
+        rc = llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if (rc != 0) {
+            // 用户取消触发 abort_callback 时 llama_process 返回非 0：这是正常中止，不按错误处理
+            if (session->cancel.load()) {
+                return prefillCancelledStats();
+            }
+            throw_illegal_state(env, "Prefill 失败（错误码 " + std::to_string(rc) + "）");
+            return nullptr;
+        }
     }
     const auto t_prompt_done = std::chrono::steady_clock::now();
 
@@ -631,12 +655,20 @@ FERN_JNI_FN(generate)(
 
         llama_batch_ext_clear(batch);
         int32_t idx = llama_batch_ext_add_token(batch, 0, id);
+        if (idx < 0) {
+            LOGE("decode batch add token failed rc=%d at token %d", idx, i);
+            break;
+        }
         llama_pos p = pos++;
         llama_batch_ext_set_pos(batch, idx, &p);
-        llama_batch_ext_set_output_logits(batch, 0, true);
+        llama_batch_ext_set_output_logits(batch, idx, true);
         rc = llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
         if (rc != 0) {
-            LOGE("decode failed rc=%d at token %d", rc, i);
+            if (session->cancel.load()) {
+                cancelled = true;
+            } else {
+                LOGE("decode failed rc=%d at token %d", rc, i);
+            }
             break;
         }
     }
