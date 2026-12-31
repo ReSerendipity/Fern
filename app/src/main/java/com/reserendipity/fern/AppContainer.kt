@@ -28,8 +28,9 @@ class AppContainer(context: Context) {
     /** 设备能力快照：先于引擎创建，供 Qualcomm / arm64 / OpenCL 门控使用 */
     val deviceCapability: DeviceCapability by lazy { DeviceCapabilityDetector.detect(appContext) }
     private val socSummary: String get() = "${deviceCapability.socVendor.label} ${deviceCapability.soc}"
-    val modelStore = ModelStore(appContext)
-    val downloadManager = DownloadManager(File(appContext.filesDir, "models"))
+    val modelStore = ModelStore(appContext, initAsync = true)
+    // filesDir 解析与 OkHttpClient 构造延后到首次下载（IO 线程），避免冷启动主线程磁盘访问（F-22）
+    val downloadManager by lazy { DownloadManager(File(appContext.filesDir, "models")) }
     // 以下引擎依赖 deviceCapability（探测会读 /proc、/sys 并加载 OpenCL 库）：改为懒加载，
     // 由 FernApp 在后台线程提前预热，避免 AppContainer 构造时在主线程同步探测（F-16）。
     val llamaEngine by lazy { LlamaEngine(snapdragonRuntimeAllowed = deviceCapability.supportsSnapdragonLlamaRuntime) }

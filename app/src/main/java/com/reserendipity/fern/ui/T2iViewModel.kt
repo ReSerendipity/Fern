@@ -66,6 +66,7 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     private var prepareJob: Job? = null
     private var generateJob: Job? = null
+    private var refreshSeq = 0
     @Volatile
     private var screenVisible = false
     @Volatile
@@ -76,7 +77,6 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
         // 回到页面即作废「离开期间生成结束后释放」的挂起标记，避免上次停留遗留的标记在下次生成后误释放（F-11）
         releaseAfterGeneration = false
         refreshModels()
-        maybePreload()
     }
 
     fun onScreenHidden() {
@@ -91,32 +91,43 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 重新读取已安装的文生图模型（模型库下载完成后回到本页即可看到）。 */
     fun refreshModels() {
-        val models = store.installed.value.filter { it.task == ModelTask.T2I && File(it.entryFile).length() > 0L }
-        val prev = _state.value.selectedModelId
-        val selected = models.firstOrNull { it.id == prev } ?: models.firstOrNull()
-        val loadedSame = selected != null && engine.isLoaded && engine.loadedModelPath == selected.entryFile
-        _state.update { s ->
-            when {
-                selected == null -> s.copy(
-                    models = models,
-                    selectedModelId = null,
-                    modelStatus = T2iModelStatus.NO_MODEL,
-                    modelStatusText = "未安装文生图模型",
-                    outputBitmap = if (s.processing) s.outputBitmap else null,
-                )
-                loadedSame && s.modelStatus != T2iModelStatus.LOADING && s.modelStatus != T2iModelStatus.READY -> s.copy(
-                    models = models,
-                    selectedModelId = selected.id,
-                    modelStatus = T2iModelStatus.READY,
-                    modelStatusText = readyText(),
-                )
-                else -> s.copy(
-                    models = models,
-                    selectedModelId = selected.id,
-                    modelStatus = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) T2iModelStatus.NOT_LOADED else s.modelStatus,
-                    modelStatusText = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) "模型未加载（进入页面自动加载）" else s.modelStatusText,
-                )
+        val snapshot = store.installed.value
+        val seq = ++refreshSeq
+        viewModelScope.launch {
+            // 文件长度检查涉及磁盘 stat，放到 IO 线程（F-22）
+            val presentIds = withContext(Dispatchers.IO) {
+                snapshot.filter { it.task == ModelTask.T2I && File(it.entryFile).length() > 0L }
+                    .mapTo(HashSet()) { it.id }
             }
+            if (seq != refreshSeq) return@launch
+            val models = snapshot.filter { it.id in presentIds }
+            val prev = _state.value.selectedModelId
+            val selected = models.firstOrNull { it.id == prev } ?: models.firstOrNull()
+            val loadedSame = selected != null && engine.isLoaded && engine.loadedModelPath == selected.entryFile
+            _state.update { s ->
+                when {
+                    selected == null -> s.copy(
+                        models = models,
+                        selectedModelId = null,
+                        modelStatus = T2iModelStatus.NO_MODEL,
+                        modelStatusText = "未安装文生图模型",
+                        outputBitmap = if (s.processing) s.outputBitmap else null,
+                    )
+                    loadedSame && s.modelStatus != T2iModelStatus.LOADING && s.modelStatus != T2iModelStatus.READY -> s.copy(
+                        models = models,
+                        selectedModelId = selected.id,
+                        modelStatus = T2iModelStatus.READY,
+                        modelStatusText = readyText(),
+                    )
+                    else -> s.copy(
+                        models = models,
+                        selectedModelId = selected.id,
+                        modelStatus = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) T2iModelStatus.NOT_LOADED else s.modelStatus,
+                        modelStatusText = if (s.modelStatus == T2iModelStatus.NO_MODEL || s.modelStatus == T2iModelStatus.READY) "模型未加载（进入页面自动加载）" else s.modelStatusText,
+                    )
+                }
+            }
+            if (screenVisible) maybePreload()
         }
     }
 

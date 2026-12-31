@@ -63,6 +63,8 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
     private var visible = false
     private var observeJob: Job? = null
     private var loadJob: Job? = null
+    @Volatile
+    private var loadSeq = 0
     private var upscaleJob: Job? = null
     @Volatile
     private var unloadAfterRun = false
@@ -140,21 +142,28 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun loadModel(id: String, force: Boolean) {
         val model = _state.value.models.firstOrNull { it.id == id } ?: return
-        val paramFile = resolveParamFile(model)
-        val binFile = paramFile?.let { File(it.parentFile, it.name.removeSuffix(".param") + ".bin") }
-        if (paramFile == null || binFile == null || !paramFile.exists() || !binFile.exists()) {
-            _state.update {
-                it.copy(
-                    engineLoading = false,
-                    engineInfo = null,
-                    engineError = "缺少 .param 或同名 .bin 文件，请重新下载该模型。",
-                )
-            }
-            return
-        }
-        if (!force && engine.isLoaded && engine.loadedModelPath == paramFile.absolutePath) return
         loadJob?.cancel()
+        val token = ++loadSeq
         loadJob = viewModelScope.launch {
+            // 文件存在性检查涉及磁盘 stat，放到 IO 线程（F-22）
+            val files = withContext(Dispatchers.IO) {
+                val param = resolveParamFile(model) ?: return@withContext null
+                val bin = File(param.parentFile, param.name.removeSuffix(".param") + ".bin")
+                if (param.exists() && bin.exists()) param to bin else null
+            }
+            if (token != loadSeq || !visible) return@launch
+            if (files == null) {
+                _state.update {
+                    it.copy(
+                        engineLoading = false,
+                        engineInfo = null,
+                        engineError = "缺少 .param 或同名 .bin 文件，请重新下载该模型。",
+                    )
+                }
+                return@launch
+            }
+            val (paramFile, binFile) = files
+            if (!force && engine.isLoaded && engine.loadedModelPath == paramFile.absolutePath) return@launch
             _state.update { it.copy(engineLoading = true, engineError = null) }
             val preferGpu = _state.value.preferGpu
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
@@ -162,9 +171,9 @@ class UpscaleViewModel(private val container: AppContainer) : ViewModel() {
                 if (force) engine.unload()
                 engine.load(paramFile.absolutePath, binFile.absolutePath, threads, preferGpu)
             }
-            if (!visible) {
-                // 加载期间已离开页面：不要在后台留下已加载的 ncnn 模型
-                withContext(Dispatchers.IO) { engine.unload() }
+            if (token != loadSeq || !visible) {
+                // 加载期间已离开页面或切换模型：不要在后台留下已加载的 ncnn 模型
+                withContext(Dispatchers.IO) { runCatching { engine.unload() } }
                 return@launch
             }
             result.onSuccess { info ->

@@ -1,6 +1,7 @@
 package com.reserendipity.fern.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -18,6 +19,7 @@ import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelMemoryGuard
 import com.reserendipity.fern.core.model.ModelTask
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -99,7 +101,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private val _streaming = MutableStateFlow("")
     val streamingText: StateFlow<String> = _streaming.asStateFlow()
 
-    private val prefs = container.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    // SharedPreferences 首次读取/写入涉及磁盘 IO，统一放在 IO 线程加载后再更新状态（F-22）
+    private val prefsReady = CompletableDeferred<Unit>()
+    @Volatile
+    private var prefs: SharedPreferences? = null
 
     /** 设备是否具备 Qualcomm arm64 平台前提（非 Qualcomm 时 GGUF 的 GPU/NPU 选项会直接回退 CPU） */
     val supportsSnapdragonRuntime: Boolean get() = container.deviceCapability.supportsSnapdragonLlamaRuntime
@@ -111,12 +116,40 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private var nextId = 1L
 
     init {
-        _state.update {
-            it.copy(
-                ggufBackend = GgufBackend.fromKey(prefs.getString(KEY_GGUF_BACKEND, null)),
-                litertLmGpu = prefs.getBoolean(KEY_LITERTLM_GPU, false),
-                ggufDisableThinking = prefs.getBoolean(KEY_GGUF_DISABLE_THINKING, true),
-            )
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val sp = container.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                prefs = sp
+                SavedChatPrefs(
+                    ggufBackend = GgufBackend.fromKey(sp.getString(KEY_GGUF_BACKEND, null)),
+                    litertLmGpu = sp.getBoolean(KEY_LITERTLM_GPU, false),
+                    ggufDisableThinking = sp.getBoolean(KEY_GGUF_DISABLE_THINKING, true),
+                )
+            }
+            _state.update {
+                it.copy(
+                    ggufBackend = saved.ggufBackend,
+                    litertLmGpu = saved.litertLmGpu,
+                    ggufDisableThinking = saved.ggufDisableThinking,
+                )
+            }
+            prefsReady.complete(Unit)
+        }
+    }
+
+    private data class SavedChatPrefs(
+        val ggufBackend: GgufBackend,
+        val litertLmGpu: Boolean,
+        val ggufDisableThinking: Boolean,
+    )
+
+    /** 在 IO 线程写入偏好；等待初始化完成，避免首次 getSharedPreferences 落在主线程。 */
+    private fun persistPrefs(block: (SharedPreferences.Editor) -> Unit) {
+        viewModelScope.launch {
+            prefsReady.await()
+            withContext(Dispatchers.IO) {
+                prefs?.edit()?.also(block)?.apply()
+            }
         }
     }
 
@@ -124,7 +157,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun setGgufBackend(backend: GgufBackend) {
         val s = _state.value
         if (s.isGenerating || s.ggufBackend == backend) return
-        prefs.edit().putString(KEY_GGUF_BACKEND, backend.storageKey).apply()
+        persistPrefs { it.putString(KEY_GGUF_BACKEND, backend.storageKey) }
         _state.update { it.copy(ggufBackend = backend) }
         val id = s.modelId
         if (s.formatId == ModelFormat.GGUF.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
@@ -137,7 +170,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun setLitertLmGpu(enabled: Boolean) {
         val s = _state.value
         if (s.isGenerating || s.litertLmGpu == enabled) return
-        prefs.edit().putBoolean(KEY_LITERTLM_GPU, enabled).apply()
+        persistPrefs { it.putBoolean(KEY_LITERTLM_GPU, enabled) }
         _state.update { it.copy(litertLmGpu = enabled) }
         val id = s.modelId
         if (s.formatId == ModelFormat.LITERT_LM.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
@@ -164,7 +197,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun setGgufDisableThinking(enabled: Boolean) {
         val s = _state.value
         if (s.isGenerating || s.ggufDisableThinking == enabled) return
-        prefs.edit().putBoolean(KEY_GGUF_DISABLE_THINKING, enabled).apply()
+        persistPrefs { it.putBoolean(KEY_GGUF_DISABLE_THINKING, enabled) }
         _state.update { it.copy(ggufDisableThinking = enabled) }
     }
     /** 从首页 / 模型库进入对话：加载并切换到指定模型（同一模型不重复加载）。 */
@@ -172,6 +205,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 进入对话页时调用：按模型格式分流到 llama.cpp（GGUF）、LiteRT-LM（.litertlm）或 MNN（目录模型），同一模型不重复加载。 */
     fun ensureModel(modelId: String) {
+        if (!prefsReady.isCompleted) {
+            viewModelScope.launch {
+                prefsReady.await()
+                ensureModel(modelId)
+            }
+            return
+        }
         val cur = _state.value
         if (cur.modelId == modelId && cur.loadStatus == LoadStatus.LOADING) return
 

@@ -2,6 +2,7 @@ package com.reserendipity.fern.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -18,6 +19,7 @@ import com.reserendipity.fern.core.engine.detect.DetectionResult
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,25 +74,47 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(DetectionUiState())
     val state: StateFlow<DetectionUiState> = _state.asStateFlow()
-    private val prefs = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
+    // SharedPreferences 首次读写在 IO 线程完成，避免主线程磁盘访问（F-22）
+    private val prefsReady = CompletableDeferred<Unit>()
+    @Volatile
+    private var prefs: SharedPreferences? = null
 
     /** 设备是否探测到 OpenCL 厂商库（仅 UI 提示，实际加载失败由引擎回退 CPU） */
     val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
 
     init {
-        _state.update { it.copy(liteRtGpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)) }
+        viewModelScope.launch {
+            val gpu = withContext(Dispatchers.IO) {
+                val sp = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
+                prefs = sp
+                sp.getBoolean(LiteRtPrefs.KEY_GPU, false)
+            }
+            _state.update { it.copy(liteRtGpu = gpu) }
+            prefsReady.complete(Unit)
+        }
     }
 
     /** 三个 LiteRT 页面共用同一 GPU 设置：进入页面时同步其他页面的切换结果。 */
-    private fun syncGpuPref() {
-        val gpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)
+    private suspend fun syncGpuPref() {
+        val gpu = withContext(Dispatchers.IO) {
+            prefs?.getBoolean(LiteRtPrefs.KEY_GPU, false) ?: false
+        }
         if (_state.value.liteRtGpu != gpu) _state.update { it.copy(liteRtGpu = gpu) }
+    }
+
+    private fun persistGpuPref(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsReady.await()
+            withContext(Dispatchers.IO) {
+                prefs?.edit()?.putBoolean(LiteRtPrefs.KEY_GPU, enabled)?.apply()
+            }
+        }
     }
 
     fun selectLiteRtGpu(enabled: Boolean) {
         val s = _state.value
         if (s.running || s.engineLoading || s.liteRtGpu == enabled) return
-        prefs.edit().putBoolean(LiteRtPrefs.KEY_GPU, enabled).apply()
+        persistGpuPref(enabled)
         _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null) }
         s.selectedModelId?.let { loadModel(it, force = true) }
     }
@@ -110,9 +134,10 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
         visible = true
         unloadAfterRun = false
         pendingPreferredId = preferredModelId
-        syncGpuPref()
         if (observeJob?.isActive == true) return
         observeJob = viewModelScope.launch {
+            prefsReady.await()
+            syncGpuPref()
             store.installed.collect { list ->
                 if (!visible) return@collect
                 val detectionModels = list
@@ -215,17 +240,21 @@ class DetectionViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun loadModel(id: String, force: Boolean) {
         val model = _state.value.models.firstOrNull { it.id == id } ?: return
-        val file = modelFile(model)
-        if (file == null || !file.exists() || file.length() == 0L) {
-            _state.update {
-                it.copy(engineLoading = false, engineInfo = null, engineError = "缺少 .tflite 模型文件，请重新下载该模型。")
-            }
-            return
-        }
-        if (!force && engine.isLoaded && engine.loadedModelPath == file.absolutePath) return
         loadJob?.cancel()
         val token = ++loadSeq
         loadJob = viewModelScope.launch {
+            // 文件存在性与大小检查涉及磁盘 stat，放到 IO 线程（F-22）
+            val file = withContext(Dispatchers.IO) {
+                modelFile(model)?.takeIf { it.exists() && it.length() > 0L }
+            }
+            if (token != loadSeq || !visible) return@launch
+            if (file == null) {
+                _state.update {
+                    it.copy(engineLoading = false, engineInfo = null, engineError = "缺少 .tflite 模型文件，请重新下载该模型。")
+                }
+                return@launch
+            }
+            if (!force && engine.isLoaded && engine.loadedModelPath == file.absolutePath) return@launch
             _state.update { it.copy(engineLoading = true, engineInfo = null, engineError = null) }
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             val result = withContext(Dispatchers.IO) {

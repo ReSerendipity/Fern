@@ -103,7 +103,9 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         }
         jobs[model.id] = viewModelScope.launch {
             try {
-                container.downloadManager.download(model, source) { p ->
+                // 首次访问会解析 filesDir 并构造 OkHttpClient，放到 IO 线程（F-22）
+                val downloadManager = withContext(Dispatchers.IO) { container.downloadManager }
+                downloadManager.download(model, source) { p ->
                     _downloads.update { map ->
                         val cur = map[model.id]
                         if (cur != null && cur.status == DownloadStatus.RUNNING) map + (model.id to cur.copy(progress = p)) else map

@@ -363,6 +363,30 @@ class ModelStoreTest {
     }
 
     @Test
+    fun corrupt_index_recovers_delisted_directory_model_from_backup() {
+        val filesDir = tmp.newFolder("files-corrupt-delisted")
+        val dir = File(filesDir, "models/legacy-model").apply { mkdirs() }
+        val entry = File(dir, "model.bin").apply { writeBytes(ByteArray(16) { 7 }) }
+        val record = InstalledModel(
+            id = "legacy-model", name = "Legacy Model", task = ModelTask.CLASSIFY,
+            formatId = ModelFormat.TFLITE.id, dir = dir.absolutePath, entryFile = entry.absolutePath,
+            sizeBytes = 16, addedAt = 123L, sourceLabel = "内置下载", summary = "旧版模型",
+            fromCatalog = true,
+        )
+        val store = newStore(filesDir)
+        writeInstalledJson(store, listOf(record))
+        File(store.rootDir, "installed.json").copyTo(File(store.rootDir, "installed.json.bak"), overwrite = true)
+        File(store.rootDir, "installed.json").writeText("{broken")
+
+        val reopened = newStore(filesDir)
+        val restored = reopened.installed.value.single()
+        assertEquals("legacy-model", restored.id)
+        assertEquals("本地恢复", restored.sourceLabel)
+        assertEquals(entry.absolutePath, restored.entryFile)
+        assertTrue(File(reopened.rootDir, "installed.json.corrupt").exists())
+    }
+
+    @Test
     fun index_write_failure_emits_user_visible_event() {
         val filesDir = tmp.newFolder("files-index-fail")
         val store = newStore(filesDir)

@@ -2,6 +2,7 @@ package com.reserendipity.fern.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -17,6 +18,7 @@ import com.reserendipity.fern.core.engine.onnx.parseStoredOnnxBackend
 import com.reserendipity.fern.core.model.ModelCatalog
 import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelTask
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,7 +61,10 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
 
     private val _state = MutableStateFlow(ClassifyUiState())
     val state: StateFlow<ClassifyUiState> = _state.asStateFlow()
-    private val prefs = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
+    // SharedPreferences 首次读写在 IO 线程完成，避免主线程磁盘访问（F-22）
+    private val prefsReady = CompletableDeferred<Unit>()
+    @Volatile
+    private var prefs: SharedPreferences? = null
 
     /** 设备是否具备 QNN NPU 平台前提（非 Qualcomm 设备 QNN 选项直接回退 CPU） */
     val supportsQnnNpu: Boolean get() = container.deviceCapability.supportsQnnNpu
@@ -67,32 +72,59 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     /** 设备是否探测到 OpenCL 厂商库（仅 UI 提示，实际加载失败由引擎回退 CPU） */
     val supportsOpenCl: Boolean get() = container.deviceCapability.supportsOpenCl
 
+    private data class SavedClassifyPrefs(
+        val liteRtGpu: Boolean,
+        val onnxBackend: OnnxExecutionBackend,
+    )
+
     init {
-        val storedBackend = prefs.getString(KEY_ONNX_BACKEND, null)
-        val savedBackend = parseStoredOnnxBackend(storedBackend)
-        // 旧版本可能保存过已移除的 AUTO / XNNPACK / NNAPI，读取时迁移写回 CPU，避免每次启动重复回退
-        if (storedBackend != null && storedBackend != savedBackend.name) {
-            prefs.edit().putString(KEY_ONNX_BACKEND, savedBackend.name).apply()
-        }
-        container.onnxClassifyEngine.backend = savedBackend
-        _state.update {
-            it.copy(
-                liteRtGpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false),
-                onnxBackend = savedBackend,
-            )
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val sp = app.getSharedPreferences(LiteRtPrefs.FILE, Context.MODE_PRIVATE)
+                prefs = sp
+                val storedBackend = sp.getString(KEY_ONNX_BACKEND, null)
+                val savedBackend = parseStoredOnnxBackend(storedBackend)
+                // 旧版本可能保存过已移除的 AUTO / XNNPACK / NNAPI，读取时迁移写回 CPU，避免每次启动重复回退
+                if (storedBackend != null && storedBackend != savedBackend.name) {
+                    sp.edit().putString(KEY_ONNX_BACKEND, savedBackend.name).apply()
+                }
+                SavedClassifyPrefs(
+                    liteRtGpu = sp.getBoolean(LiteRtPrefs.KEY_GPU, false),
+                    onnxBackend = savedBackend,
+                )
+            }
+            container.onnxClassifyEngine.backend = saved.onnxBackend
+            _state.update {
+                it.copy(
+                    liteRtGpu = saved.liteRtGpu,
+                    onnxBackend = saved.onnxBackend,
+                )
+            }
+            prefsReady.complete(Unit)
         }
     }
 
     /** 三个 LiteRT 页面共用同一 GPU 设置：进入页面时同步其他页面的切换结果。 */
-    private fun syncGpuPref() {
-        val gpu = prefs.getBoolean(LiteRtPrefs.KEY_GPU, false)
+    private suspend fun syncGpuPref() {
+        val gpu = withContext(Dispatchers.IO) {
+            prefs?.getBoolean(LiteRtPrefs.KEY_GPU, false) ?: false
+        }
         if (_state.value.liteRtGpu != gpu) _state.update { it.copy(liteRtGpu = gpu) }
+    }
+
+    private fun persistGpuPref(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsReady.await()
+            withContext(Dispatchers.IO) {
+                prefs?.edit()?.putBoolean(LiteRtPrefs.KEY_GPU, enabled)?.apply()
+            }
+        }
     }
 
     fun selectLiteRtGpu(enabled: Boolean) {
         if (_state.value.running || _state.value.engineLoading) return
         if (_state.value.liteRtGpu == enabled) return
-        prefs.edit().putBoolean(LiteRtPrefs.KEY_GPU, enabled).apply()
+        persistGpuPref(enabled)
         _state.update { it.copy(liteRtGpu = enabled, engineInfo = null, engineError = null, result = null) }
         val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
         if (model?.formatId == ModelFormat.TFLITE.id) loadModel(model.id, force = true)
@@ -114,9 +146,10 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
         visible = true
         unloadAfterRun = false
         pendingPreferredId = preferredModelId
-        syncGpuPref()
         if (observeJob?.isActive == true) return
         observeJob = viewModelScope.launch {
+            prefsReady.await()
+            syncGpuPref()
             store.installed.collect { list ->
                 if (!visible) return@collect
                 val classifyModels = list.filter {
@@ -165,7 +198,12 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
     fun selectOnnxBackend(backend: OnnxExecutionBackend) {
         if (_state.value.running) return
         if (backend == _state.value.onnxBackend) return
-        prefs.edit().putString(KEY_ONNX_BACKEND, backend.name).apply()
+        viewModelScope.launch {
+            prefsReady.await()
+            withContext(Dispatchers.IO) {
+                prefs?.edit()?.putString(KEY_ONNX_BACKEND, backend.name)?.apply()
+            }
+        }
         _state.update { it.copy(onnxBackend = backend, engineError = null, engineInfo = null, result = null) }
         val model = _state.value.models.firstOrNull { it.id == _state.value.selectedModelId }
         container.onnxClassifyEngine.backend = backend
@@ -232,26 +270,30 @@ class ImageClassifyViewModel(private val container: AppContainer) : ViewModel() 
             }
             return
         }
-        val file = modelFile(model)
-        if (file == null || !file.exists() || file.length() == 0L) {
-            val ext = when (model.formatId) {
-                ModelFormat.EXECUTORCH.id -> ".pte"
-                ModelFormat.ONNX.id -> ".onnx"
-                else -> ".tflite"
-            }
-            _state.update {
-                it.copy(
-                    engineLoading = false,
-                    engineInfo = null,
-                    engineError = "缺少 $ext 模型文件，请重新下载该模型。",
-                )
-            }
-            return
-        }
-        if (!force && engine.isLoaded && engine.loadedModelPath == file.absolutePath) return
         loadJob?.cancel()
         val token = ++loadSeq
         loadJob = viewModelScope.launch {
+            // 文件存在性与大小检查涉及磁盘 stat，放到 IO 线程（F-22）
+            val file = withContext(Dispatchers.IO) {
+                modelFile(model)?.takeIf { it.exists() && it.length() > 0L }
+            }
+            if (token != loadSeq || !visible) return@launch
+            if (file == null) {
+                val ext = when (model.formatId) {
+                    ModelFormat.EXECUTORCH.id -> ".pte"
+                    ModelFormat.ONNX.id -> ".onnx"
+                    else -> ".tflite"
+                }
+                _state.update {
+                    it.copy(
+                        engineLoading = false,
+                        engineInfo = null,
+                        engineError = "缺少 $ext 模型文件，请重新下载该模型。",
+                    )
+                }
+                return@launch
+            }
+            if (!force && engine.isLoaded && engine.loadedModelPath == file.absolutePath) return@launch
             _state.update { it.copy(engineLoading = true, engineInfo = null, engineError = null) }
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             val result = withContext(Dispatchers.IO) {

@@ -69,12 +69,13 @@ internal fun sanitizeImportName(raw: String, fallbackMills: Long = System.curren
  *  - filesDir/models/import_tmp/         导入暂存（与 imports 同分区，拷贝完 rename 落盘）
  *  - filesDir/models/installed.json       已安装索引
  */
-class ModelStore(context: Context) {
+class ModelStore(context: Context, initAsync: Boolean = false) {
 
-    private val root = File(context.filesDir, "models").apply { mkdirs() }
+    // context.filesDir 会做目录存在性检查并触发磁盘访问，延迟到后台初始化线程再解析（F-22）
+    private val root: File by lazy { File(context.filesDir, "models") }
 
-    /** 导入模型落盘目录（imports/），可供界面判断同名覆盖 */
-    val importsDir = File(root, "imports").apply { mkdirs() }
+    /** 导入模型落盘目录（imports/），可供界面判断同名覆盖；目录在后台初始化时创建 */
+    val importsDir: File by lazy { File(root, "imports") }
 
     /**
      * 导入暂存目录（F-08）：位于 filesDir 下、与 imports/ 同分区，拷贝完成后 rename 即可落盘，
@@ -82,7 +83,7 @@ class ModelStore(context: Context) {
      */
     val importStagingDir: File get() = File(root, "import_tmp").apply { mkdirs() }
 
-    private val indexFile = File(root, "installed.json")
+    private val indexFile: File by lazy { File(root, "installed.json") }
 
     private val _installed = MutableStateFlow<List<InstalledModel>>(emptyList())
     val installed: StateFlow<List<InstalledModel>> = _installed.asStateFlow()
@@ -93,7 +94,27 @@ class ModelStore(context: Context) {
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     init {
-        refresh()
+        // 生产环境传入 initAsync=true：目录创建与 installed.json 读取都会触发磁盘 IO，放到后台线程完成，
+        // 避免冷启动阻塞主线程（F-22）；纯 JVM 单测保持同步初始化，便于断言构造后的即时状态
+        if (initAsync) {
+            Thread({
+                runCatching {
+                    ensureDirs()
+                    refresh()
+                }.onFailure { Log.w(TAG, "模型索引后台初始化失败", it) }
+            }, "fern-model-init").apply {
+                isDaemon = true
+                start()
+            }
+        } else {
+            ensureDirs()
+            refresh()
+        }
+    }
+
+    private fun ensureDirs() {
+        if (!root.exists()) root.mkdirs()
+        if (!importsDir.exists()) importsDir.mkdirs()
     }
 
     val rootDir: File get() = root
@@ -114,9 +135,17 @@ class ModelStore(context: Context) {
                 return
             }
         }
+        // 保留一份最近成功读取的索引快照，索引被清空/损坏后可按其中的元数据回填已下架目录模型（F-10 增强）
+        if (indexed.isNotEmpty()) snapshotValidIndex()
         _installed.value = indexed
             .filter { isUsable(it) }
             .sortedByDescending { it.addedAt }
+    }
+
+    private fun snapshotValidIndex() {
+        runCatching {
+            indexFile.copyTo(File(root, "installed.json.bak"), overwrite = true)
+        }
     }
 
     /** 已登记模型是否仍可用于加载：入口非空；目录模型校验全部文件大小；导入的 ncnn 配对/ONNX 外置权重校验配套文件。 */
@@ -152,6 +181,7 @@ class ModelStore(context: Context) {
         source: DownloadSource,
         verifyDigest: Boolean = true,
     ): InstalledModel? {
+        ensureDirs()
         val dir = modelDir(model.id)
         val entry = File(dir, model.entryFile)
         if (!entry.exists() || entry.length() == 0L) return null
@@ -201,6 +231,7 @@ class ModelStore(context: Context) {
         finalName: String = tempFile.name,
         tfliteTask: ModelTask? = null,
     ): InstalledModel? {
+        ensureDirs()
         // 未识别的文件不落盘、不登记为模型
         if (probe.format == ModelFormat.UNKNOWN) {
             tempFile.delete()
@@ -384,7 +415,45 @@ class ModelStore(context: Context) {
                 addedAt = f.lastModified().takeIf { it > 0L } ?: now,
             )
         }
+        // 已从当前目录下架、但目录与文件仍在的模型（如早先下载的 MobileNetV2）：
+        // 若存在损坏索引备份 installed.json.corrupt，按其中的元数据核验目录/入口后回填（F-10 增强）
+        recovered += recoverDelistedFromBackup(recovered.mapTo(HashSet()) { it.id })
         return recovered.distinctBy { it.id }
+    }
+
+    /**
+     * 从 installed.json.bak / installed.json.corrupt 恢复已下架目录模型：
+     * 仅接受仓库根目录下一级子目录（排除 imports/ 与 import_tmp/），且入口文件必须实际存在、非空、
+     * 位于该模型目录内；避免仅凭旧索引把越界路径重新写回索引。
+     */
+    private fun recoverDelistedFromBackup(alreadyRecovered: Set<String>): List<InstalledModel> {
+        val candidates = listOf(
+            File(root, "installed.json.bak"),
+            File(root, "installed.json.corrupt"),
+        ).filter { it.exists() && it.length() > 0L }
+        if (candidates.isEmpty()) return emptyList()
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return emptyList()
+        val legacy = mutableListOf<InstalledModel>()
+        for (file in candidates) {
+            // 任一备份可解析即可；损坏备份（如当前失败的 installed.json.corrupt）跳过继续尝试下一份
+            runCatching { parseIndexFile(file) }.onSuccess { legacy += it }
+            if (legacy.isNotEmpty()) break
+        }
+        if (legacy.isEmpty()) return emptyList()
+        val out = mutableListOf<InstalledModel>()
+        for (m in legacy) {
+            if (m.id in alreadyRecovered) continue
+            val dir = File(m.dir)
+            val dirCanonical = runCatching { dir.canonicalFile }.getOrNull() ?: continue
+            if (dirCanonical.parentFile != rootCanonical) continue
+            if (dirCanonical.name == "imports" || dirCanonical.name == "import_tmp") continue
+            val entry = File(m.entryFile)
+            val entryCanonical = runCatching { entry.canonicalFile }.getOrNull() ?: continue
+            if (!entryCanonical.path.startsWith(dirCanonical.path + File.separator)) continue
+            if (!entry.exists() || entry.length() == 0L) continue
+            out += m.copy(sourceLabel = "本地恢复")
+        }
+        return out
     }
 
     /**
@@ -430,6 +499,7 @@ class ModelStore(context: Context) {
     fun reclassifyImportedTflite(): Boolean {
         if (importedTfliteReclassified) return false
         importedTfliteReclassified = true
+        ensureDirs()
         val current = readIndex()
         var changed = false
         val updated = current.map { m ->
@@ -492,38 +562,43 @@ class ModelStore(context: Context) {
     private fun readIndex(): List<InstalledModel> {
         if (!indexFile.exists()) return emptyList()
         return try {
-            val rootCanonical = root.canonicalFile
-            val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val id = o.optString("id")
-                if (id.isBlank()) return@mapNotNull null
-                val dir = o.optString("dir")
-                val entryFile = o.optString("entryFile")
-                // 防御被篡改/损坏的索引：dir 与 entryFile 只要有一个不在仓库根目录下就丢弃记录（F-10），
-                // 下次写索引时这些脏记录自然被清理，后续 delete() 也不会再接触仓库外路径
-                if (!isUnderRoot(rootCanonical, dir) || !isUnderRoot(rootCanonical, entryFile)) {
-                    Log.w(TAG, "忽略越界索引记录：id=$id dir=$dir entryFile=$entryFile")
-                    return@mapNotNull null
-                }
-                InstalledModel(
-                    id = id,
-                    name = o.optString("name"),
-                    task = runCatching { ModelTask.valueOf(o.optString("task")) }.getOrDefault(ModelTask.GENERIC),
-                    formatId = o.optString("formatId"),
-                    dir = dir,
-                    entryFile = entryFile,
-                    sizeBytes = o.optLong("sizeBytes"),
-                    addedAt = o.optLong("addedAt"),
-                    sourceLabel = o.optString("sourceLabel"),
-                    summary = o.optString("summary"),
-                    fromCatalog = o.optBoolean("fromCatalog", false),
-                )
-            }
+            parseIndexFile(indexFile)
         } catch (e: Exception) {
             Log.w(TAG, "installed.json 解析失败，按空索引处理", e)
             runCatching { indexFile.copyTo(File(root, "installed.json.corrupt"), overwrite = true) }
             emptyList()
+        }
+    }
+
+    /** 解析索引文件并过滤越界记录；读取失败抛出异常，由调用方决定备份/忽略。 */
+    private fun parseIndexFile(file: File): List<InstalledModel> {
+        val rootCanonical = root.canonicalFile
+        val arr = JSONArray(file.readText(Charsets.UTF_8))
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            val dir = o.optString("dir")
+            val entryFile = o.optString("entryFile")
+            // 防御被篡改/损坏的索引：dir 与 entryFile 只要有一个不在仓库根目录下就丢弃记录（F-10），
+            // 下次写索引时这些脏记录自然被清理，后续 delete() 也不会再接触仓库外路径
+            if (!isUnderRoot(rootCanonical, dir) || !isUnderRoot(rootCanonical, entryFile)) {
+                Log.w(TAG, "忽略越界索引记录：id=$id dir=$dir entryFile=$entryFile")
+                return@mapNotNull null
+            }
+            InstalledModel(
+                id = id,
+                name = o.optString("name"),
+                task = runCatching { ModelTask.valueOf(o.optString("task")) }.getOrDefault(ModelTask.GENERIC),
+                formatId = o.optString("formatId"),
+                dir = dir,
+                entryFile = entryFile,
+                sizeBytes = o.optLong("sizeBytes"),
+                addedAt = o.optLong("addedAt"),
+                sourceLabel = o.optString("sourceLabel"),
+                summary = o.optString("summary"),
+                fromCatalog = o.optBoolean("fromCatalog", false),
+            )
         }
     }
 
@@ -557,6 +632,13 @@ class ModelStore(context: Context) {
      */
     private fun saveIndex(list: List<InstalledModel>): Boolean {
         return try {
+            // 覆盖前保留一份最近一次可解析的索引，供索引损坏后回填已下架目录模型元数据（F-10 增强）
+            runCatching {
+                if (indexFile.exists()) {
+                    JSONArray(indexFile.readText(Charsets.UTF_8))
+                    indexFile.copyTo(File(root, "installed.json.bak"), overwrite = true)
+                }
+            }
             val arr = JSONArray()
             list.forEach { m ->
                 val o = JSONObject()

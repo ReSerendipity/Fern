@@ -377,12 +377,16 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
             stopPlayback()
         } else {
             val path = s.ttsWavPath ?: return
-            val f = File(path)
-            if (!f.exists()) {
-                _state.update { it.copy(ttsWavPath = null, ttsError = "音频文件已被清理，请重新合成") }
-                return
+            viewModelScope.launch {
+                val f = File(path)
+                // 文件存在性检查放到 IO 线程，避免主线程磁盘访问（F-22）
+                val exists = withContext(Dispatchers.IO) { f.exists() }
+                if (!exists) {
+                    _state.update { it.copy(ttsWavPath = null, ttsError = "音频文件已被清理，请重新合成") }
+                    return@launch
+                }
+                if (!_state.value.isPlaying) startPlayback(f)
             }
-            startPlayback(f)
         }
     }
 
