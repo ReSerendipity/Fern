@@ -21,12 +21,23 @@ import kotlin.math.min
  */
 class AudioRecorder(private val context: Context) {
 
+    @Volatile
     private var record: AudioRecord? = null
+
+    @Volatile
     private var thread: Thread? = null
 
     private val pcm = ShortArray(MAX_SAMPLES)
     @Volatile private var count = 0
     @Volatile private var active = false
+
+    /**
+     * 录音线程读到的持久性错误（如麦克风被其他应用抢占 / 设备断开）；正常停止或取消时为 null。
+     * stop() 之后可读取该字段：非空时 UI 应优先提示录音失败原因，而不是「录音太短」。
+     */
+    @Volatile
+    var readError: String? = null
+        private set
 
     private val _recording = MutableStateFlow(false)
     val recording: StateFlow<Boolean> = _recording.asStateFlow()
@@ -64,6 +75,7 @@ class AudioRecorder(private val context: Context) {
         }
 
         count = 0
+        readError = null
         _reachedLimit.value = false
         _amplitude.value = 0f
         _elapsedMs.value = 0L
@@ -84,7 +96,26 @@ class AudioRecorder(private val context: Context) {
             try {
                 while (active) {
                     val n = rec.read(raw, 0, raw.size)
-                    if (n <= 0) continue
+                    if (n < 0) {
+                        // 持久性错误（ERROR_DEAD_OBJECT=-6 / ERROR_INVALID_OPERATION=-3 等）：
+                        // 继续读只会空转占满 CPU，记录原因后结束；正常停止时 stop() 已先把
+                        // active 置 false，不会在此误报（F-07）
+                        if (active) {
+                            readError = when (n) {
+                                AudioRecord.ERROR_INVALID_OPERATION -> "麦克风不可用（录音状态异常）"
+                                AudioRecord.ERROR_DEAD_OBJECT -> "麦克风被其他应用占用或设备已断开"
+                                AudioRecord.ERROR_BAD_VALUE -> "录音参数无效"
+                                else -> "录音读取失败（错误码 $n）"
+                            }
+                        }
+                        active = false
+                        break
+                    }
+                    if (n == 0) {
+                        // 偶发返回 0 字节：短暂让出 CPU，避免空转（F-07）
+                        Thread.sleep(2)
+                        continue
+                    }
                     val remain = MAX_SAMPLES - count
                     if (remain > 0) {
                         val take = min(n, remain)
@@ -118,12 +149,13 @@ class AudioRecorder(private val context: Context) {
     /** 结束录音并返回 16 kHz float PCM；没有有效数据时返回空数组。 */
     fun stop(): FloatArray {
         val rec = record
+        val t = thread
         active = false
-        thread?.let { t -> runCatching { t.join(800) } }
-        if (rec != null) {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
-        }
+        // 先 stop() 唤醒阻塞在 read() 上的采集线程，再短暂 join，最后才 release（F-03）：
+        // 调用线程最多等待 200ms，不再出现原来「join 800ms 且先 join 后 stop」的阻塞
+        if (rec != null) runCatching { rec.stop() }
+        if (t != null && t !== Thread.currentThread()) runCatching { t.join(200) }
+        if (rec != null) runCatching { rec.release() }
         record = null
         thread = null
         _recording.value = false

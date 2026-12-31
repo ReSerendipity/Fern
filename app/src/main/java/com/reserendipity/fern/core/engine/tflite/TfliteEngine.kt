@@ -216,8 +216,9 @@ class TfliteEngine(private val context: Context? = null) : ImageClassifyEngine {
 
     override fun classify(bitmap: Bitmap): ClassifyResult = synchronized(lock) {
         val preStart = System.nanoTime()
-        val pixels = TfliteImagePreprocess.centerCropAndResize(bitmap, inputWidth, inputHeight)
+        // 先确认模型输入契约已就绪再裁剪（未加载时 inputWidth/Height 为 0，先裁剪会触发原生报错/无谓开销）（F-17）
         val spec = inputSpec ?: error("LiteRT 模型尚未加载")
+        val pixels = TfliteImagePreprocess.centerCropAndResize(bitmap, inputWidth, inputHeight)
 
         val gpuSession = gpu
         if (gpuSession != null) {

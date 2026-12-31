@@ -53,6 +53,8 @@ data class GenStats(
     val promptMs: Long,
     val genMs: Long,
     val cancelled: Boolean,
+    /** 是否因超出上下文预算被原生侧做了兜底截断（正常路径由 Kotlin 侧消息级预裁剪避免） */
+    val truncated: Boolean = false,
 ) {
     val tokensPerSec: Double get() = if (genMs > 0) genTokens * 1000.0 / genMs else 0.0
     val promptTokensPerSec: Double get() = if (promptMs > 0) promptTokens * 1000.0 / promptMs else 0.0
@@ -91,7 +93,11 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         val nUbatch: Int,
     )
 
+    // 原生句柄是永不复用的自增 id（见 llama_jni.cpp 句柄表）；cancel() 可从其他线程读取，必须 @Volatile
+    @Volatile
     private var handle: Long = 0L
+
+    @Volatile
     private var nativeKind: NativeKind = NativeKind.CPU
     private var loadedBackendChoice: GgufBackend = GgufBackend.AUTO
 
@@ -244,6 +250,20 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
         }
     }
 
+    /**
+     * 按「整条消息」粒度裁剪历史，使 system + 历史 + 本轮提问渲染后的 prompt 不超出上下文预算。
+     * 只从最旧的历史消息开始整条丢弃（至少保留最后一条，即本轮用户提问），不拆 system 消息，
+     * 从而避免原生侧 token 级兜底截断把 chat template 头部切掉。
+     */
+    fun trimHistory(
+        systemPrompt: String,
+        history: List<ChatTurn>,
+        maxReplyTokens: Int = DEFAULT_MAX_TOKENS,
+    ): List<ChatTurn> {
+        val nCtx = modelInfo?.nCtx?.takeIf { it > 0 } ?: DEFAULT_CONTEXT
+        return trimHistoryForContext(systemPrompt, history, nCtx, maxReplyTokens)
+    }
+
     /** 请求中止当前生成（可从其他线程调用）。 */
     fun cancel() {
         val h = handle
@@ -326,6 +346,7 @@ class LlamaEngine(private val snapdragonRuntimeAllowed: Boolean = true) {
                 promptMs = o.optLong("promptMs"),
                 genMs = o.optLong("genMs"),
                 cancelled = o.optBoolean("cancelled"),
+                truncated = o.optBoolean("truncated"),
             )
         } catch (_: Exception) {
             GenStats(0, 0, 0, 0, false)

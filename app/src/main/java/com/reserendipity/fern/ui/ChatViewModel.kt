@@ -128,9 +128,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(ggufBackend = backend) }
         val id = s.modelId
         if (s.formatId == ModelFormat.GGUF.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
-            container.llamaEngine.unload()
             _state.update { it.copy(loadStatus = LoadStatus.IDLE, modelInfo = null, messages = emptyList()) }
-            ensureModel(id)
+            reloadAfterBackendChange(id) { container.llamaEngine.unload() }
         }
     }
 
@@ -142,9 +141,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(litertLmGpu = enabled) }
         val id = s.modelId
         if (s.formatId == ModelFormat.LITERT_LM.id && s.loadStatus == LoadStatus.READY && id.isNotBlank()) {
-            container.litertLmEngine.unload()
             _state.update { it.copy(loadStatus = LoadStatus.IDLE, modelInfo = null, messages = emptyList()) }
-            ensureModel(id)
+            reloadAfterBackendChange(id) { container.litertLmEngine.unload() }
+        }
+    }
+
+    /**
+     * 后端选项变更后的重载：旧引擎的原生上下文释放（mmap 解除 / GPU / DSP 内存回收）耗时，
+     * 统一放到 IO 线程完成后再触发 ensureModel，避免阻塞主线程；同时取消旧 loadJob 并保持
+     * 「卸载完成 → 再加载」严格串行，防止异步卸载晚于新模型加载的竞态。
+     */
+    private fun reloadAfterBackendChange(modelId: String, release: () -> Unit) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { release() } }
+            loadJob = null
+            ensureModel(modelId)
         }
     }
 
@@ -356,14 +368,19 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             )
                         }
                         else -> {
+                            val sys = if (container.llamaEngine.isQwen3() && s.ggufDisableThinking) {
+                                LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK
+                            } else {
+                                LlamaEngine.SYSTEM_PROMPT_ZH
+                            }
+                            // 按「整条消息」粒度先裁剪历史，避免原生侧 token 级兜底截断切掉 chat template 头
+                            val trimmedHistory = container.llamaEngine.trimHistory(sys, history)
+                            if (trimmedHistory.size < history.size) {
+                                Log.i("ChatViewModel", "history trimmed for context: ${history.size} -> ${trimmedHistory.size}")
+                            }
                             val turns = buildList {
-                                val sys = if (container.llamaEngine.isQwen3() && s.ggufDisableThinking) {
-                                    LlamaEngine.SYSTEM_PROMPT_ZH_NO_THINK
-                                } else {
-                                    LlamaEngine.SYSTEM_PROMPT_ZH
-                                }
                                 add(ChatTurn("system", sys))
-                                addAll(history)
+                                addAll(trimmedHistory)
                             }
                             val prompt = container.llamaEngine.buildPrompt(turns, disableThinking = s.ggufDisableThinking)
                             container.llamaEngine.generate(prompt, GenParams(maxTokens = LlamaEngine.DEFAULT_MAX_TOKENS), onPiece)

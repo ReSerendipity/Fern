@@ -66,12 +66,15 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     private var prepareJob: Job? = null
     private var generateJob: Job? = null
+    @Volatile
     private var screenVisible = false
     @Volatile
     private var releaseAfterGeneration = false
 
     fun onScreenVisible() {
         screenVisible = true
+        // 回到页面即作废「离开期间生成结束后释放」的挂起标记，避免上次停留遗留的标记在下次生成后误释放（F-11）
+        releaseAfterGeneration = false
         refreshModels()
         maybePreload()
     }
@@ -373,12 +376,18 @@ class T2iViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun releaseEngineAsync() {
         viewModelScope.launch(Dispatchers.IO) {
+            // 调度期间页面已重新可见或又开始生成：放弃本次释放，保持已加载的上下文
+            if (screenVisible || _state.value.processing) return@launch
             engine.release()
             _state.update {
                 if (it.processing) it else it.copy(
                     modelStatus = if (it.models.isEmpty()) T2iModelStatus.NO_MODEL else T2iModelStatus.NOT_LOADED,
                     modelStatusText = if (it.models.isEmpty()) "未安装文生图模型" else "模型未加载（进入页面自动加载）",
                 )
+            }
+            // 释放期间页面已重新可见：立刻补一次预加载，不会停在「模型未加载（进入页面自动加载）」（F-11）
+            if (screenVisible && !_state.value.processing) {
+                maybePreload()
             }
         }
     }

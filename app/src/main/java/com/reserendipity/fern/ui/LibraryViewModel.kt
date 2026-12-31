@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.reserendipity.fern.AppContainer
 import com.reserendipity.fern.core.data.DownloadManager
 import com.reserendipity.fern.core.data.InstalledModel
+import com.reserendipity.fern.core.data.sanitizeImportName
 import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
 import com.reserendipity.fern.core.model.ModelCatalog
@@ -16,6 +17,7 @@ import com.reserendipity.fern.core.model.ModelFormat
 import com.reserendipity.fern.core.model.ModelProbe
 import com.reserendipity.fern.core.model.ModelTask
 import com.reserendipity.fern.core.model.ProbeResult
+import com.reserendipity.fern.core.model.TfliteTaskProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -170,14 +172,22 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             totalBytes += size
         }
         if (totalBytes <= 0L) return null
-        val freeBytes = runCatching { StatFs(container.cacheDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        // 按模型仓库所在分区（filesDir）的可用空间判断，与暂存目录同分区（F-08）
+        val freeBytes = runCatching { StatFs(container.modelStore.rootDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
         val margin = 64L * 1024 * 1024
         if (freeBytes >= totalBytes + margin) return null
         return "剩余存储空间不足：所选文件约 ${ModelProbe.formatBytes(totalBytes)}，" +
             "当前可用 ${ModelProbe.formatBytes(freeBytes)}，请清理空间后重试"
     }
 
-    private fun copyToTemp(uri: Uri, tmpDir: File): Pair<String, File> {
+    /**
+     * 把所选文件拷到仓库同分区暂存目录（F-08：不再走 cacheDir 中转），文件保留最终文件名，
+     * 因为 [ModelProbe.probe] 依赖扩展名识别 ncnn / MNN / .pte / .onnx.data 等格式；
+     * 「未完成」状态由暂存目录本身表达，落盘时同一分区 rename 到 imports/ 即可。
+     * 文件名走与 ModelStore 共用的 [sanitizeImportName]；同批次重名文件放到独立子目录，
+     * 避免拷贝阶段互相覆盖（落盘后仍按原名导入）。
+     */
+    private fun copyToTemp(uri: Uri, stagingDir: File): Pair<String, File> {
         val context = container.appContext
         val resolver = context.contentResolver
         var displayName = "model_${System.currentTimeMillis()}.bin"
@@ -189,11 +199,10 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
-        val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_").trim().ifBlank { "model_${System.currentTimeMillis()}.bin" }
-        val first = File(tmpDir, safeName)
-        // 同批次重名文件放到独立的临时子目录，避免拷贝阶段互相覆盖（落盘后仍按原名导入）
+        val safeName = sanitizeImportName(displayName)
+        val first = File(stagingDir, safeName)
         val tmpFile = if (first.exists()) {
-            val dupDir = File.createTempFile("import_", "", tmpDir).apply {
+            val dupDir = File.createTempFile("import_", "", stagingDir).apply {
                 delete()
                 mkdirs()
             }
@@ -209,13 +218,14 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun importBlocking(uris: List<Uri>): ImportOutcome {
         checkFreeSpace(uris)?.let { return ImportOutcome("", null, null, it) }
-        val tmpDir = File(container.cacheDir, "import_tmp").apply { mkdirs() }
-        // 清理上次失败/取消留下的临时文件，避免旧的 .onnx.data 被误当成本次导入的配套权重
-        tmpDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        // 暂存目录与 imports/ 同在 filesDir/models 下：拷贝完成后 rename 落盘，峰值不占双倍空间
+        val stagingDir = container.modelStore.importStagingDir
+        // 清理上次失败/取消留下的暂存文件，避免旧的 .onnx.data 被误当成本次导入的配套权重
+        stagingDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
 
         val copied = mutableListOf<Pair<String, File>>()
         for (uri in uris) {
-            val (name, tmp) = copyToTemp(uri, tmpDir)
+            val (name, tmp) = copyToTemp(uri, stagingDir)
             copied += name to tmp
         }
         // ONNX 外置权重（*.onnx.data）放到最后处理，确保同名 .onnx 已先登记
@@ -230,7 +240,22 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                 continue
             }
             val probe = ModelProbe.probe(tmpFile)
-            val installed = container.modelStore.registerImport(tmpFile, probe)
+            // TfliteTaskProbe 会构造解释器，耗时较长：在 ModelStore 锁外预探测（F-21）
+            val tfliteTask = if (probe.format == ModelFormat.TFLITE) {
+                TfliteTaskProbe.probeFile(tmpFile).getOrNull()
+            } else {
+                null
+            }
+            val willOverwrite = File(container.modelStore.importsDir, safeName).exists()
+            val installed = container.modelStore.registerImport(
+                tempFile = tmpFile,
+                probe = probe,
+                finalName = safeName,
+                tfliteTask = tfliteTask,
+            )
+            if (installed != null && willOverwrite) {
+                _events.tryEmit("已覆盖同名导入文件「$safeName」")
+            }
             outcomes += ImportOutcome(safeName, probe, installed, null)
         }
         for ((safeName, tmpFile) in dataFiles) {
@@ -240,7 +265,15 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                 continue
             }
             val probe = ModelProbe.probe(tmpFile)
-            val installed = container.modelStore.registerImport(tmpFile, probe)
+            val willOverwrite = File(container.modelStore.importsDir, safeName).exists()
+            val installed = container.modelStore.registerImport(
+                tempFile = tmpFile,
+                probe = probe,
+                finalName = safeName,
+            )
+            if (installed != null && willOverwrite) {
+                _events.tryEmit("已覆盖同名导入文件「$safeName」")
+            }
             if (installed != null) {
                 val baseProbe = runCatching { ModelProbe.probe(File(installed.entryFile)) }.getOrNull() ?: probe
                 outcomes += ImportOutcome(safeName, baseProbe, installed, null)

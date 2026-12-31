@@ -235,14 +235,23 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun cancelRecording() {
-        runCatching { recorder.cancel() }
+        // stop()/release 可能阻塞数百毫秒（等采集线程退出），放到 IO 线程执行，主线程立即更新界面
         _state.update { it.copy(recordError = "已取消录音") }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { recorder.cancel() } }
     }
 
     fun stopRecordingAndTranscribe() {
         if (_state.value.isTranscribing) return
         viewModelScope.launch {
             val samples = withContext(Dispatchers.Default) { recorder.stop() }
+            // 录音线程遇到持久性读错误（麦克风被占用 / 设备断开）时优先报真实原因，而不是「录音太短」
+            val readError = recorder.readError
+            if (readError != null && samples.size < AudioRecorder.SAMPLE_RATE / 5) {
+                _state.update {
+                    it.copy(recordError = "$readError，请检查麦克风后重试", transcript = "", transcriptMeta = "")
+                }
+                return@launch
+            }
             if (samples.size < AudioRecorder.SAMPLE_RATE / 5) {
                 _state.update { it.copy(recordError = "录音太短（不足 0.2 秒），请按住说久一点", transcript = "", transcriptMeta = "") }
                 return@launch
@@ -332,12 +341,12 @@ class SpeechViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         stopPlayback()
-        _state.update { it.copy(isSynthesizing = true, ttsError = null) }
+        _state.update { it.copy(isSynthesizing = true, ttsError = null, ttsWavPath = null) }
         viewModelScope.launch {
             val outDir = File(container.cacheDir, "tts").apply { mkdirs() }
-            // 清理旧文件，只保留最近几次合成结果
+            // 只保留本次合成产生的唯一 WAV：先删掉全部旧文件，缓存目录不会随使用无限堆积（F-09）
             runCatching {
-                outDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(4)?.forEach { it.delete() }
+                outDir.listFiles()?.forEach { it.delete() }
             }
             val out = File(outDir, "fern_tts_${System.currentTimeMillis()}.wav")
             val cur = _state.value

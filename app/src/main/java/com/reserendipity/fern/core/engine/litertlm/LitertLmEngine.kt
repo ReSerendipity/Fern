@@ -32,7 +32,11 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class LitertLmEngine(private val cacheDir: File) {
 
+    // generate()/cancel() 会在其他线程读取，必须可见（isLoaded 也会在 UI 线程调用）
+    @Volatile
     private var engine: Engine? = null
+
+    @Volatile
     private var conversation: Conversation? = null
     private var systemPrompt: String = ""
     private var maxOutputTokens: Int = DEFAULT_MAX_TOKENS
@@ -116,10 +120,17 @@ class LitertLmEngine(private val cacheDir: File) {
             cacheDir = cacheDir.absolutePath,
         )
         val eng = Engine(cfg)
-        eng.initialize()
-        val conv = createConversation(eng, systemPrompt, maxNumTokens)
-        engine = eng
-        conversation = conv
+        try {
+            eng.initialize()
+            val conv = createConversation(eng, systemPrompt, maxNumTokens)
+            engine = eng
+            conversation = conv
+        } catch (t: Throwable) {
+            // initialize() 成功但 createConversation() 失败时，Engine 的原生资源已分配，
+            // 必须显式关闭，否则泄漏（F-05）
+            runCatching { eng.close() }.onFailure { Log.w(TAG, "engine close after failed load failed", it) }
+            throw t
+        }
         this.systemPrompt = systemPrompt
         this.maxOutputTokens = minOf(DEFAULT_MAX_TOKENS, maxNumTokens / 2)
         loadedPath = path
@@ -144,9 +155,17 @@ class LitertLmEngine(private val cacheDir: File) {
     fun resetConversation(initialTurns: List<Pair<String, String>> = emptyList()) {
         val eng = engine ?: return
         val old = conversation
-        conversation = null
-        runCatching { old?.close() }
-        conversation = createConversation(eng, systemPrompt, contextTokens, initialTurns)
+        val fresh = try {
+            createConversation(eng, systemPrompt, contextTokens, initialTurns)
+        } catch (t: Throwable) {
+            // 重建失败：旧会话已不可继续用，整体卸载避免留下「engine 非空、conversation 为空」的
+            // 半加载状态（此后 generate 报「模型未加载」且重进页面会被 isLoaded 误判为已加载）
+            Log.w(TAG, "resetConversation failed, unload engine", t)
+            freeLocked()
+            return
+        }
+        conversation = fresh
+        runCatching { old?.close() }.onFailure { Log.w(TAG, "old conversation close failed", it) }
         Log.d(TAG, "resetConversation: turns=${initialTurns.size}")
     }
 

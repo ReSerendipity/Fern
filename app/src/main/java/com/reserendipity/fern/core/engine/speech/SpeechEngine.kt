@@ -41,9 +41,12 @@ data class TtsResult(
  */
 class SpeechEngine {
 
+    // isAsrLoaded / isTtsLoaded 会在 UI 线程读取，必须可见
+    @Volatile
     private var recognizer: OfflineRecognizer? = null
     private var recognizerDir: String? = null
 
+    @Volatile
     private var tts: OfflineTts? = null
     private var ttsDir: String? = null
 
@@ -101,20 +104,24 @@ class SpeechEngine {
         require(samples.isNotEmpty()) { "录音为空" }
         val start = System.currentTimeMillis()
         val stream = rec.createStream()
-        stream.acceptWaveform(samples, sampleRate)
-        rec.decode(stream)
-        val result = rec.getResult(stream)
-        stream.release()
-        val elapsed = System.currentTimeMillis() - start
-        val rawText = stripTags(result.text)
-        return AsrResult(
-            text = if (isPunctuationOnly(rawText)) "" else rawText,
-            lang = stripTags(result.lang),
-            emotion = stripTags(result.emotion),
-            event = stripTags(result.event),
-            isAsr = true,
-            elapsedMs = elapsed,
-        )
+        try {
+            stream.acceptWaveform(samples, sampleRate)
+            rec.decode(stream)
+            val result = rec.getResult(stream)
+            val elapsed = System.currentTimeMillis() - start
+            val rawText = stripTags(result.text)
+            return AsrResult(
+                text = if (isPunctuationOnly(rawText)) "" else rawText,
+                lang = stripTags(result.lang),
+                emotion = stripTags(result.emotion),
+                event = stripTags(result.event),
+                isAsr = true,
+                elapsedMs = elapsed,
+            )
+        } finally {
+            // 解码/取结果抛错时也必须释放原生 stream，否则每次失败泄漏一块原生内存（F-04）
+            runCatching { stream.release() }
+        }
     }
 
     // ------------------------------------------------------------------ TTS
@@ -182,6 +189,11 @@ class SpeechEngine {
         require(clean.isNotEmpty()) { "朗读文本为空" }
         val start = System.currentTimeMillis()
         val safeSpeed = speed.coerceIn(0.5f, 2.0f)
+        // 说话人编号必须落在模型声明的范围内，否则 sherpa-onnx JNI 层直接越界（F-17）
+        val speakers = runCatching { engine.numSpeakers() }.getOrDefault(0)
+        require(speakers <= 0 || sid in 0 until speakers) {
+            "说话人编号超出范围：$sid（模型共 $speakers 个说话人）"
+        }
         val audio = engine.generate(clean, sid, safeSpeed)
         val elapsed = System.currentTimeMillis() - start
         outWav.parentFile?.mkdirs()

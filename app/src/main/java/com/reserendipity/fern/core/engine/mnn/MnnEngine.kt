@@ -21,6 +21,8 @@ import java.io.File
  */
 class MnnEngine {
 
+    // 原生句柄是永不复用的自增 id（mnn_jni.cpp 句柄表）；cancel() 可从其他线程读取，必须 @Volatile
+    @Volatile
     private var handle: Long = 0L
 
     @Volatile

@@ -20,16 +20,65 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Locale
 
+/** 导入文件名里的路径分隔符与文件系统非法字符（含控制字符） */
+private val ILLEGAL_NAME_CHARS = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F\\u007F]")
+private const val MAX_IMPORT_NAME_BYTES = 200
+private const val MAX_EXT_CHARS = 16
+
+/**
+ * 规范化导入文件名（F-10）：
+ *  - 替换路径分隔符与非法字符为 `_`；
+ *  - 去掉首尾空白与点，拒绝 `.` / `..` / 空名（回退为 `model_<ts>.bin`）；
+ *  - 按 UTF-8 字节数限长 [MAX_IMPORT_NAME_BYTES]，保留扩展名，截断时不切断多字节字符 / 代理对。
+ * 返回值始终非空，可直接作为 imports/ 下的安全文件名；ModelStore 与 LibraryViewModel 共用同一实现。
+ */
+internal fun sanitizeImportName(raw: String, fallbackMills: Long = System.currentTimeMillis()): String {
+    val fallback = "model_$fallbackMills.bin"
+    val replaced = raw.trim().replace(ILLEGAL_NAME_CHARS, "_")
+    val name = replaced.trim().trim('.', ' ').trim()
+    if (name.isEmpty() || name == "." || name == "..") return fallback
+    if (name.toByteArray(Charsets.UTF_8).size <= MAX_IMPORT_NAME_BYTES) return name
+    val dot = name.lastIndexOf('.')
+    val ext = if (dot > 0 && name.length - dot <= MAX_EXT_CHARS) name.substring(dot) else ""
+    val base = if (ext.isEmpty()) name else name.substring(0, dot)
+    val budget = MAX_IMPORT_NAME_BYTES - ext.toByteArray(Charsets.UTF_8).size
+    val kept = StringBuilder()
+    var used = 0
+    var i = 0
+    while (i < base.length) {
+        val cp = base.codePointAt(i)
+        val chars = Character.charCount(cp)
+        val piece = base.substring(i, i + chars)
+        val bytes = piece.toByteArray(Charsets.UTF_8).size
+        if (used + bytes > budget) break
+        kept.append(piece)
+        used += bytes
+        i += chars
+    }
+    val trimmedBase = kept.toString().trimEnd('.', ' ')
+    return (if (trimmedBase.isEmpty()) "model" else trimmedBase) + ext
+}
+
 /**
  * 本机模型仓库：
  *  - filesDir/models/<catalogModelId>/   内置下载的目录模型
  *  - filesDir/models/imports/<文件名>     用户通过系统文件选择器导入的模型
+ *  - filesDir/models/import_tmp/         导入暂存（与 imports 同分区，拷贝完 rename 落盘）
  *  - filesDir/models/installed.json       已安装索引
  */
 class ModelStore(context: Context) {
 
     private val root = File(context.filesDir, "models").apply { mkdirs() }
-    private val importsDir = File(root, "imports").apply { mkdirs() }
+
+    /** 导入模型落盘目录（imports/），可供界面判断同名覆盖 */
+    val importsDir = File(root, "imports").apply { mkdirs() }
+
+    /**
+     * 导入暂存目录（F-08）：位于 filesDir 下、与 imports/ 同分区，拷贝完成后 rename 即可落盘，
+     * 峰值只占一份空间；不要用 cacheDir（可能位于不同分区，且系统可随时清理）。
+     */
+    val importStagingDir: File get() = File(root, "import_tmp").apply { mkdirs() }
+
     private val indexFile = File(root, "installed.json")
 
     private val _installed = MutableStateFlow<List<InstalledModel>>(emptyList())
@@ -112,23 +161,32 @@ class ModelStore(context: Context) {
             },
             fromCatalog = true,
         )
-        saveIndex(readIndex().filter { it.id != model.id } + record)
+        if (!saveIndex(readIndex().filter { it.id != model.id } + record)) {
+            Log.w(TAG, "registerCatalog 索引写入失败：${model.id}")
+        }
         refresh()
         return record
     }
 
     /**
-     * 导入单个文件（ContentResolver 已把它拷到 cacheDir 的临时文件）。
-     * 移动到 filesDir/models/imports/ 后登记。同名文件会覆盖旧导入。
+     * 登记单个导入文件（ModelStore 层再做一次文件名净化，防止绕过 UI 直接调用时注入路径）。
+     * [tempFile] 为暂存文件（`<name>.part` 或测试传入的任意临时文件），[finalName] 为落盘文件名
+     * （缺省取 tempFile.name）；[tfliteTask] 为调用方在锁外预探测的任务类型（F-21），
+     * 为 null 且格式为 TFLITE 时再在锁内自行探测以保持旧调用兼容。同名文件会覆盖旧导入。
      */
     @Synchronized
-    fun registerImport(tempFile: File, probe: ProbeResult): InstalledModel? {
+    fun registerImport(
+        tempFile: File,
+        probe: ProbeResult,
+        finalName: String = tempFile.name,
+        tfliteTask: ModelTask? = null,
+    ): InstalledModel? {
         // 未识别的文件不落盘、不登记为模型
         if (probe.format == ModelFormat.UNKNOWN) {
             tempFile.delete()
             return null
         }
-        val safeName = tempFile.name.ifBlank { "model_${System.currentTimeMillis()}.bin" }
+        val safeName = sanitizeImportName(finalName)
         val target = File(importsDir, safeName)
         if (target.absolutePath != tempFile.absolutePath) {
             if (target.exists()) target.delete()
@@ -172,12 +230,13 @@ class ModelStore(context: Context) {
                 summary = "ncnn 单文件导入（需与同名 .param / .bin 一起导入，建议用内置下载）"
             }
         } else {
-            val tfliteTask = if (probe.format == ModelFormat.TFLITE) {
-                TfliteTaskProbe.probeFile(target).getOrNull() ?: ModelTask.GENERIC
+            // 优先用调用方在锁外预探测的结果（构造 TFLITE Interpreter 较慢，不应占着 ModelStore 锁）
+            val tfliteResolved = if (probe.format == ModelFormat.TFLITE) {
+                tfliteTask ?: TfliteTaskProbe.probeFile(target).getOrNull() ?: ModelTask.GENERIC
             } else null
             task = when {
                 probe.format == ModelFormat.GGUF || probe.format == ModelFormat.LITERT_LM -> ModelTask.CHAT
-                probe.format == ModelFormat.TFLITE -> tfliteTask ?: ModelTask.GENERIC
+                probe.format == ModelFormat.TFLITE -> tfliteResolved ?: ModelTask.GENERIC
                 probe.format == ModelFormat.EXECUTORCH || probe.format == ModelFormat.ONNX -> ModelTask.CLASSIFY
                 else -> ModelTask.GENERIC
             }
@@ -212,9 +271,9 @@ class ModelStore(context: Context) {
             summary = summary,
             fromCatalog = false,
         )
-        saveIndex(
-            existingIndex.filterNot { it.dir == importsDir.absolutePath && it.id in relatedIds } + record
-        )
+        if (!saveIndex(existingIndex.filterNot { it.dir == importsDir.absolutePath && it.id in relatedIds } + record)) {
+            Log.w(TAG, "registerImport 索引写入失败：$safeName")
+        }
         refresh()
         return record
     }
@@ -233,7 +292,9 @@ class ModelStore(context: Context) {
             sizeBytes = base.length() + dataFile.length(),
             summary = existing.summary.substringBefore(" · 含外置权重 ") + externalDataSuffix(dataFile),
         )
-        saveIndex(readIndex().map { if (it.id == existing.id) updated else it })
+        if (!saveIndex(readIndex().map { if (it.id == existing.id) updated else it })) {
+            Log.w(TAG, "registerExternalData 索引写入失败：$safeName")
+        }
         refresh()
         return updated
     }
@@ -275,7 +336,7 @@ class ModelStore(context: Context) {
             }
         }
         if (changed) {
-            saveIndex(updated)
+            if (!saveIndex(updated)) Log.w(TAG, "reclassifyImportedTflite 索引写入失败")
             refresh()
         }
         return changed
@@ -312,7 +373,9 @@ class ModelStore(context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "delete model failed: ${model.id}", e)
         }
-        saveIndex(readIndex().filter { it.id != model.id })
+        if (!saveIndex(readIndex().filter { it.id != model.id })) {
+            Log.w(TAG, "delete 后索引写入失败：${model.id}")
+        }
         refresh()
     }
 
@@ -321,18 +384,27 @@ class ModelStore(context: Context) {
     private fun readIndex(): List<InstalledModel> {
         if (!indexFile.exists()) return emptyList()
         return try {
+            val rootCanonical = root.canonicalFile
             val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 val id = o.optString("id")
                 if (id.isBlank()) return@mapNotNull null
+                val dir = o.optString("dir")
+                val entryFile = o.optString("entryFile")
+                // 防御被篡改/损坏的索引：dir 与 entryFile 只要有一个不在仓库根目录下就丢弃记录（F-10），
+                // 下次写索引时这些脏记录自然被清理，后续 delete() 也不会再接触仓库外路径
+                if (!isUnderRoot(rootCanonical, dir) || !isUnderRoot(rootCanonical, entryFile)) {
+                    Log.w(TAG, "忽略越界索引记录：id=$id dir=$dir entryFile=$entryFile")
+                    return@mapNotNull null
+                }
                 InstalledModel(
                     id = id,
                     name = o.optString("name"),
                     task = runCatching { ModelTask.valueOf(o.optString("task")) }.getOrDefault(ModelTask.GENERIC),
                     formatId = o.optString("formatId"),
-                    dir = o.optString("dir"),
-                    entryFile = o.optString("entryFile"),
+                    dir = dir,
+                    entryFile = entryFile,
                     sizeBytes = o.optLong("sizeBytes"),
                     addedAt = o.optLong("addedAt"),
                     sourceLabel = o.optString("sourceLabel"),
@@ -347,8 +419,23 @@ class ModelStore(context: Context) {
         }
     }
 
-    private fun saveIndex(list: List<InstalledModel>) {
-        try {
+    /** 路径解析符号链接后是否位于仓库根目录之下（含根目录本身）。 */
+    private fun isUnderRoot(rootCanonical: File, path: String): Boolean {
+        if (path.isBlank()) return false
+        return try {
+            val c = File(path).canonicalFile
+            c == rootCanonical || c.path.startsWith(rootCanonical.path + File.separator)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 原子写 installed.json（tmp + ATOMIC_MOVE，失败回退覆盖写）。
+     * 返回是否写入成功（F-15）：调用方据此记录告警，避免索引写失败被静默吞掉。
+     */
+    private fun saveIndex(list: List<InstalledModel>): Boolean {
+        return try {
             val arr = JSONArray()
             list.forEach { m ->
                 val o = JSONObject()
@@ -379,8 +466,10 @@ class ModelStore(context: Context) {
                 tmp.copyTo(indexFile, overwrite = true)
                 tmp.delete()
             }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "installed.json 写入失败", e)
+            false
         }
     }
 

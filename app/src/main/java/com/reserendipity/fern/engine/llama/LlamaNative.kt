@@ -52,7 +52,10 @@ object LlamaNative {
 
     /**
      * 阻塞式生成，token 通过 sink.onToken 流式回调。
-     * 返回 JSON：{"promptTokens","genTokens","promptMs","genMs","cancelled"}
+     * 返回 JSON：{"promptTokens","promptTokensRaw","genTokens","promptMs","genMs","cancelled","truncated"}
+     *  - promptTokens：实际送入模型的 prompt token 数（截断后）
+     *  - promptTokensRaw：截断前的原始 prompt token 数
+     *  - truncated：是否因超出上下文预算被原生侧做了兜底截断
      */
     @JvmStatic
     external fun generate(

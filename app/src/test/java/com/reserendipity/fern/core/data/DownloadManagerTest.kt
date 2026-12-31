@@ -149,6 +149,52 @@ class DownloadManagerTest {
             urlFor = { _, _, _ -> url },
         )
 
+    private fun managerWithSpace(root: File, url: String, usableBytes: Long): DownloadManager =
+        DownloadManager(
+            rootDir = root,
+            nowMs = { 0L },
+            retryBaseDelayMs = 1L,
+            urlFor = { _, _, _ -> url },
+            usableBytes = { usableBytes },
+        )
+
+    @Test
+    fun insufficient_space_fails_fast_without_network() = runBlocking {
+        val payload = ByteArray(4096) { (it % 29).toByte() }
+        val model = modelFor("no-space", "nospace.bin", payload)
+        StubServer { _, out -> respond(out, 500, "Should Not Be Called", ByteArray(0)) }.use { server ->
+            val root = tmp.newFolder("nospace-root")
+            // 可用空间远小于所需字节 + 128MB 余量 → 下载开始前就应失败，不发起任何网络请求
+            try {
+                managerWithSpace(root, server.url("/nospace.bin"), usableBytes = 1024L)
+                    .download(model, DownloadSource.HF_MIRROR) {}
+                fail("expected IOException")
+            } catch (e: IOException) {
+                assertTrue(e.message.orEmpty().contains("存储空间不足"))
+            }
+            assertEquals(0, server.requests.size)
+            assertFalse(File(root, "no-space/nospace.bin").exists())
+            assertFalse(File(root, "no-space/nospace.bin.part").exists())
+        }
+    }
+
+    @Test
+    fun space_check_skips_complete_files_and_counts_partial_bytes() = runBlocking {
+        val payload = ByteArray(4096) { (it % 37).toByte() }
+        val model = modelFor("space-ok", "spaceok.bin", payload)
+        StubServer { _, out -> respond(out, 200, "OK", payload) }.use { server ->
+            val root = tmp.newFolder("space-ok-root")
+            val dir = File(root, "space-ok").apply { mkdirs() }
+            File(dir, "spaceok.bin.part").writeBytes(payload.copyOf(2048))
+            // 还需 2048 字节 + 128MB 余量；给 128MB + 4096 字节 → 应通过预检并续传成功
+            managerWithSpace(root, server.url("/spaceok.bin"), usableBytes = 128L * 1024 * 1024 + 4096L)
+                .download(model, DownloadSource.HF_MIRROR) {}
+            assertArrayEquals(payload, File(dir, "spaceok.bin").readBytes())
+            assertEquals(1, server.requests.size)
+            assertTrue(server.requests[0].headers.containsKey("range"))
+        }
+    }
+
     @Test
     fun download_writes_verified_file_and_reports_progress() = runBlocking {
         val payload = ByteArray(128 * 1024) { (it % 251).toByte() }

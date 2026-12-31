@@ -27,6 +27,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "fern_jni_text.h"
+
 #define TAG "FernNcnn"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
@@ -100,12 +102,7 @@ std::string json_escape(const std::string& s) {
 }
 
 std::string to_utf8(JNIEnv* env, jstring s) {
-    if (!s) return std::string();
-    const char* chars = env->GetStringUTFChars(s, nullptr);
-    if (!chars) return std::string();
-    std::string out(chars);
-    env->ReleaseStringUTFChars(s, chars);
-    return out;
+    return fern::jstring_to_utf8(env, s);
 }
 
 jstring from_utf8(JNIEnv* env, const std::string& s) {

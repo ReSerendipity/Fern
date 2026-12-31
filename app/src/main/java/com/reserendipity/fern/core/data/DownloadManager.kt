@@ -2,6 +2,7 @@ package com.reserendipity.fern.core.data
 
 import com.reserendipity.fern.core.model.CatalogModel
 import com.reserendipity.fern.core.model.DownloadSource
+import com.reserendipity.fern.core.model.ModelProbe
 import com.reserendipity.fern.core.model.RemoteFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,8 @@ internal fun remoteFileMatches(file: File, rf: RemoteFile): Boolean =
 /**
  * 内置模型下载器：OkHttp + .part 临时文件 + HTTP Range 断点续传。
  * 取消（协程被 cancel）或网络中断时保留 .part，下次调用 download() 会从已下载字节处继续。
+ * 开始下载前会做磁盘空间预检（F-08）：按各文件还需补齐的字节 + 128 MB 余量与可用空间比较，
+ * 不足时直接抛出带中文说明的 IOException，不会下载到一半才写爆存储。
  */
 class DownloadManager(
     private val rootDir: File,
@@ -52,6 +55,8 @@ class DownloadManager(
     private val urlFor: (CatalogModel, DownloadSource, RemoteFile) -> String? = { model, source, rf ->
         model.buildUrl(source, rf)
     },
+    /** 可用空间探测（测试可注入）；默认使用目录所在分区的 usableSpace */
+    private val usableBytes: (File) -> Long = { it.usableSpace },
 ) {
 
     private val client = OkHttpClient.Builder()
@@ -88,6 +93,7 @@ class DownloadManager(
     ) = withContext(Dispatchers.IO) {
         val job: Job? = coroutineContext[Job]
         val dir = File(rootDir, model.id).apply { mkdirs() }
+        ensureEnoughSpace(dir, model)
         val fileCount = model.files.size
         val overallTotal = model.totalBytes
         var overallDone = 0L
@@ -162,6 +168,31 @@ class DownloadManager(
         }
 
         onProgress(Progress(fileCount, fileCount, "全部完成", overallTotal, overallTotal, overallTotal, overallTotal, 0))
+    }
+
+    /**
+     * 下载前空间预检（F-08）：每个文件按「还需补齐的字节」累加（已存在同尺寸文件跳过，
+     * 合法 .part 已下载部分抵扣），加 [SPACE_MARGIN_BYTES] 余量后与可用空间比较，不足立即失败。
+     */
+    private fun ensureEnoughSpace(dir: File, model: CatalogModel) {
+        var required = 0L
+        for (rf in model.files) {
+            val dest = File(dir, rf.path)
+            // 与 download() 的跳过策略一致：大小一致即视为已完整（内容校验由下载流程负责）
+            if (dest.exists() && dest.length() == rf.sizeBytes) continue
+            val part = File(dest.path + ".part")
+            val have = if (part.exists() && part.length() in 1..rf.sizeBytes) part.length() else 0L
+            required += (rf.sizeBytes - have).coerceAtLeast(0L)
+        }
+        if (required <= 0L) return
+        val available = usableBytes(rootDir)
+        if (available < required + SPACE_MARGIN_BYTES) {
+            throw IOException(
+                "存储空间不足：下载还需 ${ModelProbe.formatBytes(required)}，" +
+                    "另需预留 ${ModelProbe.formatBytes(SPACE_MARGIN_BYTES)}，" +
+                    "当前可用 ${ModelProbe.formatBytes(available)}；请清理存储空间后重试",
+            )
+        }
     }
 
     private suspend fun downloadSingle(
@@ -265,5 +296,10 @@ class DownloadManager(
                 }
             })
         }
+    }
+
+    private companion object {
+        /** 磁盘预检额外预留余量：给 .part 改名、日志与系统写入留出缓冲 */
+        const val SPACE_MARGIN_BYTES = 128L * 1024 * 1024
     }
 }

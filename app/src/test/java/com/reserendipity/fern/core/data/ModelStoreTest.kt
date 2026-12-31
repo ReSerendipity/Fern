@@ -238,4 +238,82 @@ class ModelStoreTest {
         assertTrue(store.rootDir.exists())
         assertTrue(File(store.rootDir, "imports").exists())
     }
+
+    @Test
+    fun out_of_root_index_records_are_dropped_on_refresh() {
+        val filesDir = tmp.newFolder("files-traversal-index")
+        val store = newStore(filesDir)
+        val outsideDir = tmp.newFolder("outside-index-dir")
+        val outsideFile = File(outsideDir, "model.onnx").apply { writeBytes(onnxBytes()) }
+        val outsideRecord = InstalledModel(
+            id = "outside-record", name = "outside", task = ModelTask.CLASSIFY, formatId = ModelFormat.ONNX.id,
+            dir = outsideDir.absolutePath, entryFile = outsideFile.absolutePath, sizeBytes = outsideFile.length(),
+            addedAt = 1L, sourceLabel = "本地导入", summary = "", fromCatalog = false,
+        )
+        // 入口文件指向仓库外、或 dir 用 .. 跳出仓库，都应在读取索引时被丢弃（F-10）
+        val dotDotRecord = outsideRecord.copy(
+            id = "dotdot-record",
+            dir = File(store.rootDir, "../outside-index-dir").path,
+            entryFile = File(store.rootDir, "imports/../../outside-index-dir/model.onnx").path,
+        )
+        writeInstalledJson(store, listOf(outsideRecord, dotDotRecord))
+        store.refresh()
+        assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
+    fun sanitize_import_name_blocks_traversal_and_invalid_chars() {
+        assertEquals("model_7.bin", sanitizeImportName("..", fallbackMills = 7))
+        assertEquals("model_8.bin", sanitizeImportName("   ", fallbackMills = 8))
+        assertEquals("model_9.bin", sanitizeImportName(". .", fallbackMills = 9))
+        assertEquals("a_b_c_d__.gguf", sanitizeImportName(" a/b\\c:d*?.gguf "))
+        assertEquals("line1_line2.onnx", sanitizeImportName("line1\nline2.onnx"))
+        val traversal = sanitizeImportName("../../etc/passwd")
+        assertFalse(traversal.contains('/'))
+        assertFalse(traversal.contains('\\'))
+        assertFalse(traversal.startsWith("."))
+        assertTrue(traversal.contains("passwd"))
+        assertEquals("_.._etc_passwd", traversal) // 分隔符已被替换，开头的点被去掉，只剩普通文件名
+    }
+
+    @Test
+    fun sanitize_import_name_limits_utf8_bytes_without_breaking_multibyte() {
+        // 100 个汉字 = 300 字节 + ".gguf" → 截断到 ≤200 字节且保留扩展名
+        val cjk = sanitizeImportName("模".repeat(100) + ".gguf")
+        assertTrue(cjk.endsWith(".gguf"))
+        assertTrue(cjk.toByteArray(Charsets.UTF_8).size <= 200)
+        assertEquals(65, cjk.removeSuffix(".gguf").length) // (200 - 5) / 3 = 65 个汉字
+
+        // emoji 是 4 字节 / 代理对：截断不能切断代理对
+        val emoji = sanitizeImportName("😀".repeat(60) + ".bin")
+        assertTrue(emoji.endsWith(".bin"))
+        assertTrue(emoji.toByteArray(Charsets.UTF_8).size <= 200)
+        val base = emoji.removeSuffix(".bin")
+        assertEquals(0, base.length % 2) // 代理对成对出现
+        assertEquals(49, base.codePointCount(0, base.length)) // (200 - 4) / 4 = 49
+        assertFalse(emoji.contains('\uFFFD'))
+    }
+
+    @Test
+    fun register_import_moves_staging_file_using_final_name() {
+        val filesDir = tmp.newFolder("files-staging")
+        val store = newStore(filesDir)
+        // 暂存目录位于 filesDir/models 下、与 imports 同分区
+        assertEquals(File(store.rootDir, "import_tmp").canonicalPath, store.importStagingDir.canonicalPath)
+        val staged = File(store.importStagingDir, "mobilenet.onnx.part").apply { writeBytes(onnxBytes()) }
+        val rec = store.registerImport(staged, ModelProbe.probe(staged), finalName = "mobilenet.onnx")
+        assertNotNull(rec)
+        assertTrue(File(store.importsDir, "mobilenet.onnx").exists())
+        assertFalse(staged.exists())
+        assertEquals(1, store.installed.value.size)
+
+        // finalName 里的路径穿越也会被净化：只落在 imports/ 下
+        val staged2 = File(store.importStagingDir, "evil.onnx").apply { writeBytes(onnxBytes()) }
+        val rec2 = store.registerImport(staged2, ModelProbe.probe(staged2), finalName = "../../escape.onnx")
+        assertNotNull(rec2)
+        val expected = sanitizeImportName("../../escape.onnx")
+        assertTrue(File(store.importsDir, expected).exists())
+        assertFalse(File(filesDir, "escape.onnx").exists())
+        assertEquals(store.importsDir.canonicalPath, File(rec2!!.entryFile).parentFile!!.canonicalPath)
+    }
 }

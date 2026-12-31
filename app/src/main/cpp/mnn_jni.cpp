@@ -12,19 +12,27 @@
 //    生成返回后原生侧会 reset() 并把状态恢复成 RUNNING，下一轮可正常继续。
 //  - 流式：自定义 std::streambuf 按完整 UTF-8 字符切块回调 Kotlin TokenSink（ByteArray），
 //    并过滤掉 MNN 在结束时写入的 end_with 标记。
+//  - 生命周期（F-02）：MnnSession 保存在全局句柄表（shared_ptr）中，句柄为自增 id；
+//    free 只摘除句柄，进行中的 generate 持有 shared_ptr，最后一个引用释放时 ~MnnSession 删除 Llm。
+//  - 异常（F-01）：JNI 入口统一 try/catch，C++ 异常不穿透 JNI 边界。
 
 #include <jni.h>
 #include <android/log.h>
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "llm/llm.hpp"
+#include "fern_jni_text.h"
 
 #define LOG_TAG "FernMnn"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -41,14 +49,42 @@ namespace {
 constexpr char kEopMarker[] = "\x1e" "FERN_EOP" "\x1e";
 constexpr size_t kEopLen = sizeof(kEopMarker) - 1;
 
+struct LlmDeleter {
+    void operator()(Llm * p) const noexcept {
+        if (p == nullptr) return;
+        try {
+            delete p;
+        } catch (...) {
+            LOGE("delete Llm threw");
+        }
+    }
+};
+
 struct MnnSession {
     Llm * llm = nullptr;
     std::mutex gen_mutex;          // 生成是独占的
     std::atomic<bool> cancel{false};
+
+    ~MnnSession() {
+        LlmDeleter{}(llm);
+        llm = nullptr;
+    }
 };
 
 std::mutex g_error_mutex;
 std::string g_last_error;
+
+// 全局会话句柄表：id → shared_ptr<MnnSession>
+std::mutex g_sessions_mutex;
+std::unordered_map<jlong, std::shared_ptr<MnnSession>> g_sessions;
+std::atomic<jlong> g_next_session_id{1};
+
+std::shared_ptr<MnnSession> find_session(jlong handle) {
+    if (handle == 0) return nullptr;
+    std::lock_guard<std::mutex> lock(g_sessions_mutex);
+    auto it = g_sessions.find(handle);
+    return it == g_sessions.end() ? nullptr : it->second;
+}
 
 void set_last_error(const std::string & msg) {
     std::lock_guard<std::mutex> lock(g_error_mutex);
@@ -70,39 +106,7 @@ void throw_illegal_state(JNIEnv * env, const std::string & msg) {
 
 // jstring(UTF-16) → 标准 UTF-8（处理代理对，避免 GetStringUTFChars 的 modified UTF-8 破坏 emoji 等 4 字节字符）
 std::string jstring_to_utf8(JNIEnv * env, jstring s) {
-    if (s == nullptr) return "";
-    const jsize n = env->GetStringLength(s);
-    const jchar * chars = env->GetStringChars(s, nullptr);
-    if (chars == nullptr) return "";
-    std::string out;
-    out.reserve(static_cast<size_t>(n) * 3);
-    for (jsize i = 0; i < n; ++i) {
-        uint32_t cp = chars[i];
-        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n) {
-            const uint32_t lo = chars[i + 1];
-            if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                ++i;
-            }
-        }
-        if (cp < 0x80) {
-            out.push_back(static_cast<char>(cp));
-        } else if (cp < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else if (cp < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-    }
-    env->ReleaseStringChars(s, chars);
-    return out;
+    return fern::jstring_to_utf8(env, s);
 }
 
 // 返回 s 开头完整 UTF-8 序列的字节数（末尾可能是被 token 切断的半个字符，留到下一次）
@@ -207,6 +211,34 @@ private:
     std::string pending_;
 };
 
+// JNI 边界异常兜底（F-01）
+#define FERN_JNI_TRY try {
+#define FERN_JNI_CATCH_THROW(env, ret) \
+    } catch (const std::exception & e) { \
+        throw_illegal_state((env), std::string("MNN 原生异常：") + e.what()); \
+        return ret; \
+    } catch (...) { \
+        throw_illegal_state((env), "MNN 原生层未知异常"); \
+        return ret; \
+    }
+// 加载类入口沿用「返回 0 + last_error」约定，不抛 Java 异常
+#define FERN_JNI_CATCH_LOAD0() \
+    } catch (const std::exception & e) { \
+        set_last_error(std::string("MNN 加载异常：") + e.what()); \
+        return 0; \
+    } catch (...) { \
+        set_last_error("MNN 加载异常（未知错误）"); \
+        return 0; \
+    }
+#define FERN_JNI_CATCH_VOID() \
+    } catch (const std::exception & e) { \
+        set_last_error(std::string("MNN 原生异常：") + e.what()); \
+        LOGE("jni exception: %s", e.what()); \
+    } catch (...) { \
+        set_last_error("MNN 原生层未知异常"); \
+        LOGE("jni unknown exception"); \
+    }
+
 }  // namespace
 
 extern "C" {
@@ -218,6 +250,7 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_create(
         set_last_error("MNN config.json 路径为空");
         return 0;
     }
+    FERN_JNI_TRY
     const std::string path = jstring_to_utf8(env, config_path);
     const std::string cfg = jstring_to_utf8(env, override_json);
     if (path.empty()) {
@@ -238,58 +271,63 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_create(
         }
         if (!llm->load()) {
             set_last_error("MNN 模型加载失败（config.json / llm.mnn / 权重 / tokenizer 不完整，或内存不足）：" + path);
-            delete llm;
+            LlmDeleter{}(llm);
             return 0;
         }
         const auto * ctx = llm->getContext();
         if (ctx == nullptr || ctx->status == LlmStatus::NOT_LOADED) {
             set_last_error("MNN load() 返回后仍处于 NOT_LOADED 状态");
-            delete llm;
+            LlmDeleter{}(llm);
             return 0;
         }
     } catch (const std::exception & e) {
         set_last_error(std::string("MNN 加载异常：") + e.what());
-        if (llm != nullptr) {
-            try { delete llm; } catch (...) {}
-        }
+        LlmDeleter{}(llm);
         return 0;
     } catch (...) {
         set_last_error("MNN 加载异常（未知错误）");
-        if (llm != nullptr) {
-            try { delete llm; } catch (...) {}
-        }
+        LlmDeleter{}(llm);
         return 0;
     }
 
-    auto * session = new MnnSession();
-    session->llm = llm;
+    // 交给 RAII 持有：后续 make_shared / 入表若抛异常，llm 自动释放
+    std::unique_ptr<Llm, LlmDeleter> llm_holder(llm);
+    auto session = std::make_shared<MnnSession>();
+    session->llm = llm_holder.release();
+    const jlong handle = g_next_session_id.fetch_add(1);
+    {
+        std::lock_guard<std::mutex> lock(g_sessions_mutex);
+        g_sessions[handle] = session;
+    }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - t0).count();
-    LOGI("MNN model loaded in %lld ms: %s", static_cast<long long>(ms), path.c_str());
-    return reinterpret_cast<jlong>(session);
+    LOGI("MNN model loaded in %lld ms: %s (handle=%lld)", static_cast<long long>(ms), path.c_str(),
+         static_cast<long long>(handle));
+    return handle;
+    FERN_JNI_CATCH_LOAD0()
 }
 
 JNIEXPORT void JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_free(JNIEnv *, jclass, jlong handle) {
-    auto * session = reinterpret_cast<MnnSession *>(handle);
-    if (session == nullptr) return;
+    if (handle == 0) return;
+    std::shared_ptr<MnnSession> session;
     {
-        std::lock_guard<std::mutex> lock(session->gen_mutex);
-        if (session->llm != nullptr) {
-            try {
-                delete session->llm;
-            } catch (...) {
-                LOGE("delete Llm threw");
-            }
-            session->llm = nullptr;
+        std::lock_guard<std::mutex> lock(g_sessions_mutex);
+        auto it = g_sessions.find(handle);
+        if (it != g_sessions.end()) {
+            session = std::move(it->second);
+            g_sessions.erase(it);
         }
     }
-    delete session;
+    // 若仍有进行中的 generate 持有 shared_ptr，delete llm 延迟到最后一个引用释放时执行
+    LOGI("free handle=%lld %s", static_cast<long long>(handle),
+         session != nullptr ? "released" : "already freed");
 }
 
 JNIEXPORT void JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_cancel(JNIEnv *, jclass, jlong handle) {
-    auto * session = reinterpret_cast<MnnSession *>(handle);
+    // 句柄已卸载时静默忽略
+    auto session = find_session(handle);
     if (session == nullptr || session->llm == nullptr) return;
     session->cancel.store(true);
     // MNN 解码循环每步检查 context->status，置 USER_CANCEL 即可在当前 token 后退出
@@ -301,7 +339,8 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_cancel(JNIEnv *, jclass, jlong 
 
 JNIEXPORT void JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_reset(JNIEnv *, jclass, jlong handle) {
-    auto * session = reinterpret_cast<MnnSession *>(handle);
+    FERN_JNI_TRY
+    auto session = find_session(handle);
     if (session == nullptr || session->llm == nullptr) return;
     std::lock_guard<std::mutex> lock(session->gen_mutex);
     session->cancel.store(false);
@@ -314,15 +353,25 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_reset(JNIEnv *, jclass, jlong h
     if (ctx != nullptr && ctx->status != LlmStatus::NOT_LOADED) {
         ctx->status = LlmStatus::RUNNING;
     }
+    FERN_JNI_CATCH_VOID()
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_generate(
         JNIEnv * env, jclass, jlong handle, jobjectArray roles, jobjectArray contents,
         jint max_tokens, jobject sink) {
-    auto * session = reinterpret_cast<MnnSession *>(handle);
+    FERN_JNI_TRY
+    // 参数兜底（F-14）
+    if (max_tokens <= 0) max_tokens = 512;
+    if (max_tokens > 4096) max_tokens = 4096;
+
+    auto session = find_session(handle);
     if (session == nullptr || session->llm == nullptr) {
         throw_illegal_state(env, "MNN 模型未加载");
+        return nullptr;
+    }
+    if (sink == nullptr) {
+        throw_illegal_state(env, "MNN TokenSink 为空");
         return nullptr;
     }
     std::lock_guard<std::mutex> lock(session->gen_mutex);
@@ -351,6 +400,11 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_generate(
     for (jsize i = 0; i < count; ++i) {
         auto role = static_cast<jstring>(env->GetObjectArrayElement(roles, i));
         auto content = static_cast<jstring>(env->GetObjectArrayElement(contents, i));
+        if (env->ExceptionCheck()) {  // 数组元素类型错误等：异常已挂起，直接返回
+            if (role != nullptr) env->DeleteLocalRef(role);
+            if (content != nullptr) env->DeleteLocalRef(content);
+            return nullptr;
+        }
         std::string r = jstring_to_utf8(env, role);
         std::string c = jstring_to_utf8(env, content);
         if (role != nullptr) env->DeleteLocalRef(role);
@@ -363,11 +417,8 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_generate(
         return nullptr;
     }
 
-    if (sink == nullptr) {
-        throw_illegal_state(env, "MNN TokenSink 为空");
-        return nullptr;
-    }
     jclass sink_cls = env->GetObjectClass(sink);
+    if (sink_cls == nullptr) return nullptr;
     jmethodID on_token = env->GetMethodID(sink_cls, "onToken", "([B)V");
     env->DeleteLocalRef(sink_cls);
     if (on_token == nullptr) {
@@ -401,7 +452,7 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_generate(
     std::string error;
     bool threw = false;
     try {
-        const int limit = max_tokens > 0 ? static_cast<int>(max_tokens) : 512;
+        const int limit = static_cast<int>(max_tokens);
         llm->response(messages, &os, kEopMarker, limit);
     } catch (const std::exception & e) {
         threw = true;
@@ -451,11 +502,14 @@ Java_com_reserendipity_fern_engine_mnn_MnnNative_generate(
     LOGI("generate done: prompt=%d gen=%d prefill=%lldms decode=%lldms wall=%lldms status=%d cancelled=%d",
          prompt_tokens, gen_tokens, prefill_ms, decode_ms, wall_ms, status, cancelled ? 1 : 0);
     return env->NewStringUTF(out);
+    FERN_JNI_CATCH_THROW(env, nullptr)
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_reserendipity_fern_engine_mnn_MnnNative_lastError(JNIEnv * env, jclass) {
+    FERN_JNI_TRY
     return env->NewStringUTF(get_last_error().c_str());
+    FERN_JNI_CATCH_THROW(env, nullptr)
 }
 
 JNIEXPORT jstring JNICALL

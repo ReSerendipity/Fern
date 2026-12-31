@@ -18,5 +18,13 @@ class FernApp : Application() {
             Os.setenv("ADSP_LIBRARY_PATH", paths.joinToString(":"), true)
         }
         container = AppContainer(this)
+        // 设备能力探测读 /proc、/sys 并加载 OpenCL 库（毫秒级 IO）：放后台线程预热，
+        // 避免首次进入页面时在主线程同步执行（F-16）；懒加载会在并发访问时等待探测完成
+        Thread({
+            runCatching { container.deviceCapability }
+        }, "fern-device-warmup").apply {
+            isDaemon = true
+            start()
+        }
     }
 }

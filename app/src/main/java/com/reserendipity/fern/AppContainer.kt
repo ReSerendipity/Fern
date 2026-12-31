@@ -30,20 +30,24 @@ class AppContainer(context: Context) {
     private val socSummary: String get() = "${deviceCapability.socVendor.label} ${deviceCapability.soc}"
     val modelStore = ModelStore(appContext)
     val downloadManager = DownloadManager(File(appContext.filesDir, "models"))
-    val llamaEngine = LlamaEngine(snapdragonRuntimeAllowed = deviceCapability.supportsSnapdragonLlamaRuntime)
+    // 以下引擎依赖 deviceCapability（探测会读 /proc、/sys 并加载 OpenCL 库）：改为懒加载，
+    // 由 FernApp 在后台线程提前预热，避免 AppContainer 构造时在主线程同步探测（F-16）。
+    val llamaEngine by lazy { LlamaEngine(snapdragonRuntimeAllowed = deviceCapability.supportsSnapdragonLlamaRuntime) }
     val litertLmEngine by lazy { LitertLmEngine(File(appContext.cacheDir, "litertlm")) }
     val mnnEngine = MnnEngine()
     val ncnnEngine = NcnnEngine()
     val tfliteEngine = TfliteEngine(appContext)
     val tfliteDetectionEngine = TfliteDetectionEngine(appContext)
     val tfliteSegmentationEngine = TfliteSegmentationEngine(appContext)
-    val executorchEngine = ExecuTorchEngine(
-        supportsQnnNpu = deviceCapability.supportsQnnNpu,
-        socLabel = socSummary,
-    )
-    val onnxClassifyEngine = OnnxClassifyEngine(supportsQnnNpu = deviceCapability.supportsQnnNpu)
+    val executorchEngine by lazy {
+        ExecuTorchEngine(
+            supportsQnnNpu = deviceCapability.supportsQnnNpu,
+            socLabel = socSummary,
+        )
+    }
+    val onnxClassifyEngine by lazy { OnnxClassifyEngine(supportsQnnNpu = deviceCapability.supportsQnnNpu) }
     /** 图像分类页可切换的引擎（按模型格式分发） */
-    val classifyEngines: List<ImageClassifyEngine> = listOf(tfliteEngine, executorchEngine, onnxClassifyEngine)
+    val classifyEngines: List<ImageClassifyEngine> by lazy { listOf(tfliteEngine, executorchEngine, onnxClassifyEngine) }
     val speechEngine = SpeechEngine()
     val audioRecorder by lazy { AudioRecorder(appContext) }
     /** 内置文生图引擎（stable-diffusion.cpp，CPU JNI）；模型来自模型库下载，不依赖任何外部 App */
