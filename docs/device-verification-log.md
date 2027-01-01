@@ -41,7 +41,7 @@
 
 ### 真机实测记录（2026-12-18 ~ 12-19 · realme RMX5010 · Android 16 / API 36 · SM8750 · 14.75 GB RAM）
 
-> 下表保留 2026-12-18 ~ 12-19 各功能落地时的实测记录与当时版本号；2026-12-19 的硬件加速调研与接入已将依赖升级为 LiteRT 2.5.0 + litert-gpu、ExecuTorch QNN AAR、ONNX Runtime QNN 1.29.0 + qnn-runtime 2.43.0，并把 GGUF Snapdragon（OpenCL/Hexagon）、LiteRT 2.5 GPU 页面、LiteRT-LM GPU 开关、ExecuTorch QNN NPU 接入应用，完整数据见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md) 与下节「硬件加速调研与接入」。
+> 下表保留 2026-12-18 ~ 12-19 各功能落地时的实测记录与当时版本号；2026-12-19 的硬件加速调研与接入已将依赖升级为 LiteRT 2.5.0 + litert-gpu、ExecuTorch QNN AAR、ONNX Runtime QNN 1.29.0 + qnn-runtime 2.43.0，并把 GGUF Snapdragon（OpenCL/Hexagon）、LiteRT 2.5 GPU 页面、LiteRT-LM GPU 开关、ExecuTorch QNN NPU 接入应用，完整数据见 [`docs/accelerator-benchmark.md`](accelerator-benchmark.md) 与下节「硬件加速调研与接入」。
 
 | 项目 | 实测结果 |
 | --- | --- |
@@ -101,7 +101,7 @@
 
 ### 硬件加速调研与接入（2026-12-19 · 真机实测 · 不发布新版本）
 
-先逐个格式调研现成的 GPU / NPU 方案并采集前后对比，再把质量/功能优先、验证通过的方案接入 Fern；随后完成适配性加固与 APK 体积优化（见下）。详细表格、口径与复现命令见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md)。核心结果：
+先逐个格式调研现成的 GPU / NPU 方案并采集前后对比，再把质量/功能优先、验证通过的方案接入 Fern；随后完成适配性加固与 APK 体积优化（见下）。详细表格、口径与复现命令见 [`docs/accelerator-benchmark.md`](accelerator-benchmark.md)。核心结果：
 
 | 格式 | 方案 | 启用前 → 启用后 | 接入状态 |
 | --- | --- | --- | --- |
@@ -132,7 +132,7 @@
 - 适配性真机模拟回归（`AdaptabilityFallbackInstrumentedTest`）：非 Qualcomm 策略下 GGUF 实际走 `CPU 静态`、ONNX 选择 QNN 实际回退 `CPU（非 Qualcomm 设备，QNN 不可用回退）`、ExecuTorch QNN `.pte` 被前置拒绝而 XNNPACK `.pte` 正常加载、LiteRT 模拟 GPU 初始化失败显示 `GPU 不可用回退`；本机能力探测为 `QUALCOMM / QTI SM8750 / arm64 / OpenCL=true / Vulkan=true`。
 - 适配性边界：APK 仅打包 `arm64-v8a`（`minSdk 28`），32 位或 x86 设备无法安装；QNN `.pte` / context binary 与导出 SoC、HTP 架构绑定，SM8750 导出物不保证其他骁龙机型可用；`OpenCL` 探测仅作 UI 提示，最终以引擎运行时回退为准。
 
-详细记录与测试日志见 [`docs/accelerator-benchmark.md`](docs/accelerator-benchmark.md) 的「适配性审计与降级回归」一节。
+详细记录与测试日志见 [`docs/accelerator-benchmark.md`](accelerator-benchmark.md) 的「适配性审计与降级回归」一节。
 
 
 ### 模型接入审查与修复（2026-12-19 · 未发布新版本）
@@ -231,7 +231,7 @@ OpenBMB/MiniCPM5-15B-A2.5B 为 15B 总参数 / 2.5B 激活参数的 MoE（`minic
 | DeepSeek-R1-Distill-Qwen-1.5B | 1,117,320,800 B / qwen2，内嵌 DeepSeek 思考模板 | 186 ms / 3,510 ms / 1,370 ms | 17.7–19.3 / 31.0–34.1 / 47.3–47.6 | 1,388 MB / 440 MB / 272 MB | CPU：P1✓ P2✓；HTP：P1✓ P2✓ P3✗（1024 token 截断且兔腿算成 2）P4✓；OpenCL：P1✗（1024 token 反复自我否定）P2✗（9.11） | 思考输出约 80–300 tokens，易触 1024 token 上限；OpenCL 质量明显异常；内置 id `deepseek-r1-distill-qwen-1.5b-q4km`，MIT |
 | Llama 3.2 3B Instruct | 2,019,377,696 B / 内嵌 Llama 3 模板 | 575 ms / 7,442 ms / 2,023 ms | 12.7–13.0 / 20.4–21.0 / 23.8–25.4 | 2,984 MB / 599 MB / 304 MB | CPU：P1✗（394）P2✗（9.11）；OpenCL：P1✗（394）P2✗（9.11）；HTP：P1✗（394）P2✗（9.11）P3✓（兔 12）P4✓ P5✓（391） | 中文表达好，但“只答数字”约束下 P1/P2 不稳定，应用题/开放题正常；内置 id `llama-3.2-3b-instruct-q4km`，Llama 3.2 Community License |
 | Mistral-7B-Instruct-v0.3 | 4,372,812,000 B / 内嵌 Mistral 模板 | 1,235–1,433 ms / 11,321–13,376 ms / 3,168–4,303 ms（2026-12-21 修复后首试） | 4.1（prefill 22–23 s）/ 11.2–11.4 / 12.0–12.3 | 4,818 MB / 312 MB / 169 MB | CPU：P1✓（391）P2✓（9.9）；OpenCL：P1✓（391）P2✓（9.9）；HTP：P1✗（374）P2✓（9.9）P3✗（兔 6）P4✓ P5✗（381） | 三后端可运行；质量随后端差异大；内置 id `mistral-7b-instruct-v0.3-q4km`，Apache-2.0，`≥ 12 GB` |
-| InternLM2.5-7B-Chat | 4,712,768,640 B / internlm2，内嵌 ChatML 模板 | 1,336–1,754 ms / 15,361–15,500 ms / 3,976–5,922 ms（2026-12-21 修复后首试） | 4.0（prefill 20 s）/ 10.8–10.9 / 11.6–11.7 | 5,002 MB / 470 MB / 181 MB | CPU：P1✓ P2✗（9.11）；OpenCL：P1✓ P2✗（9.11）P3✓（兔 12）P4✓；HTP：P1✓ P2✗（9.11）P3✗（输出工具 token 与 Python 代码，无最终答案）P4✓ | 该 GGUF 的 `<|im_start|>/<|im_end|>` 特殊 token 被改写为 `[UNUSED_TOKEN_*]`，输出可能夹带字面 `<|im_end|>` 或 `[UNUSED_TOKEN_*]`；内置 id `internlm2.5-7b-chat-q4km`，InternLM 自定义许可（商用需申请） |
+| InternLM2.5-7B-Chat | 4,712,768,640 B / internlm2，内嵌 ChatML 模板 | 1,336–1,754 ms / 15,361–15,500 ms / 3,976–5,922 ms（2026-12-21 修复后首试） | 4.0（prefill 20 s）/ 10.8–10.9 / 11.6–11.7 | 5,002 MB / 470 MB / 181 MB | CPU：P1✓ P2✗（9.11）；OpenCL：P1✓ P2✗（9.11）P3✓（兔 12）P4✓；HTP：P1✓ P2✗（9.11）P3✗（输出工具 token 与 Python 代码，无最终答案）P4✓ | 该 GGUF 的 `<\|im_start\|>/\<\|im_end\|>` 特殊 token 被改写为 `[UNUSED_TOKEN_*]`，输出可能夹带字面 `<\|im_end\|>` 或 `[UNUSED_TOKEN_*]`；内置 id `internlm2.5-7b-chat-q4km`，InternLM 自定义许可（商用需申请） |
 | Phi-4-mini-instruct | 2,491,874,688 B / GGUF 无内嵌模板，应用手工渲染 | 约 3.3 s / 35–44 s（含 kernel 编译）/ 4–7 s | 6.9–7.9 / 15.6–16.4 / 18.9–20.5 | 2,890 MB / 817 MB / 221 MB | P1/P4 正确；P2/P3 在三后端均不稳定（详见上一节） | 三后端可运行，数学推理质量偏弱；内置 id `phi-4-mini-instruct-q4km`，MIT |
 
 - 内存门槛与后端切换观察：7B 模型（Mistral / InternLM）从 HTP 或 OpenCL 切到 CPU/其他后端时，`llamaEngine.unload()` 刚返回时系统尚未完成 DSP/GPU 内存回收，且 `ensureModel()` 原先在卸载旧引擎之前做内存检查，导致首次切后端/切模型会被 `ModelMemoryGuard` 误拦、需要手动点「重试」。2026-12-21 已修复为「先卸载旧引擎、再检查内存并自动短退避重试」，真机连续切换验收见下一节；可用内存取 `ActivityManager.MemoryInfo.availMem` 与 `/proc/meminfo` 的 `MemAvailable` 较大值（Android 16 上 KReclaimable 较大时 `availMem` 会明显低估实际可回收内存）。CPU 7B 加载后 PSS 约 4.8–5.0 GB，OpenCL 约 0.3–0.5 GB，HTP 约 0.17–0.18 GB（权重位于 DSP 上下文）。

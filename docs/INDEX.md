@@ -1,6 +1,6 @@
 # 文档索引（docs/INDEX）
 
-> 最后核对：2026-12-29 ｜ 权威：`ReSerendipity/.github/governance/REPOSITORY_GUIDELINES.md`
+> 最后核对：2027-01-01 ｜ 权威：`ReSerendipity/.github/governance/REPOSITORY_GUIDELINES.md`
 > 本文件是 Fern `docs/` 下 tracked Markdown 的索引（当前 7 篇，不含本文件）。
 
 ## 一、仓根入口文档
@@ -25,6 +25,7 @@
 | [`data-flow.md`](data-flow.md) | 逐模块数据流与引擎调用链（从根 README 拆出） | 现行 | 2026-12-29 |
 | [`device-verification-log.md`](device-verification-log.md) | 真机实测、模型源下载校验与历史验证沿革（从根 README 拆出） | 历史 | 2026-12-29 |
 | [`known-limitations.md`](known-limitations.md) | 各引擎契约与已知限制（从根 README 拆出） | 现行 | 2026-12-29 |
+| [`execution/RELEASE_VERIFICATION.md`](execution/RELEASE_VERIFICATION.md) | §10.5 发布验证记录：发布链基线与首次发版复核清单（首版发布前为待填模板） | 现行 | 2027-01-01 |
 
 ## 三、展示图（B 类，依据真实源码绘制）
 
