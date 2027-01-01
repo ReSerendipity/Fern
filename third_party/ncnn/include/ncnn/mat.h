@@ -2689,7 +2689,7 @@ NCNN_FORCEINLINE bool VkImageMat::empty() const
 
 NCNN_FORCEINLINE size_t VkImageMat::total() const
 {
-    return w * h * d * c;
+    return (size_t)w * h * d * c;
 }
 
 NCNN_FORCEINLINE int VkImageMat::elembits() const
